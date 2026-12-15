@@ -1,0 +1,140 @@
+package com.sorastone.game
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import kotlin.math.min
+
+fun adCopy(p: String): Pair<String, String> = when {
+    p == "revive" -> "Second Breath" to "Clears the centre 3×3 and deals a fresh playable tray"
+    p == "bomb" -> "+1 Bomb charge 💣" to "Blast a 3×3 area"
+    p == "lightning" -> "+1 Lightning charge ⚡" to "Clear a full row or column"
+    p == "prism" -> "+1 Rainbow Prism 🌈" to "Detonate a 9-cell star"
+    p == "hammer" -> "+1 Stone Hammer 🔨" to "Shatter a single stone"
+    p == "undo" -> "Extra Undo ↶" to "Take back your last move"
+    p == "hint" -> "Extra Hint 💡" to "Highlights the best move"
+    p == "refresh" -> "Fresh tray 🔄" to "Deal a new set of three pieces"
+    p == "watch_diamonds" -> "Diamond ladder 💎" to "Earn diamonds (10 → 30 → 50)"
+    p == "watch_coins" -> "Village coins 🪙" to "+150 coins"
+    p == "double_run_rewards" -> "2× run rewards" to "Doubles this run's coins & diamonds"
+    p == "double_town_income" -> "2× Treasury" to "Doubles the village treasury payout"
+    p.startsWith("double_task:") -> "2× mission reward" to "Doubles the reward you are claiming"
+    p.startsWith("trial:") -> "Free trial" to "Use this item free for 24–48 hours"
+    else -> "Reward" to "Watch to earn your reward"
+}
+
+private const val AD_SECONDS = 5000L
+
+private fun GameView.dim(c: Canvas, a: Float) {
+    fillRR(c, RectF(0f, 0f, w, h), 0f, Color.argb((255 * a).toInt(), 0, 0, 0))
+}
+
+fun GameView.drawOverlays(c: Canvas) {
+    val th = theme
+    val r = run
+    // ---------------------------------------------------------- revive / game over (play screen)
+    if (ui == "play" && r != null && t >= endOverlayAt && endOverlayAt > 0L) {
+        if (r.reviveOffer) {
+            hits.clear()
+            dim(c, 0.6f)
+            val card = RectF(24f * u, h * 0.28f, w - 24f * u, h * 0.28f + 250f * u)
+            fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.accent, 2f * u)
+            textC(c, "No moves left", card.centerX(), card.top + 38f * u, 24f * u, th.text, true)
+            textC(c, "Take a Second Breath?", card.centerX(), card.top + 72f * u, 15f * u, th.accent, true)
+            textC(c, "Clears the centre 3×3 and deals a fresh tray", card.centerX(), card.top + 98f * u, fit("Clears the centre 3×3 and deals a fresh tray", 12f * u, card.width() - 24f * u), th.muted)
+            button(c, RectF(card.left + 20f * u, card.top + 128f * u, card.right - 20f * u, card.top + 182f * u), "▶  Watch ad · Revive", th.accent, th.accentText, true, 16f * u) { cmd("request_ad", args("purpose" to "revive")) }
+            button(c, RectF(card.left + 20f * u, card.top + 192f * u, card.right - 20f * u, card.top + 236f * u), "No thanks", al(th.divider, 0.25f), th.text, true, 14f * u) { cmd("revive_decline") }
+        } else if (uiScreen == "gameover") {
+            drawGameOver(c)
+        }
+    }
+    // ---------------------------------------------------------- celebration banner
+    val cb = celeb
+    if (cb != null) {
+        val age = t - cb.start
+        if (age > 2800L) celeb = null else {
+            val k = if (age < 250L) age / 250f else 1f
+            val fade = if (age > 2400L) (2800L - age) / 400f else 1f
+            dim(c, 0.35f * fade)
+            val ch = 190f * u * (0.8f + 0.2f * k)
+            val card = RectF(30f * u, h * 0.5f - ch / 2f, w - 30f * u, h * 0.5f + ch / 2f)
+            fillRR(c, card, 24f * u, al(th.surfaceBg, fade)); strokeRR(c, card, 24f * u, al(th.accent, fade), 2.5f * u)
+            val icon = when (cb.kind) { "diamonds" -> "💎"; "coins" -> "🪙"; "town" -> "🏡"; else -> "✨" }
+            textC(c, icon, card.centerX(), card.top + 44f * u, 38f * u, Color.WHITE)
+            textC(c, cb.title, card.centerX(), card.top + 90f * u, fit(cb.title, 19f * u, card.width() - 24f * u, true), al(th.text, fade), true)
+            if (cb.sub.isNotEmpty()) textC(c, cb.sub, card.centerX(), card.top + 116f * u, fit(cb.sub, 12f * u, card.width() - 24f * u), al(th.muted, fade))
+            if (cb.amount.isNotEmpty()) textC(c, cb.amount, card.centerX(), card.top + 150f * u, fit(cb.amount, 22f * u, card.width() - 24f * u, true), al(th.accent, fade), true)
+        }
+    }
+    // ---------------------------------------------------------- simulated rewarded ad
+    val p = adPurpose
+    if (p != null) {
+        hits.clear()
+        dim(c, 0.82f)
+        val (title, desc) = adCopy(p)
+        val card = RectF(24f * u, h * 0.22f, w - 24f * u, h * 0.22f + 330f * u)
+        fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.surfaceBorder, 1.5f * u)
+        textC(c, "TEST AD · SIMULATED", card.centerX(), card.top + 26f * u, 11f * u, th.muted, true)
+        val ad = RectF(card.left + 20f * u, card.top + 44f * u, card.right - 20f * u, card.top + 150f * u)
+        fillRR(c, ad, 16f * u, al(th.accent, 0.18f))
+        textC(c, "▶", ad.centerX(), ad.centerY() - 8f * u, 34f * u, th.accent, true)
+        textC(c, "Your ad would play here", ad.centerX(), ad.centerY() + 26f * u, 12f * u, th.muted)
+        textC(c, title, card.centerX(), card.top + 180f * u, fit(title, 18f * u, card.width() - 24f * u, true), th.text, true)
+        textC(c, desc, card.centerX(), card.top + 204f * u, fit(desc, 12f * u, card.width() - 24f * u), th.muted)
+        val elapsed = t - adStart
+        val done = elapsed >= AD_SECONDS
+        progressBar(c, RectF(card.left + 30f * u, card.top + 226f * u, card.right - 30f * u, card.top + 236f * u), min(1f, elapsed / AD_SECONDS.toFloat()), th.accent)
+        val b = RectF(card.left + 24f * u, card.top + 252f * u, card.right - 24f * u, card.top + 300f * u)
+        if (done) {
+            button(c, b, "🎁  Claim reward", th.accent, th.accentText, true, 16f * u) {
+                adPurpose = null
+                cmd("reward_complete", args("purpose" to p))
+            }
+        } else {
+            val secs = ((AD_SECONDS - elapsed) / 1000L) + 1L
+            fillRR(c, b, b.height() / 2.6f, al(th.divider, 0.25f))
+            textC(c, "Reward in ${secs}s", b.centerX(), b.centerY(), 14f * u, th.muted, true)
+        }
+        // closing early never grants a reward
+        val x = RectF(card.right - 44f * u, card.top + 6f * u, card.right - 6f * u, card.top + 44f * u)
+        textC(c, "✕", x.centerX(), x.centerY(), 18f * u, th.muted, true)
+        addHit(x) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t }
+    }
+}
+
+private fun GameView.drawGameOver(c: Canvas) {
+    val th = theme
+    val s = game.snapshot ?: return
+    val r = run ?: return
+    hits.clear()
+    dim(c, 0.62f)
+    val card = RectF(20f * u, h * 0.12f, w - 20f * u, h * 0.12f + 470f * u)
+    fillRR(c, card, 26f * u, th.surfaceBg); strokeRR(c, card, 26f * u, th.accent, 2f * u)
+    val victory = s.getBoolean("victory")
+    textC(c, if (victory) "🌸 DAILY COMPLETE" else "RUN COMPLETE", card.centerX(), card.top + 36f * u, fit(if (victory) "🌸 DAILY COMPLETE" else "RUN COMPLETE", 24f * u, card.width() - 24f * u, true), th.text, true)
+    textC(c, fmt(s.getLong("score")), card.centerX(), card.top + 86f * u, 44f * u, th.accent, true)
+    if (s.getBoolean("newBest")) textC(c, "★ NEW BEST ★", card.centerX(), card.top + 120f * u, 14f * u, th.blossomCore, true)
+    else textC(c, "BEST " + fmt(s.getLong("best")), card.centerX(), card.top + 120f * u, 13f * u, th.muted, true)
+    val stats = listOf(
+        "Lines cleared" to s.getInt("lines").toString(),
+        "Best combo" to "×" + s.getInt("maxStreak"),
+        "Moves" to s.getInt("moves").toString(),
+        "Coins earned" to "🪙 " + fmt(s.getLong("coins")),
+        "Diamonds earned" to "💎 " + fmt(s.getLong("diamonds"))
+    )
+    var y = card.top + 156f * u
+    for ((k, v) in stats) {
+        textL(c, k, card.left + 28f * u, y, 14f * u, th.muted)
+        textR(c, v, card.right - 28f * u, y, 15f * u, th.text, true)
+        y += 28f * u
+    }
+    val mode = s.getString("mode")
+    var by = card.top + 310f * u
+    if (!r.doubleClaimed) {
+        button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 46f * u), "2× rewards ▶ ad", al(th.accent, 0.2f), th.text, true, 15f * u) { cmd("request_ad", args("purpose" to "double_run_rewards")) }
+    }
+    by += 56f * u
+    button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 50f * u), "Play again", th.accent, th.accentText, true, 16f * u) { cmd("new_run", args("mode" to mode)) }
+    by += 60f * u
+    button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 44f * u), "Home", al(th.divider, 0.25f), th.text, true, 14f * u) { cmd("goto_title"); ui = "title" }
+}

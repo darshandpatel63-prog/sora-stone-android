@@ -1,0 +1,120 @@
+package com.sorastone.game
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * Tiny procedural sound engine (no audio assets needed). Every effect is synthesized once
+ * into PCM and played through a one-shot static AudioTrack.
+ */
+class Sfx {
+    var enabled = true
+    var volume = 0.8f
+    private val rate = 22050
+    private val cache = HashMap<String, ShortArray>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var seed = 12345
+
+    private fun noise(): Float {
+        seed = seed * 1103515245 + 12345
+        return ((seed shr 16) and 0x7fff) / 16384f - 1f
+    }
+
+    private fun add(buf: FloatArray, freq: Float, startMs: Int, durMs: Int, amp: Float, wave: Int = 0, decay: Float = 6f) {
+        val start = startMs * rate / 1000
+        val n = durMs * rate / 1000
+        for (i in 0 until n) {
+            val idx = start + i
+            if (idx >= buf.size) break
+            val t = i.toFloat() / rate
+            val env = exp(-decay * t / (durMs / 1000f)) * (if (i < 80) i / 80f else 1f)
+            val s = when (wave) {
+                1 -> noise()
+                2 -> (2f / PI.toFloat()) * kotlin.math.asin(sin(2f * PI.toFloat() * freq * t))
+                else -> sin(2f * PI.toFloat() * freq * t)
+            }
+            buf[idx] += s * env * amp
+        }
+    }
+
+    private fun build(name: String, a: Int, b: Int): ShortArray {
+        val total = when (name) {
+            "clear" -> 900
+            "celebrate" -> 1300
+            "diamonds", "coins", "town" -> 700
+            "bomb", "lightning", "prism" -> 800
+            else -> 400
+        }
+        val buf = FloatArray(total * rate / 1000)
+        when (name) {
+            "place" -> { add(buf, 160f - a * 6f, 0, 110, 0.5f, 0, 9f); add(buf, 0f, 0, 25, 0.12f, 1, 12f) }
+            "soft" -> add(buf, 110f, 0, 160, 0.4f, 0, 8f)
+            "tap" -> add(buf, 720f, 0, 60, 0.3f, 0, 10f)
+            "start" -> { add(buf, 392f, 0, 150, 0.3f); add(buf, 523f, 90, 160, 0.3f); add(buf, 659f, 180, 220, 0.3f) }
+            "undo" -> { add(buf, 520f, 0, 100, 0.3f); add(buf, 390f, 80, 140, 0.3f) }
+            "hint" -> { add(buf, 880f, 0, 120, 0.25f, 2); add(buf, 1175f, 110, 180, 0.25f, 2) }
+            "refresh" -> { add(buf, 330f, 0, 90, 0.3f); add(buf, 440f, 70, 90, 0.3f); add(buf, 587f, 140, 140, 0.3f) }
+            "clear" -> {
+                val notes = 3 + a.coerceIn(1, 4) + (b.coerceIn(0, 4))
+                val pent = floatArrayOf(0f, 2f, 4f, 7f, 9f, 12f, 14f, 16f, 19f, 21f)
+                for (i in 0 until notes.coerceAtMost(10)) {
+                    val f = 440f * 2f.pow((pent[i] + b.coerceIn(0, 6)) / 12f)
+                    add(buf, f, i * 70, 260, 0.28f, 0, 5f)
+                }
+            }
+            "bomb" -> { add(buf, 70f, 0, 520, 0.7f, 0, 5f); add(buf, 0f, 0, 380, 0.5f, 1, 6f) }
+            "lightning" -> { add(buf, 0f, 0, 300, 0.45f, 1, 7f); add(buf, 1500f, 0, 200, 0.25f, 2, 6f); add(buf, 220f, 60, 400, 0.4f, 0, 5f) }
+            "prism" -> { for (i in 0 until 6) add(buf, 520f * 2f.pow(i * 2f / 12f), i * 70, 340, 0.2f, 2, 4f) }
+            "hammer" -> { add(buf, 0f, 0, 90, 0.6f, 1, 12f); add(buf, 120f, 0, 220, 0.5f, 0, 8f) }
+            "coins" -> { add(buf, 1318f, 0, 120, 0.25f); add(buf, 1760f, 90, 300, 0.25f) }
+            "diamonds" -> { add(buf, 1047f, 0, 140, 0.25f, 2); add(buf, 1319f, 90, 140, 0.25f, 2); add(buf, 1568f, 180, 360, 0.25f, 2) }
+            "town" -> { add(buf, 262f, 0, 200, 0.3f); add(buf, 330f, 120, 200, 0.3f); add(buf, 392f, 240, 400, 0.3f) }
+            "celebrate" -> {
+                val seq = floatArrayOf(523f, 659f, 784f, 1047f, 784f, 1047f, 1319f)
+                for (i in seq.indices) add(buf, seq[i], i * 130, 360, 0.25f, 2, 4f)
+            }
+            else -> add(buf, 600f, 0, 80, 0.2f)
+        }
+        val out = ShortArray(buf.size)
+        for (i in buf.indices) out[i] = (buf[i].coerceIn(-1f, 1f) * 30000f).toInt().toShort()
+        return out
+    }
+
+    fun play(name: String, a: Int = 0, b: Int = 0) {
+        if (!enabled || volume <= 0.01f) return
+        try {
+            val key = "$name:$a:$b"
+            val data = cache.getOrPut(key) { build(name, a, b) }
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(data.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(data, 0, data.size)
+            track.setVolume(volume)
+            track.play()
+            handler.postDelayed({ try { track.release() } catch (e: Exception) { } }, (data.size * 1000L / rate) + 250L)
+        } catch (e: Exception) {
+            // Audio is optional – never crash the game because of it.
+        }
+    }
+}

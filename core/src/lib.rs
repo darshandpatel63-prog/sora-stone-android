@@ -1,0 +1,107 @@
+//! Sora Stone – native game core.
+//!
+//! Layers:
+//! * `engine`   – pure rules (board, clears, scoring, skills, hints)
+//! * `profile`  – wallet, unlocks, missions, login calendar, ad ladder, village
+//! * `session`  – state machine + JSON command API used by the Android UI
+//! * JNI glue   – compiled only for Android (see bottom of file)
+
+pub mod catalog;
+pub mod engine;
+pub mod pieces;
+pub mod profile;
+pub mod rng;
+pub mod session;
+
+pub use session::Session;
+
+#[cfg(target_os = "android")]
+mod android {
+    use super::Session;
+    use jni::objects::{JClass, JString};
+    use jni::sys::{jlong, jstring};
+    use jni::JNIEnv;
+    use serde_json::Value;
+    use std::sync::Mutex;
+
+    fn get_string(env: &mut JNIEnv, s: &JString) -> String {
+        env.get_string(s).map(|j| j.into()).unwrap_or_default()
+    }
+
+    fn make(env: &mut JNIEnv, s: &str) -> jstring {
+        env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeCreate(
+        mut env: JNIEnv,
+        _class: JClass,
+        saved: JString,
+        now_ms: jlong,
+        date_key: JString,
+    ) -> jlong {
+        let saved = get_string(&mut env, &saved);
+        let date = get_string(&mut env, &date_key);
+        let session = Box::new(Mutex::new(Session::new(&saved, now_ms, &date)));
+        Box::into_raw(session) as jlong
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeCall(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        cmd: JString,
+        args: JString,
+        now_ms: jlong,
+        date_key: JString,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "{\"error\":\"no session\"}");
+        }
+        let cmd = get_string(&mut env, &cmd);
+        let args_s = get_string(&mut env, &args);
+        let date = get_string(&mut env, &date_key);
+        let args: Value = serde_json::from_str(&args_s).unwrap_or(Value::Null);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        // A Rust panic must never unwind into the JVM: catch it and report an error JSON instead.
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => s.call(&cmd, &args, now_ms, &date),
+            Err(poisoned) => poisoned.into_inner().call(&cmd, &args, now_ms, &date),
+        }))
+        .unwrap_or_else(|_| "{\"error\":\"core panic\"}".to_string());
+        make(&mut env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSave(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save()).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeDestroy(
+        _env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) {
+        if handle != 0 {
+            unsafe { drop(Box::from_raw(handle as *mut Mutex<Session>)) };
+        }
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeCatalog(env: JNIEnv, _class: JClass) -> jstring {
+        let mut env = env;
+        let raw = crate::catalog::catalog().raw.to_string();
+        make(&mut env, &raw)
+    }
+}

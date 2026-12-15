@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- soft shadow -->
+    <path android:fillColor="#33000000"
+        android:pathData="M30,86 h48 a6,3 0 0 1 0,6 h-48 a6,3 0 0 1 0,-6z" />
+    <!-- bottom stone (teal) -->
+    <path android:fillColor="#2F5D50"
+        android:pathData="M28,64 h52 a8,8 0 0 1 8,8 v6 a8,8 0 0 1 -8,8 h-52 a8,8 0 0 1 -8,-8 v-6 a8,8 0 0 1 8,-8z" />
+    <path android:fillColor="#589081"
+        android:pathData="M30,66 h48 a6,6 0 0 1 6,5 h-60 a6,6 0 0 1 6,-5z" />
+    <!-- middle stone (terracotta) -->
+    <path android:fillColor="#C26D4F"
+        android:pathData="M36,46 h36 a7,7 0 0 1 7,7 v5 a7,7 0 0 1 -7,7 h-36 a7,7 0 0 1 -7,-7 v-5 a7,7 0 0 1 7,-7z" />
+    <path android:fillColor="#DA886A"
+        android:pathData="M38,48 h32 a5,5 0 0 1 5,4 h-42 a5,5 0 0 1 5,-4z" />
+    <!-- top stone (gold) -->
+    <path android:fillColor="#C9963B"
+        android:pathData="M43,30 h22 a6,6 0 0 1 6,6 v4 a6,6 0 0 1 -6,6 h-22 a6,6 0 0 1 -6,-6 v-4 a6,6 0 0 1 6,-6z" />
+    <path android:fillColor="#E0B25B"
+        android:pathData="M45,32 h18 a4,4 0 0 1 4,3 h-26 a4,4 0 0 1 4,-3z" />
+    <!-- blossom -->
+    <path android:fillColor="#F9E5E1"
+        android:pathData="M54,14 m-5,0 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0z M54,14 m-9,6 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0z M54,14 m-1,6 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0z" />
+    <path android:fillColor="#E8A838"
+        android:pathData="M54,19 m-3,0 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0z" />
+</vector>

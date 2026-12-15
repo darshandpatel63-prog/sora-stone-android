@@ -1,0 +1,611 @@
+package com.sorastone.game
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class Hit(val r: RectF, val tap: () -> Unit)
+
+class Scroll {
+    var offset = 0f
+    var max = 0f
+    var vel = 0f
+    val viewport = RectF()
+}
+
+class TrayP(j: JSONObject) {
+    val cells: List<IntArray>
+    val rows = j.getInt("rows")
+    val cols = j.getInt("cols")
+    val color = j.getInt("color")
+    val used = j.getBoolean("used")
+
+    init {
+        val a = j.getJSONArray("cells")
+        cells = (0 until a.length()).map { val p = a.getJSONArray(it); intArrayOf(p.getInt(0), p.getInt(1)) }
+    }
+}
+
+class RunV(j: JSONObject) {
+    val mode: String = j.getString("mode")
+    val board = IntArray(81)
+    val tray: List<TrayP>
+    val score = j.getLong("score")
+    val streak = j.getInt("streak")
+    val charges: JSONObject = j.getJSONObject("charges")
+    val tool: String = j.getString("tool")
+    val reviveOffer = j.getBoolean("reviveOffer")
+    val doubleClaimed = j.getBoolean("doubleClaimed")
+    val remaining = j.getInt("remainingBlossoms")
+    val target = j.getInt("blossomTarget")
+    val hint: IntArray?
+
+    init {
+        val b = j.getJSONArray("board")
+        for (i in 0 until 81) board[i] = b.getInt(i)
+        val t = j.getJSONArray("tray")
+        tray = (0 until t.length()).map { TrayP(t.getJSONObject(it)) }
+        val h = j.optJSONObject("hint")
+        hint = if (h == null) null else intArrayOf(h.getInt("piece"), h.getInt("row"), h.getInt("col"))
+    }
+
+    fun charge(k: String): Int = charges.getInt(k)
+}
+
+class Burst(
+    val start: Long,
+    val cells: List<IntArray>,
+    val color: Int,
+    val label: String,
+    val sub: String,
+    val prio: Int,
+    val cr: Float,
+    val cc: Float,
+    val rows: List<Int>,
+    val cols: List<Int>,
+    val perfect: Boolean,
+    reduced: Boolean
+) {
+    val n = cells.size * (if (reduced) 1 else 5)
+    val px = FloatArray(n)
+    val py = FloatArray(n)
+    val vx = FloatArray(n)
+    val vy = FloatArray(n)
+    val sz = FloatArray(n)
+
+    init {
+        val rnd = java.util.Random(start)
+        for (i in 0 until n) {
+            val cell = cells[i % cells.size]
+            px[i] = cell[1] + 0.5f
+            py[i] = cell[0] + 0.5f
+            val ang = rnd.nextFloat() * 6.2831f
+            val sp = 0.002f + rnd.nextFloat() * 0.006f
+            vx[i] = kotlin.math.cos(ang) * sp
+            vy[i] = kotlin.math.sin(ang) * sp - 0.002f
+            sz[i] = 0.08f + rnd.nextFloat() * 0.14f
+        }
+    }
+}
+
+class Celebration(val kind: String, val title: String, val sub: String, val amount: String, val start: Long)
+
+/**
+ * The whole UI is drawn on one Canvas (like a game engine): immediate-mode screens register
+ * hit rectangles while drawing, and touch events are routed to them.
+ */
+class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
+    // ---------------------------------------------------------------- state
+    var ui = "title" // title | play | shop | missions | village | settings
+    var shopTab = 0
+    var missionTab = 2
+    var u = 1f
+    var t = 0L
+    var w = 0f
+    var h = 0f
+
+    var run: RunV? = null
+    var uiScreen = "title" // mirror of Rust screen (title/playing/gameover)
+    var prevRevive = false
+    var endOverlayAt = 0L
+
+    val bursts = ArrayList<Burst>()
+    val pops = LongArray(81)
+    var prevBoard = IntArray(81)
+    var notice: String? = null
+    var noticeAt = 0L
+    var celeb: Celebration? = null
+    var adPurpose: String? = null
+    var adStart = 0L
+
+    // geometry of the play screen (filled while drawing)
+    var bx = 0f
+    var by = 0f
+    var cs = 0f
+    val trayRects = Array(3) { RectF() }
+
+    // drag / tool hover
+    var dragIdx = -1
+    var dragX = 0f
+    var dragY = 0f
+    var dragRow = -99
+    var dragCol = -99
+    var dragValid = false
+    var dragClear: List<IntArray> = emptyList()
+    var hoverRow = -99
+    var hoverCol = -99
+    var hoverCells: List<IntArray> = emptyList()
+
+    // ---------------------------------------------------------------- drawing helpers
+    val hits = ArrayList<Hit>()
+    val scrollAreas = ArrayList<Scroll>()
+    val scrolls = HashMap<String, Scroll>()
+    private var scrollClip: RectF? = null
+    private var curOffset = 0f
+    val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
+    val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    val textP = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rect = RectF()
+
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastY = 0f
+    private var moved = false
+    private var dragMode = 0 // 1 tray, 2 tool hover, 3 scroll
+    private var activeScroll: Scroll? = null
+    private var vt: VelocityTracker? = null
+    private var lastFrame = 0L
+
+    val theme: ThemeData get() = game.catalog.theme(game.profile.getString("activeTheme"))
+    val prof: JSONObject get() = game.profile
+
+    init {
+        refresh()
+        applySettings()
+    }
+
+    fun tiles(): List<Tile> {
+        val pal = game.catalog.palette(prof.getString("activePalette"))
+        return pal.tiles ?: theme.tiles
+    }
+
+    fun al(color: Int, a: Float): Int =
+        Color.argb((Color.alpha(color) * a.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+
+    fun fmt(n: Long): String = String.format(Locale.US, "%,d", n)
+
+    fun fillRR(c: Canvas, r: RectF, rad: Float, color: Int) {
+        fillP.shader = null
+        fillP.color = color
+        c.drawRoundRect(r, rad, rad, fillP)
+    }
+
+    fun strokeRR(c: Canvas, r: RectF, rad: Float, color: Int, width: Float) {
+        strokeP.color = color
+        strokeP.strokeWidth = width
+        c.drawRoundRect(r, rad, rad, strokeP)
+    }
+
+    fun circle(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        fillP.shader = null
+        fillP.color = color
+        c.drawCircle(x, y, r, fillP)
+    }
+
+    private fun prep(size: Float, color: Int, bold: Boolean, align: Paint.Align) {
+        textP.textSize = size
+        textP.color = color
+        textP.isFakeBoldText = bold
+        textP.textAlign = align
+    }
+
+    fun textC(c: Canvas, s: String, cx: Float, cy: Float, size: Float, color: Int, bold: Boolean = false) {
+        prep(size, color, bold, Paint.Align.CENTER)
+        val fm = textP.fontMetrics
+        c.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, textP)
+    }
+
+    fun textL(c: Canvas, s: String, x: Float, cy: Float, size: Float, color: Int, bold: Boolean = false) {
+        prep(size, color, bold, Paint.Align.LEFT)
+        val fm = textP.fontMetrics
+        c.drawText(s, x, cy - (fm.ascent + fm.descent) / 2f, textP)
+    }
+
+    fun textR(c: Canvas, s: String, x: Float, cy: Float, size: Float, color: Int, bold: Boolean = false) {
+        prep(size, color, bold, Paint.Align.RIGHT)
+        val fm = textP.fontMetrics
+        c.drawText(s, x, cy - (fm.ascent + fm.descent) / 2f, textP)
+    }
+
+    fun measure(s: String, size: Float, bold: Boolean = false): Float {
+        prep(size, Color.BLACK, bold, Paint.Align.LEFT)
+        return textP.measureText(s)
+    }
+
+    fun fit(s: String, size: Float, maxW: Float, bold: Boolean = false): Float {
+        val wd = measure(s, size, bold)
+        return if (wd > maxW && wd > 0f) size * maxW / wd else size
+    }
+
+    fun ellipsize(s: String, size: Float, maxW: Float): String {
+        if (measure(s, size) <= maxW) return s
+        var n = s.length
+        while (n > 1 && measure(s.substring(0, n) + "…", size) > maxW) n--
+        return s.substring(0, n) + "…"
+    }
+
+    fun addHit(r: RectF, tap: () -> Unit) {
+        val rr = RectF(r)
+        rr.offset(0f, -curOffset)
+        val clip = scrollClip
+        if (clip != null && !rr.intersect(clip)) return
+        hits.add(Hit(rr, tap))
+    }
+
+    fun button(c: Canvas, r: RectF, label: String, bg: Int, fg: Int, enabled: Boolean = true, size: Float = 14f * u, onTap: () -> Unit) {
+        fillRR(c, r, r.height() / 2.6f, if (enabled) bg else al(bg, 0.45f))
+        textC(c, label, r.centerX(), r.centerY(), fit(label, size, r.width() - 10f * u, true), if (enabled) fg else al(fg, 0.6f), true)
+        if (enabled) addHit(r, onTap)
+    }
+
+    fun progressBar(c: Canvas, r: RectF, frac: Float, color: Int) {
+        fillRR(c, r, r.height() / 2f, al(theme.divider, 0.25f))
+        if (frac > 0f) {
+            rect.set(r.left, r.top, r.left + max(r.height(), r.width() * frac.coerceIn(0f, 1f)), r.bottom)
+            fillRR(c, rect, r.height() / 2f, color)
+        }
+    }
+
+    fun beginScroll(c: Canvas, key: String, viewport: RectF, contentH: Float) {
+        val s = scrolls.getOrPut(key) { Scroll() }
+        s.max = max(0f, contentH - viewport.height())
+        s.offset = s.offset.coerceIn(0f, s.max)
+        s.viewport.set(viewport)
+        scrollAreas.add(s)
+        scrollClip = RectF(viewport)
+        curOffset = s.offset
+        c.save()
+        c.clipRect(viewport)
+        c.translate(0f, -s.offset)
+    }
+
+    fun endScroll(c: Canvas) {
+        c.restore()
+        scrollClip = null
+        curOffset = 0f
+    }
+
+    fun drawBackdrop(c: Canvas) {
+        val th = theme
+        fillP.shader = LinearGradient(0f, 0f, 0f, h, th.pageBg, th.surfaceBg, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, fillP)
+        fillP.shader = null
+    }
+
+    fun drawWalletAt(c: Canvas, rightX: Float, cy: Float) {
+        val th = theme
+        val coins = "🪙 " + fmt(prof.getLong("coins"))
+        val dia = "💎 " + fmt(prof.getLong("diamonds"))
+        val s = 13f * u
+        val dw = measure(dia, s, true) + 18f * u
+        val cw = measure(coins, s, true) + 18f * u
+        val hh = 28f * u
+        rect.set(rightX - dw, cy - hh / 2f, rightX, cy + hh / 2f)
+        fillRR(c, rect, hh / 2f, th.surfaceBg); strokeRR(c, rect, hh / 2f, th.surfaceBorder, 1.2f * u)
+        textC(c, dia, rect.centerX(), rect.centerY(), s, th.text, true)
+        rect.set(rightX - dw - 6f * u - cw, cy - hh / 2f, rightX - dw - 6f * u, cy + hh / 2f)
+        fillRR(c, rect, hh / 2f, th.surfaceBg); strokeRR(c, rect, hh / 2f, th.surfaceBorder, 1.2f * u)
+        textC(c, coins, rect.centerX(), rect.centerY(), s, th.text, true)
+    }
+
+    /** Standard header of sub screens. Returns the y where content may start. */
+    fun drawHeader(c: Canvas, title: String): Float {
+        val th = theme
+        drawBackdrop(c)
+        val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
+        fillRR(c, back, 14f * u, th.surfaceBg)
+        strokeRR(c, back, 14f * u, th.surfaceBorder, 1.2f * u)
+        textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, th.text, true)
+        addHit(back) { ui = "title" }
+        textL(c, title, 66f * u, 32f * u, 22f * u, th.text, true)
+        drawWalletAt(c, w - 12f * u, 74f * u)
+        return 96f * u
+    }
+
+    // ---------------------------------------------------------------- state sync
+    private fun boardOf(r: RunV?): IntArray = r?.board ?: IntArray(81)
+
+    fun refresh() {
+        val st = game.state
+        val rj = st.optJSONObject("run")
+        run = if (rj == null) null else RunV(rj)
+        uiScreen = st.getString("screen")
+    }
+
+    fun applySettings() {
+        val s = prof.getJSONObject("settings")
+        sfx.enabled = prof.optBoolean("soundEnabled", true)
+        sfx.volume = (s.optDouble("masterVolume", 0.85) * s.optDouble("sfxVolume", 0.9)).toFloat()
+    }
+
+    val reduced: Boolean get() = prof.getJSONObject("settings").optBoolean("reducedMotion", false)
+    val haptics: Boolean get() = prof.getJSONObject("settings").optBoolean("hapticsEnabled", true)
+
+    /** Sends a command to the Rust core and applies the returned view model + events. */
+    fun cmd(name: String, a: JSONObject = JSONObject()) {
+        val before = boardOf(run)
+        val prevScreen = uiScreen
+        val st = game.call(name, a)
+        refresh()
+        val now = SystemClock.uptimeMillis()
+        // pop-in animation for newly filled cells
+        val after = boardOf(run)
+        if (name != "new_run") {
+            for (i in 0 until 81) if (before[i] == 0 && after[i] != 0) pops[i] = now
+        }
+        prevBoard = after
+        handleEvents(st.optJSONArray("events"), now)
+        val reviveNow = run?.reviveOffer ?: false
+        if ((uiScreen == "gameover" && prevScreen != "gameover") || (reviveNow && !prevRevive)) endOverlayAt = now + 480L
+        prevRevive = reviveNow
+        if (name == "new_run") {
+            ui = "play"
+            bursts.clear()
+            endOverlayAt = 0L
+            dragIdx = -1
+            for (i in 0 until 81) pops[i] = 0L
+        }
+        applySettings()
+        invalidate()
+    }
+
+    private fun handleEvents(evs: JSONArray?, now: Long) {
+        if (evs == null) return
+        for (i in 0 until evs.length()) {
+            val e = evs.getJSONObject(i)
+            when (e.getString("t")) {
+                "sound" -> sfx.play(e.getString("n"), e.optInt("v", 0), e.optInt("streak", 0))
+                "haptic" -> buzz(e.getString("n"))
+                "notice" -> { notice = e.getString("msg"); noticeAt = now }
+                "celebrate" -> celeb = Celebration(e.getString("kind"), e.getString("title"), e.optString("sub"), e.optString("amount"), now)
+                "ad_request" -> { adPurpose = e.getString("purpose"); adStart = now }
+                "clear" -> addBurst(e, now)
+                // "interstitial": simulated build shows none (see Ads.kt for the real AdMob hook)
+            }
+        }
+    }
+
+    private fun addBurst(e: JSONObject, now: Long) {
+        val ca = e.getJSONArray("cells")
+        val cells = (0 until ca.length()).map { val p = ca.getJSONArray(it); intArrayOf(p.getInt(0), p.getInt(1)) }
+        if (cells.isEmpty()) return
+        val ci = e.optInt("color", -1)
+        val tl = tiles()
+        val color = if (ci >= 0) tl[ci.coerceIn(0, tl.size - 1)].spark else parseColor(e.optString("colorHex"), Color.WHITE)
+        fun ints(k: String): List<Int> {
+            val a = e.optJSONArray(k) ?: return emptyList()
+            return (0 until a.length()).map { a.getInt(it) }
+        }
+        bursts.add(
+            Burst(
+                now, cells, color, e.optString("label"), e.optString("sub"), e.optInt("priority", 1),
+                e.optDouble("cr", 4.0).toFloat(), e.optDouble("cc", 4.0).toFloat(),
+                ints("rows"), ints("cols"), e.optBoolean("perfect"), reduced
+            )
+        )
+    }
+
+    private fun buzz(level: String) {
+        if (!haptics) return
+        val kind = when (level) {
+            "heavy" -> HapticFeedbackConstants.LONG_PRESS
+            "medium" -> HapticFeedbackConstants.VIRTUAL_KEY
+            else -> HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        performHapticFeedback(kind)
+    }
+
+    // ---------------------------------------------------------------- drawing
+    override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
+        w = nw.toFloat()
+        h = nh.toFloat()
+        u = min(w / 360f, h / 700f).coerceAtLeast(0.6f)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrame == 0L) 16L else (now - lastFrame).coerceAtMost(50L)
+        lastFrame = now
+        t = now
+        hits.clear()
+        scrollAreas.clear()
+        for (s in scrolls.values) {
+            if (abs(s.vel) > 30f) {
+                s.offset = (s.offset - s.vel * dt / 1000f).coerceIn(0f, s.max)
+                s.vel *= 0.94f
+            } else s.vel = 0f
+        }
+        when (ui) {
+            "title" -> drawTitle(c)
+            "play" -> drawPlay(c)
+            "shop" -> drawShop(c)
+            "missions" -> drawMissions(c)
+            "village" -> drawVillage(c)
+            "settings" -> drawSettings(c)
+        }
+        drawOverlays(c)
+        val animating = ui == "title" || ui == "play" || celeb != null || adPurpose != null ||
+            scrolls.values.any { abs(it.vel) > 30f } || notice != null
+        if (animating) postInvalidateOnAnimation()
+    }
+
+    // ---------------------------------------------------------------- input
+    private fun overlayBlocking(): Boolean =
+        adPurpose != null || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
+
+    fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
+
+    private fun canPlay(): Boolean {
+        val r = run ?: return false
+        return ui == "play" && uiScreen == "playing" && !r.reviveOffer && !overlayBlocking()
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y; lastY = e.y; moved = false; dragMode = 0
+                vt?.recycle()
+                vt = VelocityTracker.obtain()
+                vt?.addMovement(e)
+                for (s in scrolls.values) s.vel = 0f
+                if (canPlay()) {
+                    val r = run!!
+                    var slot = -1
+                    for (i in 0 until 3) {
+                        if (i < r.tray.size && !r.tray[i].used && trayRects[i].contains(e.x, e.y)) slot = i
+                    }
+                    if (slot >= 0) {
+                        if (r.tool != "place") cmd("cancel_tool")
+                        dragMode = 1; dragIdx = slot; dragRow = -99; dragCol = -99
+                        updateDrag(e.x, e.y)
+                    } else if (r.tool != "place" && boardContains(e.x, e.y)) {
+                        dragMode = 2
+                        updateHover(e.x, e.y)
+                    }
+                }
+                if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                vt?.addMovement(e)
+                if (!moved && (abs(e.x - downX) > slop || abs(e.y - downY) > slop)) moved = true
+                when (dragMode) {
+                    1 -> updateDrag(e.x, e.y)
+                    2 -> updateHover(e.x, e.y)
+                    0 -> if (moved && activeScroll != null) dragMode = 3
+                }
+                if (dragMode == 3) {
+                    val s = activeScroll!!
+                    s.offset = (s.offset - (e.y - lastY)).coerceIn(0f, s.max)
+                }
+                lastY = e.y
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                vt?.addMovement(e)
+                when (dragMode) {
+                    1 -> finishDrag()
+                    2 -> {
+                        if (boardContains(e.x, e.y)) {
+                            val row = ((e.y - by) / cs).toInt()
+                            val col = ((e.x - bx) / cs).toInt()
+                            cmd("skill", args("row" to row, "col" to col))
+                        }
+                        hoverRow = -99; hoverCol = -99; hoverCells = emptyList()
+                    }
+                    3 -> {
+                        vt?.computeCurrentVelocity(1000)
+                        activeScroll?.vel = vt?.yVelocity ?: 0f
+                    }
+                    else -> if (!moved) dispatchTap(e.x, e.y)
+                }
+                dragMode = 0
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    private fun dispatchTap(x: Float, y: Float) {
+        // celebration banner: tap anywhere to dismiss (unless an ad is showing)
+        if (adPurpose == null && celeb != null) {
+            celeb = null
+            return
+        }
+        for (i in hits.indices.reversed()) {
+            val hh = hits[i]
+            if (hh.r.contains(x, y)) {
+                sfx.play("tap")
+                hh.tap()
+                invalidate()
+                return
+            }
+        }
+    }
+
+    private fun updateDrag(x: Float, y: Float) {
+        val r = run ?: return
+        if (dragIdx < 0 || dragIdx >= r.tray.size || cs <= 0f) return
+        dragX = x; dragY = y
+        val tp = r.tray[dragIdx]
+        val left = x - tp.cols * cs / 2f
+        val top = y - 2.6f * cs - tp.rows * cs / 2f
+        val col = ((left - bx) / cs).roundToInt()
+        val row = ((top - by) / cs).roundToInt()
+        if (row != dragRow || col != dragCol) {
+            dragRow = row; dragCol = col
+            val pv = game.preview(args("piece" to dragIdx, "row" to row, "col" to col))
+            dragValid = pv.optBoolean("valid")
+            dragClear = cellList(pv.optJSONArray("cells"))
+        }
+    }
+
+    private fun finishDrag() {
+        val idx = dragIdx
+        val ok = dragValid
+        val row = dragRow
+        val col = dragCol
+        dragIdx = -1
+        dragClear = emptyList()
+        if (idx >= 0 && ok) cmd("place", args("piece" to idx, "row" to row, "col" to col)) else if (idx >= 0) sfx.play("soft")
+    }
+
+    private fun updateHover(x: Float, y: Float) {
+        if (!boardContains(x, y)) { hoverCells = emptyList(); hoverRow = -99; hoverCol = -99; return }
+        val row = ((y - by) / cs).toInt()
+        val col = ((x - bx) / cs).toInt()
+        if (row != hoverRow || col != hoverCol) {
+            hoverRow = row; hoverCol = col
+            hoverCells = cellList(game.preview(args("what" to "skill", "row" to row, "col" to col)).optJSONArray("cells"))
+        }
+    }
+
+    private fun cellList(a: JSONArray?): List<IntArray> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).map { val p = a.getJSONArray(it); intArrayOf(p.getInt(0), p.getInt(1)) }
+    }
+
+    /** Android back button. Returns true when consumed. */
+    fun onBack(): Boolean {
+        if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
+        if (celeb != null) { celeb = null; return true }
+        val r = run
+        if (ui == "play") {
+            if (r != null && r.reviveOffer && t >= endOverlayAt) { cmd("revive_decline"); return true }
+            cmd("goto_title"); ui = "title"; return true
+        }
+        if (ui != "title") { ui = "title"; return true }
+        return false
+    }
+}
