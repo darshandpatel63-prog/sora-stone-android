@@ -1,16 +1,17 @@
-//! Static game catalog (themes, palettes, frames, town buildings, login rewards, tasks).
+//! Static game catalog (themes, palettes, frames, login rewards, tasks).
 //! Source of truth is `data/catalog.json`, generated from the web game by `tools/`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
 
-pub const REWARDED_COIN_PACK: i64 = 150;
+pub const REWARDED_COIN_PACK: i64 = 40;
+pub const COIN_AD_COOLDOWN_MS: i64 = 5 * 60 * 1000;
 pub const STARTING_BOMB: u32 = 4;
 pub const STARTING_LIGHTNING: u32 = 2;
 pub const STARTING_PRISM: u32 = 1;
 pub const STARTING_HAMMER: u32 = 3;
-pub const DIAMOND_AD_LADDER_REWARDS: [i64; 3] = [10, 30, 50];
+pub const DIAMOND_AD_LADDER_REWARDS: [i64; 3] = [1, 2, 3];
 pub const DIAMOND_AD_COOLDOWN_MS: i64 = 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,17 +33,6 @@ pub struct LoginReward {
     pub diamonds: i64,
     pub trial_theme: Option<String>,
     pub trial_hours: i64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TownBuilding {
-    pub id: String,
-    pub max_level: u32,
-    pub upgrade_costs: Vec<i64>,
-    pub diamond_cost: Option<i64>,
-    pub coins_per_level: i64,
-    pub xp_per_upgrade: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,7 +72,6 @@ pub struct Catalog {
     pub palette_items: Vec<ShopItem>,
     pub frame_items: Vec<ShopItem>,
     pub login: Vec<LoginReward>,
-    pub town: Vec<TownBuilding>,
     pub daily: Vec<Task>,
     pub weekly: Vec<Task>,
     pub monthly: Vec<Task>,
@@ -92,18 +81,19 @@ pub struct Catalog {
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
 fn list<T: for<'de> Deserialize<'de>>(raw: &Value, key: &str) -> Vec<T> {
-    serde_json::from_value(raw[key].clone()).unwrap_or_else(|e| panic!("catalog.{} invalid: {}", key, e))
+    serde_json::from_value(raw[key].clone())
+        .unwrap_or_else(|e| panic!("catalog.{} invalid: {}", key, e))
 }
 
 pub fn catalog() -> &'static Catalog {
     CATALOG.get_or_init(|| {
-        let raw: Value = serde_json::from_str(include_str!("../data/catalog.json")).expect("catalog.json invalid");
+        let raw: Value = serde_json::from_str(include_str!("../data/catalog.json"))
+            .expect("catalog.json invalid");
         Catalog {
             theme_items: list(&raw, "themes"),
             palette_items: list(&raw, "palettes"),
             frame_items: list(&raw, "frames"),
             login: list(&raw, "login"),
-            town: list(&raw, "town"),
             daily: list(&raw, "daily"),
             weekly: list(&raw, "weekly"),
             monthly: list(&raw, "monthly"),
@@ -124,9 +114,6 @@ impl Catalog {
     }
     pub fn find_item(&self, category: &str, id: &str) -> Option<&ShopItem> {
         self.items(category)?.iter().find(|i| i.id == id)
-    }
-    pub fn building(&self, id: &str) -> Option<&TownBuilding> {
-        self.town.iter().find(|b| b.id == id)
     }
 }
 

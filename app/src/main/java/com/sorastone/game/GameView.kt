@@ -113,13 +113,17 @@ class Celebration(val kind: String, val title: String, val sub: String, val amou
  */
 class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     // ---------------------------------------------------------------- state
-    var ui = "title" // title | play | shop | missions | village | settings
+    var ui = "title" // title | play | shop | missions | settings | g2048
     var shopTab = 0
     var missionTab = 2
     var u = 1f
     var t = 0L
     var w = 0f
-    var h = 0f
+    var h = 0f // usable height: the bottom banner strip is reserved and never overlaps content
+    var fullH = 0f
+    var bannerH = 0f
+    val g2048 = G2048Ui()
+    private var ignoreGesture = false
 
     var run: RunV? = null
     var uiScreen = "title" // mirror of Rust screen (title/playing/gameover)
@@ -342,7 +346,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     fun applySettings() {
         val s = prof.getJSONObject("settings")
-        sfx.enabled = prof.optBoolean("soundEnabled", true)
+        val gSound = ui != "g2048" || game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean("sound")
+        sfx.enabled = prof.optBoolean("soundEnabled", true) && gSound
         sfx.volume = (s.optDouble("masterVolume", 0.85) * s.optDouble("sfxVolume", 0.9)).toFloat()
     }
 
@@ -382,7 +387,14 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         for (i in 0 until evs.length()) {
             val e = evs.getJSONObject(i)
             when (e.getString("t")) {
-                "sound" -> sfx.play(e.getString("n"), e.optInt("v", 0), e.optInt("streak", 0))
+                "sound" -> {
+                    val n = e.getString("n")
+                    if (n.startsWith("g_")) sfx.play(n, game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme"), 0)
+                    else sfx.play(n, e.optInt("v", 0), e.optInt("streak", 0))
+                }
+                "g2048_move" -> g2048.onMove(e, now)
+                "g2048_win" -> g2048.winAt = now
+                "g2048_over" -> g2048.overAt = now
                 "haptic" -> buzz(e.getString("n"))
                 "notice" -> { notice = e.getString("msg"); noticeAt = now }
                 "celebrate" -> celeb = Celebration(e.getString("kind"), e.getString("title"), e.optString("sub"), e.optString("amount"), now)
@@ -414,9 +426,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     private fun buzz(level: String) {
-        if (!haptics) return
+        val gOk = ui != "g2048" || game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean("haptics")
+        if (!haptics || !gOk) return
         val kind = when (level) {
-            "heavy" -> HapticFeedbackConstants.LONG_PRESS
+            "heavy", "success", "error" -> HapticFeedbackConstants.LONG_PRESS
             "medium" -> HapticFeedbackConstants.VIRTUAL_KEY
             else -> HapticFeedbackConstants.KEYBOARD_TAP
         }
@@ -426,7 +439,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     // ---------------------------------------------------------------- drawing
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw.toFloat()
-        h = nh.toFloat()
+        fullH = nh.toFloat()
+        val u0 = min(w / 360f, fullH / 700f).coerceAtLeast(0.6f)
+        bannerH = 50f * u0
+        h = fullH - bannerH
         u = min(w / 360f, h / 700f).coerceAtLeast(0.6f)
     }
 
@@ -448,11 +464,12 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "play" -> drawPlay(c)
             "shop" -> drawShop(c)
             "missions" -> drawMissions(c)
-            "village" -> drawVillage(c)
+            "g2048" -> drawG2048(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
-        val animating = ui == "title" || ui == "play" || celeb != null || adPurpose != null ||
+        drawBanner(c)
+        val animating = ui == "title" || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -468,7 +485,23 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         return ui == "play" && uiScreen == "playing" && !r.reviveOffer && !overlayBlocking()
     }
 
+    /** Persistent bottom banner (reserved space on every screen). Simulated: real AdMob needs consent + SDK, see Ads.kt. */
+    private fun drawBanner(c: Canvas) {
+        val th = theme
+        val gThemeBg = if (ui == "g2048") G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg else th.surfaceBg
+        fillP.shader = null
+        fillP.color = gThemeBg
+        c.drawRect(0f, h, w, fullH, fillP)
+        fillP.color = al(th.divider, 0.5f)
+        c.drawRect(0f, h, w, h + 1.2f * u, fillP)
+        val r = RectF(w / 2f - 160f * u, h + 4f * u, w / 2f + 160f * u, fullH - 4f * u)
+        fillRR(c, r, 8f * u, al(th.divider, 0.18f))
+        textC(c, "Ad  ·  Test banner 320×50", r.centerX(), r.centerY(), 12f * u, th.muted, true)
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) ignoreGesture = e.y > h
+        if (ignoreGesture) return true // taps/swipes on the banner never reach the game
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastY = e.y; moved = false; dragMode = 0
@@ -491,6 +524,9 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                         updateHover(e.x, e.y)
                     }
                 }
+                if (ui == "g2048" && !g2048.blocking() && !overlayBlocking() && hits.none { it.r.contains(e.x, e.y) }) {
+                    dragMode = 4; g2048.swipeFired = false
+                }
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -499,6 +535,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 when (dragMode) {
                     1 -> updateDrag(e.x, e.y)
                     2 -> updateHover(e.x, e.y)
+                    4 -> if (!g2048.swipeFired) {
+                        val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
+                        if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
+                    }
                     0 -> if (moved && activeScroll != null) dragMode = 3
                 }
                 if (dragMode == 3) {
@@ -520,6 +560,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                         }
                         hoverRow = -99; hoverCol = -99; hoverCells = emptyList()
                     }
+                    4 -> {}
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -596,10 +637,22 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         return (0 until a.length()).map { val p = a.getJSONArray(it); intArrayOf(p.getInt(0), p.getInt(1)) }
     }
 
+    /** App went to background: pause 2048 (never lose or advance a round silently). */
+    fun onHostPause() {
+        if (ui == "g2048") g2048.paused = true
+    }
+
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
         if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
         if (celeb != null) { celeb = null; return true }
+        if (ui == "g2048") {
+            val g = g2048
+            if (g.settings) { g.settings = false; return true }
+            if (g.confirmNew) { g.confirmNew = false; return true }
+            if (g.paused) { g.paused = false; return true }
+            exit2048(); return true
+        }
         val r = run
         if (ui == "play") {
             if (r != null && r.reviveOffer && t >= endOverlayAt) { cmd("revive_decline"); return true }

@@ -11,12 +11,15 @@ import java.util.Locale
  */
 class Game(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("sora_stone", Context.MODE_PRIVATE)
+    /** 2048 has its own versioned save namespace so it can never corrupt the block-puzzle profile. */
+    private val prefs2048 = ctx.getSharedPreferences("sora_stone_2048_v1", Context.MODE_PRIVATE)
     private var handle: Long
     val catalog: Catalog
     var state: JSONObject
 
     init {
         handle = NativeCore.nativeCreate(prefs.getString(KEY, "") ?: "", now(), dateKey())
+        NativeCore.nativeLoad2048(handle, prefs2048.getString(KEY_2048, "") ?: "", now())
         catalog = Catalog(JSONObject(NativeCore.nativeCatalog()))
         state = JSONObject(NativeCore.nativeCall(handle, "state", "{}", now(), dateKey()))
     }
@@ -44,6 +47,7 @@ class Game(ctx: Context) {
 
     fun save() {
         prefs.edit().putString(KEY, NativeCore.nativeSave(handle)).apply()
+        prefs2048.edit().putString(KEY_2048, NativeCore.nativeSave2048(handle)).apply()
     }
 
     fun destroy() {
@@ -59,6 +63,7 @@ class Game(ctx: Context) {
 
     companion object {
         private const val KEY = "profile_v4"
+        private const val KEY_2048 = "game"
     }
 }
 

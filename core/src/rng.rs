@@ -11,6 +11,11 @@ impl Rng {
         Rng { a: seed }
     }
 
+    /// Internal state (for saving a game and resuming the exact random sequence).
+    pub fn state(&self) -> u32 {
+        self.a
+    }
+
     /// Returns a float in `[0, 1)`.
     pub fn next(&mut self) -> f64 {
         self.a = self.a.wrapping_add(0x6d2b_79f5);

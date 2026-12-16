@@ -66,12 +66,12 @@ fun GameView.drawTitle(c: Canvas) {
     val cx = w / 2f
     drawWalletAt(c, w - 12f * u, 26f * u)
 
-    textC(c, "SORA", cx, h * 0.15f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
-    textC(c, "STONE", cx, h * 0.15f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "a zen block puzzle", cx, h * 0.15f + 92f * u, 14f * u, th.muted)
+    textC(c, "SORA", cx, h * 0.12f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
+    textC(c, "STONE", cx, h * 0.12f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
+    textC(c, "zen block puzzle  ·  2048", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
 
     val bw = min(w - 48f * u, 320f * u)
-    var y = h * 0.15f + 130f * u
+    var y = h * 0.12f + 124f * u
     val bh = 56f * u
 
     val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
@@ -84,25 +84,30 @@ fun GameView.drawTitle(c: Canvas) {
     val label = if (done) "🌸  DAILY CALM  ✓ done" else "🌸  DAILY CALM · streak $streak"
     button(c, daily, label, th.surfaceBg, th.text, true, 16f * u) { cmd("new_run", args("mode" to "daily")) }
     strokeRR(c, daily, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 18f * u
+    y += bh + 12f * u
+
+    val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
+    strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
+    y += bh + 16f * u
 
     // icon row
-    val names = arrayOf("🛍", "🎯", "🏡", "⚙")
-    val labels = arrayOf("Shop", "Missions", "Village", "Settings")
-    val targets = arrayOf("shop", "missions", "village", "settings")
+    val names = arrayOf("🛍", "🎯", "⚙")
+    val labels = arrayOf("Shop", "Missions", "Settings")
+    val targets = arrayOf("shop", "missions", "settings")
     val gap = 10f * u
-    val iw = (bw - 3f * gap) / 4f
-    for (i in 0 until 4) {
-        val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + iw + 18f * u)
+    val iw = (bw - 2f * gap) / 3f
+    for (i in 0 until 3) {
+        val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + 66f * u)
         fillRR(c, r, 16f * u, th.surfaceBg)
         strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
-        textC(c, names[i], r.centerX(), r.top + iw * 0.45f, 26f * u, th.text)
+        textC(c, names[i], r.centerX(), r.top + 26f * u, 26f * u, th.text)
         textC(c, labels[i], r.centerX(), r.bottom - 14f * u, fit(labels[i], 10.5f * u, iw - 6f * u, true), th.muted, true)
         val tgt = targets[i]
         addHit(r) { ui = tgt }
         if (i == 1) badge(c, r.right - 8f * u, r.top + 8f * u, claimableCount())
     }
-    y += iw + 18f * u + 16f * u
+    y += 66f * u + 14f * u
 
     // rewarded diamond ladder strip
     val lad = game.derived.getJSONObject("ladder")
@@ -117,7 +122,7 @@ fun GameView.drawTitle(c: Canvas) {
     }
     y += 56f * u
     val coinStrip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u)
-    button(c, coinStrip, "▶ Watch ad  +150 🪙", al(th.accent, 0.10f), th.text, true, 13f * u) {
+    button(c, coinStrip, "▶ Watch ad  +40 🪙", al(th.accent, 0.10f), th.text, true, 13f * u) {
         cmd("request_ad", args("purpose" to "watch_coins"))
     }
 
@@ -184,74 +189,6 @@ fun GameView.drawSettings(c: Canvas) {
         ly += 18f * u
     }
     textC(c, "Sora Stone 1.0 · Rust core · Kotlin UI", w / 2f, h - 22f * u, 11f * u, th.muted)
-}
-
-// ============================================================================ village
-
-fun GameView.drawHouse(c: Canvas, x: Float, y: Float, s: Float, b: BuildingData, level: Int) {
-    val a = if (level > 0) 1f else 0.35f
-    rect.set(x + s * 0.12f, y + s * 0.42f, x + s * 0.88f, y + s * 0.92f)
-    fillRR(c, rect, s * 0.08f, al(b.wall, a))
-    // roof
-    val p = android.graphics.Path()
-    p.moveTo(x + s * 0.04f, y + s * 0.46f)
-    p.lineTo(x + s * 0.5f, y + s * 0.08f)
-    p.lineTo(x + s * 0.96f, y + s * 0.46f)
-    p.close()
-    fillP.shader = null
-    fillP.color = al(b.roof, a)
-    c.drawPath(p, fillP)
-    rect.set(x + s * 0.42f, y + s * 0.62f, x + s * 0.58f, y + s * 0.92f)
-    fillRR(c, rect, s * 0.04f, al(b.roof, a))
-}
-
-fun GameView.drawVillage(c: Canvas) {
-    val th = theme
-    val top = drawHeader(c, "Sora Village")
-    val levels = prof.getJSONObject("townLevels")
-    val bank = prof.getLong("townBankCoins")
-
-    // treasury card
-    val card = RectF(14f * u, top, w - 14f * u, top + 92f * u)
-    fillRR(c, card, 18f * u, th.surfaceBg); strokeRR(c, card, 18f * u, th.surfaceBorder, 1.2f * u)
-    textL(c, game.derived.getString("townTitle"), card.left + 14f * u, card.top + 20f * u, 15f * u, th.text, true)
-    textL(c, "Treasury  🪙 ${fmt(bank)}   ·   +${game.derived.getLong("villageIncome")} per run", card.left + 14f * u, card.top + 42f * u, fit("Treasury  🪙 ${fmt(bank)}   ·   +${game.derived.getLong("villageIncome")} per run", 12f * u, card.width() - 28f * u), th.muted)
-    val bw = (card.width() - 14f * u * 3f) / 2f
-    val b1 = RectF(card.left + 14f * u, card.bottom - 36f * u, card.left + 14f * u + bw, card.bottom - 8f * u)
-    val b2 = RectF(b1.right + 14f * u, b1.top, b1.right + 14f * u + bw, b1.bottom)
-    button(c, b1, "Collect", th.accent, th.accentText, bank > 0, 13f * u) { cmd("town_collect") }
-    button(c, b2, "2× ▶ ad", al(th.accent, 0.18f), th.text, bank > 0, 13f * u) { cmd("request_ad", args("purpose" to "double_town_income")) }
-
-    val viewport = RectF(0f, top + 104f * u, w, h)
-    val rowH = 108f * u
-    val buildings = game.catalog.town
-    beginScroll(c, "village", viewport, buildings.size * rowH + 16f * u)
-    var y = viewport.top
-    for (b in buildings) {
-        val lv = levels.optInt(b.id, 0)
-        val r = RectF(14f * u, y, w - 14f * u, y + rowH - 10f * u)
-        fillRR(c, r, 16f * u, th.surfaceBg); strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
-        drawHouse(c, r.left + 8f * u, r.top + 10f * u, 64f * u, b, lv)
-        val tx = r.left + 82f * u
-        val tw = r.width() - 92f * u
-        textL(c, b.name, tx, r.top + 20f * u, fit(b.name, 15f * u, tw, true), th.text, true)
-        textL(c, ellipsize(b.tagline, 11f * u, tw), tx, r.top + 40f * u, 11f * u, th.muted)
-        textL(c, "Lv $lv/${b.maxLevel}   ·   +${lv * b.coinsPerLevel} 🪙/run", tx, r.top + 58f * u, fit("Lv $lv/${b.maxLevel}   ·   +${lv * b.coinsPerLevel} 🪙/run", 12f * u, tw, true), th.text, true)
-        val btn = RectF(tx, r.bottom - 34f * u, r.right - 10f * u, r.bottom - 8f * u)
-        if (lv >= b.maxLevel) {
-            fillRR(c, btn, btn.height() / 2.6f, al(th.divider, 0.2f))
-            textC(c, "MAX LEVEL ★", btn.centerX(), btn.centerY(), 12f * u, th.muted, true)
-        } else {
-            val cost = b.costs[lv]
-            val dia = if (lv == 0) b.diamondCost else 0
-            val label = (if (lv == 0) "Build  " else "Upgrade  ") + "🪙 $cost" + (if (dia > 0) "  💎 $dia" else "")
-            val can = prof.getLong("coins") >= cost && prof.getLong("diamonds") >= dia
-            val id = b.id
-            button(c, btn, label, th.accent, th.accentText, can, 12.5f * u) { cmd("town_upgrade", args("id" to id)) }
-        }
-        y += rowH
-    }
-    endScroll(c)
 }
 
 // ============================================================================ tile drawing (shared)

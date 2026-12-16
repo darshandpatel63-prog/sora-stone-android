@@ -9,6 +9,8 @@ object NativeCore {
     @JvmStatic external fun nativeCreate(saved: String, nowMs: Long, dateKey: String): Long
     @JvmStatic external fun nativeCall(handle: Long, cmd: String, args: String, nowMs: Long, dateKey: String): String
     @JvmStatic external fun nativeSave(handle: Long): String
+    @JvmStatic external fun nativeLoad2048(handle: Long, saved: String, nowMs: Long)
+    @JvmStatic external fun nativeSave2048(handle: Long): String
     @JvmStatic external fun nativeDestroy(handle: Long)
     @JvmStatic external fun nativeCatalog(): String
 }

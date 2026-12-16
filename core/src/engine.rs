@@ -69,7 +69,11 @@ pub fn daily_board(date_key: &str) -> (Board, u32) {
             continue;
         }
         let is_blossom = blossoms < DAILY_BLOSSOM_TARGET;
-        board[r][c] = Cell { filled: true, color: rng.below(5) as u8, blossom: is_blossom };
+        board[r][c] = Cell {
+            filled: true,
+            color: rng.below(5) as u8,
+            blossom: is_blossom,
+        };
         if is_blossom {
             blossoms += 1;
         }
@@ -144,18 +148,32 @@ pub fn find_clears(board: &Board) -> ClearResult {
             }
         }
     }
-    res.blossoms = res.cells.iter().filter(|&&(r, c)| board[r][c].blossom).count() as u32;
+    res.blossoms = res
+        .cells
+        .iter()
+        .filter(|&&(r, c)| board[r][c].blossom)
+        .count() as u32;
     res.groups = (res.rows.len() + res.cols.len() + res.boxes.len()) as u32;
     res
 }
 
 fn put(board: &mut Board, shape: &Shape, row: i32, col: i32, color: u8) {
     for &(dr, dc) in &shape.cells {
-        board[(row + dr) as usize][(col + dc) as usize] = Cell { filled: true, color, blossom: false };
+        board[(row + dr) as usize][(col + dc) as usize] = Cell {
+            filled: true,
+            color,
+            blossom: false,
+        };
     }
 }
 
-pub fn preview_clears(board: &Board, shape: &Shape, color: u8, row: i32, col: i32) -> Option<ClearResult> {
+pub fn preview_clears(
+    board: &Board,
+    shape: &Shape,
+    color: u8,
+    row: i32,
+    col: i32,
+) -> Option<ClearResult> {
     if !can_place(board, shape, row, col) {
         return None;
     }
@@ -174,7 +192,14 @@ pub struct PlaceOutcome {
 }
 
 /// Returns `None` for an illegal placement.
-pub fn place_piece(board: &Board, shape: &Shape, color: u8, row: i32, col: i32, streak: u32) -> Option<PlaceOutcome> {
+pub fn place_piece(
+    board: &Board,
+    shape: &Shape,
+    color: u8,
+    row: i32,
+    col: i32,
+    streak: u32,
+) -> Option<PlaceOutcome> {
     if !can_place(board, shape, row, col) {
         return None;
     }
@@ -200,21 +225,21 @@ pub fn place_piece(board: &Board, shape: &Shape, color: u8, row: i32, col: i32, 
         };
         let streak_bonus = next_streak.min(8) as f64 * 12.0;
         let perfect_bonus = if perfect { 300.0 } else { 0.0 };
-        clear_points = (clear.cells.len() as f64 * 10.0 * mult + streak_bonus + perfect_bonus).round() as i64;
+        clear_points =
+            (clear.cells.len() as f64 * 10.0 * mult + streak_bonus + perfect_bonus).round() as i64;
     }
     let points = placement_points + clear_points;
-    let coins = (points / 4).max(2)
-        + clear.groups as i64 * 12
-        + clear.blossoms as i64 * 8
-        + if perfect { 60 } else { 0 };
-    let diamonds = (if clear.groups >= 2 {
-        clear.groups as i64 * 2
-    } else if next_streak >= 3 {
-        1
-    } else {
-        0
-    }) + if perfect { 10 } else { 0 };
-    Some(PlaceOutcome { board: next, clear, points, coins, diamonds, next_streak })
+    // Deliberately tiny base rewards; the session applies per-run diminishing returns.
+    let coins = clear.groups as i64 + clear.blossoms as i64 * 2 + if perfect { 5 } else { 0 };
+    let diamonds = if perfect { 1 } else { 0 };
+    Some(PlaceOutcome {
+        board: next,
+        clear,
+        points,
+        coins,
+        diamonds,
+        next_streak,
+    })
 }
 
 pub fn shape_fits_anywhere(board: &Board, shape: &Shape) -> bool {
@@ -230,11 +255,16 @@ pub fn shape_fits_anywhere(board: &Board, shape: &Shape) -> bool {
 
 pub fn has_any_valid_move(board: &Board, tray: &[TrayPiece]) -> bool {
     let all = shapes();
-    tray.iter().any(|p| !p.used && shape_fits_anywhere(board, &all[p.shape]))
+    tray.iter()
+        .any(|p| !p.used && shape_fits_anywhere(board, &all[p.shape]))
 }
 
 fn make_tray_piece(shape: usize, rng: &mut Rng) -> TrayPiece {
-    TrayPiece { shape, color: rng.below(5) as u8, used: false }
+    TrayPiece {
+        shape,
+        color: rng.below(5) as u8,
+        used: false,
+    }
 }
 
 pub fn generate_fair_tray(board: &Board, rng: &mut Rng) -> Vec<TrayPiece> {
@@ -256,8 +286,10 @@ pub fn generate_fair_tray(board: &Board, rng: &mut Rng) -> Vec<TrayPiece> {
         pieces.push(make_tray_piece(shape, rng));
     }
     if !has_any_valid_move(board, &pieces) {
-        let fitting: Vec<usize> =
-            small_relief_indices().into_iter().filter(|&i| shape_fits_anywhere(board, &all[i])).collect();
+        let fitting: Vec<usize> = small_relief_indices()
+            .into_iter()
+            .filter(|&i| shape_fits_anywhere(board, &all[i]))
+            .collect();
         if !fitting.is_empty() {
             let relief = fitting[rng.below(fitting.len())];
             pieces[0] = make_tray_piece(relief, rng);
@@ -309,7 +341,13 @@ pub fn best_hint(board: &Board, tray: &[TrayPiece]) -> Option<Hint> {
                     + adjacency * 4
                     + shape.cells.len() as i64 * 3;
                 if best.as_ref().map_or(true, |b| score > b.score) {
-                    best = Some(Hint { piece: pi, row: r, col: c, score, clears: clear.groups });
+                    best = Some(Hint {
+                        piece: pi,
+                        row: r,
+                        col: c,
+                        score,
+                        clears: clear.groups,
+                    });
                 }
             }
         }
@@ -373,7 +411,17 @@ pub fn skill_cells(tool: Tool, row: i32, col: i32) -> Vec<(usize, usize)> {
             }
         }
         Tool::Prism => {
-            for (dr, dc) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-2, 0), (2, 0), (0, -2), (0, 2)] {
+            for (dr, dc) in [
+                (0, 0),
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-2, 0),
+                (2, 0),
+                (0, -2),
+                (0, 2),
+            ] {
                 push(row + dr, col + dc);
             }
         }
@@ -392,12 +440,12 @@ pub struct SkillResult {
 }
 
 pub fn apply_skill(board: &Board, tool: Tool, row: i32, col: i32) -> SkillResult {
-    let (ppc, cpc) = match tool {
-        Tool::Bomb => (14, 5),
-        Tool::LightningRow | Tool::LightningCol => (15, 5),
-        Tool::Prism => (16, 6),
-        Tool::Hammer => (12, 4),
-        Tool::Place => (0, 0),
+    let ppc = match tool {
+        Tool::Bomb => 14,
+        Tool::LightningRow | Tool::LightningCol => 15,
+        Tool::Prism => 16,
+        Tool::Hammer => 12,
+        Tool::Place => 0,
     };
     let mut next = *board;
     let mut cleared = Vec::new();
@@ -412,7 +460,13 @@ pub fn apply_skill(board: &Board, tool: Tool, row: i32, col: i32) -> SkillResult
         }
     }
     let n = cleared.len() as i64;
-    SkillResult { board: next, cleared, blossoms, points: n * ppc, coins: n * cpc + blossoms as i64 * 8 }
+    SkillResult {
+        board: next,
+        cleared,
+        blossoms,
+        points: n * ppc,
+        coins: blossoms as i64 * 2,
+    }
 }
 
 /// "Second Breath": blast the centre 3×3 and deal a fresh tray.
@@ -423,11 +477,19 @@ pub fn second_breath(board: &Board, rng: &mut Rng) -> (Board, Vec<TrayPiece>, Ve
 }
 
 pub fn count_blossoms(board: &Board) -> u32 {
-    board.iter().flatten().filter(|c| c.filled && c.blossom).count() as u32
+    board
+        .iter()
+        .flatten()
+        .filter(|c| c.filled && c.blossom)
+        .count() as u32
 }
 
 /// Context-sensitive callout text (headline, subline, priority).
-pub fn callout(clear: &ClearResult, streak: u32, style: &str) -> Option<(String, Option<String>, u8)> {
+pub fn callout(
+    clear: &ClearResult,
+    streak: u32,
+    style: &str,
+) -> Option<(String, Option<String>, u8)> {
     if clear.groups == 0 {
         return None;
     }
@@ -436,15 +498,35 @@ pub fn callout(clear: &ClearResult, streak: u32, style: &str) -> Option<(String,
         return Some(("PERFECT CLEAR!".into(), Some("+300 BONUS".into()), 3));
     }
     if clear.groups >= 4 {
-        let sub = if streak > 1 { format!("COMBO ×{}", streak) } else { format!("{}× CLEAR", clear.groups) };
-        return Some((if calm { "RADIANT HARMONY!" } else { "AMAZING!" }.into(), Some(sub), 3));
+        let sub = if streak > 1 {
+            format!("COMBO ×{}", streak)
+        } else {
+            format!("{}× CLEAR", clear.groups)
+        };
+        return Some((
+            if calm { "RADIANT HARMONY!" } else { "AMAZING!" }.into(),
+            Some(sub),
+            3,
+        ));
     }
     if clear.groups == 3 {
-        let sub = if streak > 1 { Some(format!("COMBO ×{}", streak)) } else { None };
-        return Some((if calm { "TRIPLE FLOW!" } else { "GREAT COMBO!" }.into(), sub, 3));
+        let sub = if streak > 1 {
+            Some(format!("COMBO ×{}", streak))
+        } else {
+            None
+        };
+        return Some((
+            if calm { "TRIPLE FLOW!" } else { "GREAT COMBO!" }.into(),
+            sub,
+            3,
+        ));
     }
     if clear.groups == 2 {
-        let sub = if streak > 1 { Some(format!("COMBO ×{}", streak)) } else { None };
+        let sub = if streak > 1 {
+            Some(format!("COMBO ×{}", streak))
+        } else {
+            None
+        };
         return Some(("DOUBLE!".into(), sub, 2));
     }
     if streak >= 4 {

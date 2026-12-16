@@ -27,7 +27,7 @@ void main(List<String> args) {
   }
   final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 
-  for (final key in ['themes', 'palettes', 'frames', 'login', 'town', 'daily', 'weekly', 'monthly', 'milestones']) {
+  for (final key in ['themes', 'palettes', 'frames', 'login', 'daily', 'weekly', 'monthly', 'milestones']) {
     if (data[key] is! List || (data[key] as List).isEmpty) fail('missing or empty list: $key');
   }
 
@@ -50,14 +50,7 @@ void main(List<String> args) {
   final login = data['login'] as List<dynamic>;
   if (login.length != 7) fail('login calendar must have 7 days, has ${login.length}');
 
-  for (final b in data['town'] as List<dynamic>) {
-    final m = b as Map<String, dynamic>;
-    final costs = (m['upgradeCosts'] as List<dynamic>).cast<int>();
-    if (costs.length != m['maxLevel']) fail('building ${m['id']}: upgradeCosts length != maxLevel');
-    for (var i = 1; i < costs.length; i++) {
-      if (costs[i] <= costs[i - 1]) fail('building ${m['id']}: costs must increase');
-    }
-  }
+  if (data.containsKey('town')) fail('village was removed: catalog must not contain "town"');
 
   final pieces = jsonDecode(File(file.parent.path + '/pieces.json').readAsStringSync()) as List<dynamic>;
   checkUnique('pieces', pieces);

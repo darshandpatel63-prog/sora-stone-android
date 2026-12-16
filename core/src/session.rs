@@ -4,6 +4,7 @@
 
 use crate::catalog::*;
 use crate::engine::*;
+use crate::games::game_2048::{movement::Dir, Game2048};
 use crate::pieces::shapes;
 use crate::profile::Profile;
 use crate::rng::{date_seed, Rng};
@@ -14,6 +15,7 @@ enum Screen {
     Title,
     Playing,
     GameOver,
+    Game2048,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,7 +105,16 @@ pub struct Session {
     now: i64,
     date: String,
     events: Vec<Value>,
+    g2048: Game2048,
+    /// Rewarded ad currently being shown (guards against duplicate / unrequested grants).
+    pending_ad: Option<String>,
+    g2048_hint: Option<i64>,
+    g2048_rounds_since_ad: u32,
 }
+
+/// Minimum completed 2048 rounds and cooldown before an interstitial may be requested.
+pub const G2048_INTERSTITIAL_MIN_ROUNDS: u32 = 2;
+pub const G2048_INTERSTITIAL_COOLDOWN_MS: i64 = 15 * 60 * 1000;
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("")
@@ -133,7 +144,27 @@ impl Session {
             now: now_ms,
             date: date_key.to_string(),
             events: Vec::new(),
+            g2048: Game2048::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x2048)
+                .0,
+            pending_ad: None,
+            g2048_hint: None,
+            g2048_rounds_since_ad: 0,
         }
+    }
+
+    /// Loads the separate 2048 save (namespace `sora_stone_2048_v1`). Returns true if a corrupt save was replaced.
+    pub fn load_2048(&mut self, saved: &str, now_ms: i64) -> bool {
+        let (g, recovered) = Game2048::from_json(
+            saved,
+            (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x2048,
+        );
+        self.g2048 = g;
+        self.g2048_hint = None;
+        recovered
+    }
+
+    pub fn save_2048(&self) -> String {
+        self.g2048.to_json()
     }
 
     pub fn save(&self) -> String {
@@ -188,8 +219,16 @@ impl Session {
 
         match cmd {
             "state" => {}
-            "new_run" => self.new_run(if s(args, "mode") == "daily" { Mode::Daily } else { Mode::Zen }),
-            "place" => self.place(i(args, "piece") as usize, i(args, "row") as i32, i(args, "col") as i32),
+            "new_run" => self.new_run(if s(args, "mode") == "daily" {
+                Mode::Daily
+            } else {
+                Mode::Zen
+            }),
+            "place" => self.place(
+                i(args, "piece") as usize,
+                i(args, "row") as i32,
+                i(args, "col") as i32,
+            ),
             "booster" => self.booster(s(args, "kind")),
             "skill" => self.skill(i(args, "row") as i32, i(args, "col") as i32),
             "cancel_tool" => {
@@ -198,6 +237,7 @@ impl Session {
                 }
             }
             "revive_decline" => self.decline_revive(),
+            c if c.starts_with("2048_") => self.cmd_2048(&c[5..], args),
             "goto_title" => {
                 self.screen = Screen::Title;
                 self.run = None;
@@ -209,14 +249,15 @@ impl Session {
             "claim_login" => self.claim_login(),
             "buy" => self.buy(s(args, "category"), s(args, "id"), s(args, "currency")),
             "equip" => {
-                if !self.profile.equip(s(args, "category"), s(args, "id"), now_ms) {
+                if !self
+                    .profile
+                    .equip(s(args, "category"), s(args, "id"), now_ms)
+                {
                     self.sound("soft");
                 } else {
                     self.sound("tap");
                 }
             }
-            "town_upgrade" => self.town_upgrade(s(args, "id")),
-            "town_collect" => self.town_collect(),
             "settings" => self.update_settings(args.get("patch").unwrap_or(&Value::Null)),
             "mark_interstitial" => {
                 self.profile.last_interstitial_at_ms = now_ms;
@@ -273,6 +314,21 @@ impl Session {
         self.sound("start");
     }
 
+    /// Diminishing returns: `tiers` = (run total below which this multiplier applies, multiplier).
+    /// Above the last tier nothing more is earned in this run.
+    fn run_reward(run_total: &mut i64, raw: i64, tiers: &[(i64, f64)]) -> i64 {
+        if raw <= 0 {
+            return 0;
+        }
+        let factor = tiers
+            .iter()
+            .find(|(limit, _)| *run_total < *limit)
+            .map_or(0.0, |(_, f)| *f);
+        let granted = (raw as f64 * factor).round() as i64;
+        *run_total += granted;
+        granted
+    }
+
     fn with_run<F: FnOnce(&mut Self, &mut Run)>(&mut self, f: F) {
         if let Some(mut run) = self.run.take() {
             f(self, &mut run);
@@ -296,10 +352,14 @@ impl Session {
     }
 
     fn finalize(&mut self, run: &mut Run, victory: bool) {
-        let bonus_coins = if victory { 120 } else { 25 };
-        let bonus_diamonds = if victory { 15 } else { 0 };
+        let bonus_coins = if victory { 25 } else { 3 };
+        let bonus_diamonds = if victory { 2 } else { 0 };
         let is_new_best = run.mode == Mode::Zen && run.score > run.best_at_start && run.score > 0;
-        let next_best = if run.mode == Mode::Zen { self.profile.best_zen_score.max(run.score) } else { self.profile.best_zen_score };
+        let next_best = if run.mode == Mode::Zen {
+            self.profile.best_zen_score.max(run.score)
+        } else {
+            self.profile.best_zen_score
+        };
         self.snapshot = Some(Snapshot {
             mode: run.mode,
             victory,
@@ -318,11 +378,9 @@ impl Session {
         run.tool = Tool::Place;
         self.screen = Screen::GameOver;
 
-        let income = self.profile.village_income();
         self.profile.advance(&[("runs_completed", 1)]);
         self.profile.coins += bonus_coins;
         self.profile.diamonds += bonus_diamonds;
-        self.profile.town_bank_coins += income.max(18);
         if run.mode == Mode::Zen {
             self.profile.best_zen_score = self.profile.best_zen_score.max(run.score);
         }
@@ -376,8 +434,6 @@ impl Session {
             run.streak = outcome.next_streak;
             run.max_streak = run.max_streak.max(outcome.next_streak);
             run.lines += outcome.clear.groups;
-            run.run_coins += outcome.coins;
-            run.run_diamonds += outcome.diamonds;
             run.moves += 1;
             run.blossoms += outcome.clear.blossoms;
             run.tray[pi].used = true;
@@ -387,21 +443,17 @@ impl Session {
             }
             run.hint = None;
 
-            // wallet, missions and village treasury
-            let tick = if outcome.clear.groups > 0 {
-                8.max((me.profile.village_income() as f64 * 0.3).round() as i64)
-            } else {
-                0
-            };
+            // wallet + missions (run rewards have diminishing returns, see `run_reward`)
+            let coins = Self::run_reward(&mut run.run_coins, outcome.coins, &[(40, 1.0), (80, 0.5), (120, 0.2)]);
+            let diamonds = Self::run_reward(&mut run.run_diamonds, outcome.diamonds, &[(2, 1.0)]);
             me.profile.advance(&[
                 ("blocks_placed", 1),
                 ("lines_cleared", outcome.clear.groups as i64),
                 ("multi_clears", if outcome.clear.groups >= 2 { 1 } else { 0 }),
                 ("score_points", outcome.points),
             ]);
-            me.profile.coins += outcome.coins;
-            me.profile.diamonds += outcome.diamonds;
-            me.profile.town_bank_coins += tick;
+            me.profile.coins += coins;
+            me.profile.diamonds += diamonds;
             if run.mode == Mode::Zen {
                 me.profile.best_zen_score = me.profile.best_zen_score.max(run.score);
             }
@@ -417,8 +469,8 @@ impl Session {
                         sub.unwrap_or_else(|| {
                             format!(
                                 "+{}🪙{}",
-                                outcome.coins,
-                                if outcome.diamonds > 0 { format!(" +{}💎", outcome.diamonds) } else { String::new() }
+                                coins,
+                                if diamonds > 0 { format!(" +{}💎", diamonds) } else { String::new() }
                             )
                         }),
                         p,
@@ -460,7 +512,10 @@ impl Session {
         };
         let (row, col) = (i(args, "row") as i32, i(args, "col") as i32);
         if s(args, "what") == "skill" {
-            let cells: Vec<Value> = skill_cells(run.tool, row, col).iter().map(|&(r, c)| json!([r, c])).collect();
+            let cells: Vec<Value> = skill_cells(run.tool, row, col)
+                .iter()
+                .map(|&(r, c)| json!([r, c]))
+                .collect();
             return json!({"valid": true, "cells": cells});
         }
         let pi = i(args, "piece") as usize;
@@ -558,9 +613,18 @@ impl Session {
                     run.hint = None;
                     me.sound("tap");
                     let msg = match tool {
-                        Tool::Bomb => format!("💣 Bomb armed ({} left) — tap any block to blast 3×3", charges),
-                        Tool::Prism => format!("🌈 Rainbow Prism armed ({} left) — tap board for a 9-cell star blast", charges),
-                        _ => format!("🔨 Stone Hammer armed ({} left) — tap any single stone to shatter", charges),
+                        Tool::Bomb => format!(
+                            "💣 Bomb armed ({} left) — tap any block to blast 3×3",
+                            charges
+                        ),
+                        Tool::Prism => format!(
+                            "🌈 Rainbow Prism armed ({} left) — tap board for a 9-cell star blast",
+                            charges
+                        ),
+                        _ => format!(
+                            "🔨 Stone Hammer armed ({} left) — tap any single stone to shatter",
+                            charges
+                        ),
                     };
                     me.notice(&msg);
                 } else {
@@ -580,7 +644,9 @@ impl Session {
                 match run.tool {
                     Tool::LightningRow => {
                         run.tool = Tool::LightningCol;
-                        me.notice("⚡ Lightning Column armed — tap any column (tap ⚡ again to cancel)");
+                        me.notice(
+                            "⚡ Lightning Column armed — tap any column (tap ⚡ again to cancel)",
+                        );
                     }
                     Tool::LightningCol => run.tool = Tool::Place,
                     _ => {
@@ -634,13 +700,19 @@ impl Session {
             Self::push_undo(run);
             run.board = res.board;
             run.score += res.points;
-            run.run_coins += res.coins;
+            let coins = Self::run_reward(
+                &mut run.run_coins,
+                res.coins,
+                &[(40, 1.0), (80, 0.5), (120, 0.2)],
+            );
             run.blossoms += res.blossoms;
             run.tool = Tool::Place;
             run.hint = None;
             match tool {
                 Tool::Bomb => run.charges.bomb = run.charges.bomb.saturating_sub(1),
-                Tool::LightningRow | Tool::LightningCol => run.charges.lightning = run.charges.lightning.saturating_sub(1),
+                Tool::LightningRow | Tool::LightningCol => {
+                    run.charges.lightning = run.charges.lightning.saturating_sub(1)
+                }
                 Tool::Prism => run.charges.prism = run.charges.prism.saturating_sub(1),
                 _ => run.charges.hammer = run.charges.hammer.saturating_sub(1),
             }
@@ -652,11 +724,15 @@ impl Session {
                 _ => ("CRACKED!", "hammer", "#D4B996"),
             };
             me.sound(sound);
-            me.haptic(if tool == Tool::Hammer { "medium" } else { "heavy" });
+            me.haptic(if tool == Tool::Hammer {
+                "medium"
+            } else {
+                "heavy"
+            });
             let cells: Vec<Value> = res.cleared.iter().map(|&(r, c)| json!([r, c])).collect();
             me.ev(json!({
                 "t":"clear","cells":cells,"label":label,
-                "sub":format!("+{}🪙 · +{}", res.coins, res.points),"priority":3,
+                "sub":format!("+{} pts", res.points),"priority":3,
                 "color":-1,"colorHex":color,"perfect":false,"kind":tool.as_str(),
                 "cr":row,"cc":col,
                 "rows": if tool==Tool::LightningRow {vec![row]} else {vec![]},
@@ -667,7 +743,7 @@ impl Session {
                 ("skills_used", 1),
                 ("score_points", res.points),
             ]);
-            me.profile.coins += res.coins;
+            me.profile.coins += coins;
             if run.mode == Mode::Zen {
                 me.profile.best_zen_score = me.profile.best_zen_score.max(run.score);
             }
@@ -696,22 +772,29 @@ impl Session {
                     return;
                 }
             }
-            "double_town_income" => {
-                if self.profile.town_bank_coins <= 0 {
-                    return;
-                }
-            }
             p if p.starts_with("trial:") => {
                 let parts: Vec<&str> = p.split(':').collect();
-                if parts.len() != 3 || catalog().find_item(parts[1], parts[2]).is_none() || self.profile.is_owned(parts[1], parts[2]) {
+                if parts.len() != 3
+                    || catalog().find_item(parts[1], parts[2]).is_none()
+                    || self.profile.is_owned(parts[1], parts[2])
+                {
                     return;
                 }
             }
             p if p.starts_with("double_task:") => {}
-            "watch_coins" => {}
+            "watch_coins" => {
+                let ready = self.profile.coin_ad_at_ms + COIN_AD_COOLDOWN_MS;
+                if self.now < ready {
+                    self.sound("soft");
+                    let mins = ((ready - self.now) as f64 / 60000.0).ceil() as i64;
+                    self.notice(&format!("Next coin ad in {}m", mins));
+                    return;
+                }
+            }
             _ => {}
         }
         self.sound("tap");
+        self.pending_ad = Some(purpose.to_string());
         self.ad_request(purpose);
     }
 
@@ -726,14 +809,35 @@ impl Session {
                 .unwrap_or_else(|| "Milestone Complete!".into());
             if let Some((c, d)) = self.profile.claim_milestone(lid, mult) {
                 self.sound("diamonds");
-                let head = if mult == 2 { "2× Milestone Claimed!" } else { "Milestone Reached!" };
-                self.celebrate(if d > 0 { "diamonds" } else { "coins" }, head, &title, &format!("+{} 🪙{}", c, if d > 0 { format!("  +{} 💎", d) } else { String::new() }));
+                let head = if mult == 2 {
+                    "2× Milestone Claimed!"
+                } else {
+                    "Milestone Reached!"
+                };
+                self.celebrate(
+                    if d > 0 { "diamonds" } else { "coins" },
+                    head,
+                    &title,
+                    &format!(
+                        "+{} 🪙{}",
+                        c,
+                        if d > 0 {
+                            format!("  +{} 💎", d)
+                        } else {
+                            String::new()
+                        }
+                    ),
+                );
             }
             return;
         }
         if let Some((c, d, title)) = self.profile.claim_task(id, mult) {
             self.sound("diamonds");
-            let head = if mult == 2 { "2× Mission Bonus!" } else { "Mission Completed!" };
+            let head = if mult == 2 {
+                "2× Mission Bonus!"
+            } else {
+                "Mission Completed!"
+            };
             self.celebrate("diamonds", head, &title, &format!("+{} 🪙  +{} 💎", c, d));
         }
     }
@@ -754,6 +858,18 @@ impl Session {
     }
 
     fn reward_complete(&mut self, purpose: &str) {
+        if purpose.starts_with("2048_") {
+            // Only a previously requested, still-pending ad may grant a reward, exactly once.
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_2048(&purpose[5..]);
+            return;
+        }
+        self.pending_ad = None;
         let now = self.now;
         self.profile.last_rewarded_at_ms = now;
         self.profile.rewarded_ads_watched += 1;
@@ -784,19 +900,39 @@ impl Session {
                     let (tool, label, sub, icon) = match p.as_str() {
                         "bomb" => {
                             run.charges.bomb += 1;
-                            (Tool::Bomb, "+1 Bomb Blast Ready!", "Tap any block cluster to blast 3×3", "+1 💣")
+                            (
+                                Tool::Bomb,
+                                "+1 Bomb Blast Ready!",
+                                "Tap any block cluster to blast 3×3",
+                                "+1 💣",
+                            )
                         }
                         "lightning" => {
                             run.charges.lightning += 1;
-                            (Tool::LightningRow, "+1 Lightning Ray Ready!", "Tap a row or toggle to column", "+1 ⚡")
+                            (
+                                Tool::LightningRow,
+                                "+1 Lightning Ray Ready!",
+                                "Tap a row or toggle to column",
+                                "+1 ⚡",
+                            )
                         }
                         "prism" => {
                             run.charges.prism += 1;
-                            (Tool::Prism, "+1 Rainbow Prism Ready!", "Tap board for a 9-cell star blast", "+1 🌈")
+                            (
+                                Tool::Prism,
+                                "+1 Rainbow Prism Ready!",
+                                "Tap board for a 9-cell star blast",
+                                "+1 🌈",
+                            )
                         }
                         _ => {
                             run.charges.hammer += 1;
-                            (Tool::Hammer, "+1 Stone Hammer Ready!", "Tap any single stone to shatter", "+1 🔨")
+                            (
+                                Tool::Hammer,
+                                "+1 Stone Hammer Ready!",
+                                "Tap any single stone to shatter",
+                                "+1 🔨",
+                            )
                         }
                     };
                     run.tool = tool;
@@ -823,13 +959,24 @@ impl Session {
                     } else {
                         format!("Next ladder ad awards +{} 💎", next)
                     };
-                    self.celebrate("diamonds", &format!("+{} Diamonds Claimed!", granted), &sub, &format!("+{} 💎", granted));
+                    self.celebrate(
+                        "diamonds",
+                        &format!("+{} Diamonds Claimed!", granted),
+                        &sub,
+                        &format!("+{} 💎", granted),
+                    );
                 }
             }
             "watch_coins" => {
+                self.profile.coin_ad_at_ms = now;
                 self.profile.coins += REWARDED_COIN_PACK;
                 self.sound("coins");
-                self.celebrate("coins", "Village Coins Added!", "Spend on the Village, shop and more", &format!("+{} 🪙", REWARDED_COIN_PACK));
+                self.celebrate(
+                    "coins",
+                    "Coins Added!",
+                    "Spend them in the shop",
+                    &format!("+{} 🪙", REWARDED_COIN_PACK),
+                );
             }
             "double_run_rewards" => {
                 let mut add: Option<(i64, i64)> = None;
@@ -847,16 +994,21 @@ impl Session {
                     self.profile.coins += c;
                     self.profile.diamonds += d;
                     self.sound("coins");
-                    self.celebrate("coins", "2× Session Rewards!", "Doubled coins & diamonds added to wallet",
-                        &format!("+{} 🪙{}", c, if d > 0 { format!(" +{} 💎", d) } else { String::new() }));
+                    self.celebrate(
+                        "coins",
+                        "2× Session Rewards!",
+                        "Doubled coins & diamonds added to wallet",
+                        &format!(
+                            "+{} 🪙{}",
+                            c,
+                            if d > 0 {
+                                format!(" +{} 💎", d)
+                            } else {
+                                String::new()
+                            }
+                        ),
+                    );
                 }
-            }
-            "double_town_income" => {
-                let payout = self.profile.town_bank_coins * 2;
-                self.profile.coins += payout;
-                self.profile.town_bank_coins = 0;
-                self.sound("coins");
-                self.celebrate("coins", "2× Town Treasury!", "Doubled Sora Village income collected", &format!("+{} 🪙", payout));
             }
             p if p.starts_with("double_task:") => {
                 let id = p.trim_start_matches("double_task:").to_string();
@@ -868,10 +1020,15 @@ impl Session {
                     if let Some(item) = catalog().find_item(parts[1], parts[2]) {
                         let rarity = item.rarity.clone();
                         let hours = trial_duration_ms(&rarity) / 3_600_000;
-                        self.profile.grant_trial(parts[1], parts[2], &rarity, now, None);
+                        self.profile
+                            .grant_trial(parts[1], parts[2], &rarity, now, None);
                         self.sound("diamonds");
-                        self.celebrate("unlock", &format!("{}h Trial Activated!", hours),
-                            "Equipped immediately — unlock permanently anytime", &format!("{}h Trial", hours));
+                        self.celebrate(
+                            "unlock",
+                            &format!("{}h Trial Activated!", hours),
+                            "Equipped immediately — unlock permanently anytime",
+                            &format!("{}h Trial", hours),
+                        );
                     }
                 }
             }
@@ -879,7 +1036,7 @@ impl Session {
         }
     }
 
-    // ------------------------------------------------------------ shop / village / settings
+    // ------------------------------------------------------------ shop / settings
 
     fn buy(&mut self, category: &str, id: &str, currency: &str) {
         let item = match catalog().find_item(category, id) {
@@ -898,7 +1055,12 @@ impl Session {
             self.profile.coins -= cost;
             self.profile.unlock_permanently(category, id);
             self.sound("coins");
-            self.celebrate("coins", &format!("{} Unlocked!", item.name), "Permanent unlock equipped", &format!("-{} 🪙", cost));
+            self.celebrate(
+                "coins",
+                &format!("{} Unlocked!", item.name),
+                "Permanent unlock equipped",
+                &format!("-{} 🪙", cost),
+            );
         } else {
             let cost = item.diamond_cost.unwrap_or(0);
             if cost <= 0 || self.profile.diamonds < cost {
@@ -908,36 +1070,18 @@ impl Session {
             self.profile.diamonds -= cost;
             self.profile.unlock_permanently(category, id);
             self.sound("diamonds");
-            self.celebrate("diamonds", &format!("{} Owned Forever!", item.name), "Permanent Diamond unlock — never expires", &format!("-{} 💎", cost));
+            self.celebrate(
+                "diamonds",
+                &format!("{} Owned Forever!", item.name),
+                "Permanent Diamond unlock — never expires",
+                &format!("-{} 💎", cost),
+            );
         }
-    }
-
-    fn town_upgrade(&mut self, id: &str) {
-        match self.profile.upgrade_building(id) {
-            Ok(level) => {
-                self.sound("town");
-                self.celebrate("town", &format!("Village upgraded to Lv {}", level), "Your treasury income just grew", "");
-            }
-            Err(e) => {
-                self.sound("soft");
-                self.notice(&e);
-            }
-        }
-    }
-
-    fn town_collect(&mut self) {
-        let payout = self.profile.town_bank_coins;
-        if payout <= 0 {
-            return;
-        }
-        self.profile.coins += payout;
-        self.profile.town_bank_coins = 0;
-        self.sound("coins");
-        self.celebrate("coins", "Village Treasury Collected!", "From your Sora Village buildings", &format!("+{} 🪙", payout));
     }
 
     fn update_settings(&mut self, patch: &Value) {
-        let mut cur = serde_json::to_value(&self.profile.settings).unwrap_or(Value::Object(Map::new()));
+        let mut cur =
+            serde_json::to_value(&self.profile.settings).unwrap_or(Value::Object(Map::new()));
         if let (Some(c), Some(p)) = (cur.as_object_mut(), patch.as_object()) {
             for (k, v) in p {
                 c.insert(k.clone(), v.clone());
@@ -952,6 +1096,158 @@ impl Session {
     }
 
     // ------------------------------------------------------------ view model
+
+    // ------------------------------------------------------------ 2048
+
+    fn cmd_2048(&mut self, cmd: &str, args: &Value) {
+        match cmd {
+            "open" => {
+                self.screen = Screen::Game2048;
+                self.run = None;
+                self.snapshot = None;
+            }
+            "new" => {
+                let was_over = self.g2048.over;
+                if was_over {
+                    self.g2048_rounds_since_ad += 1;
+                }
+                let seed = (self.now as u64 ^ (self.now as u64 >> 29)) as u32
+                    ^ self.g2048.moves.wrapping_mul(0x9e37_79b1)
+                    ^ 0x2048_0001;
+                self.g2048.new_game(seed);
+                self.g2048_hint = None;
+                self.screen = Screen::Game2048;
+                self.sound("start");
+                // Interstitial: only at a natural stop (new game after Game Over), never forced.
+                if was_over
+                    && self.g2048_rounds_since_ad >= G2048_INTERSTITIAL_MIN_ROUNDS
+                    && self.now - self.profile.last_interstitial_at_ms
+                        >= G2048_INTERSTITIAL_COOLDOWN_MS
+                {
+                    self.g2048_rounds_since_ad = 0;
+                    self.ev(json!({"t":"interstitial","reason":"2048 Round Break"}));
+                }
+            }
+            "move" => {
+                self.g2048_hint = None;
+                let Some(dir) = Dir::from_i64(i(args, "dir")) else {
+                    return;
+                };
+                if let Some(r) = self.g2048.step(dir) {
+                    let moves: Vec<Value> = r
+                        .outcome
+                        .moves
+                        .iter()
+                        .map(|m| json!([m.from, m.to, m.value]))
+                        .collect();
+                    let merged: Vec<Value> =
+                        r.outcome.merged.iter().map(|m| json!([m.0, m.1])).collect();
+                    let big = r.outcome.merged.iter().map(|m| m.1).max().unwrap_or(0);
+                    self.ev(json!({"t":"g2048_move","moves":moves,"merged":merged,
+                        "spawn": r.spawned.map(|(c, v)| json!([c, v])), "gained": r.outcome.gained, "big": big}));
+                    if r.won {
+                        self.sound("g_win");
+                        self.haptic("success");
+                        self.ev(json!({"t":"g2048_win"}));
+                    } else if r.over {
+                        self.sound("g_over");
+                        self.haptic("error");
+                        self.ev(json!({"t":"g2048_over"}));
+                    } else if !r.outcome.merged.is_empty() {
+                        self.sound(if big >= 128 { "g_big" } else { "g_merge" });
+                        self.haptic(if big >= 128 { "heavy" } else { "light" });
+                    } else {
+                        self.sound("g_move");
+                    }
+                }
+            }
+            "undo" => {
+                if !self.g2048.can_undo() {
+                    self.sound("soft");
+                    return;
+                }
+                if self.g2048.undo_charges > 0 {
+                    self.g2048.undo_charges -= 1;
+                    self.g2048.undo_move();
+                    self.g2048_hint = None;
+                    self.sound("g_undo");
+                } else {
+                    self.request_2048_ad("2048_undo");
+                }
+            }
+            "hint" => {
+                if self.g2048.over || self.g2048.won_pending {
+                    return;
+                }
+                if self.g2048.hint_charges > 0 {
+                    self.g2048.hint_charges -= 1;
+                    self.g2048_hint = self.g2048.best_direction().map(|d| d.as_i64());
+                    self.sound("tap");
+                } else {
+                    self.request_2048_ad("2048_hint");
+                }
+            }
+            "revive" => {
+                if self.g2048.over && self.g2048.revives_left() > 0 {
+                    self.request_2048_ad("2048_revive");
+                } else {
+                    self.sound("soft");
+                }
+            }
+            "continue" => {
+                self.g2048.continue_playing();
+                self.sound("tap");
+            }
+            "settings" => {
+                let p = args.get("patch").unwrap_or(&Value::Null);
+                let st = &mut self.g2048.settings;
+                if let Some(v) = p.get("theme").and_then(|x| x.as_u64()) {
+                    st.theme = (v as u32) % crate::games::game_2048::THEME_COUNT;
+                }
+                if let Some(v) = p.get("sound").and_then(|x| x.as_bool()) {
+                    st.sound = v;
+                }
+                if let Some(v) = p.get("haptics").and_then(|x| x.as_bool()) {
+                    st.haptics = v;
+                }
+                if let Some(v) = p.get("reducedMotion").and_then(|x| x.as_bool()) {
+                    st.reduced_motion = v;
+                }
+            }
+            "cancel_ad" => self.pending_ad = None,
+            _ => self.notice("Unknown command"),
+        }
+    }
+
+    fn request_2048_ad(&mut self, purpose: &str) {
+        self.sound("tap");
+        self.pending_ad = Some(purpose.to_string());
+        self.ad_request(purpose);
+    }
+
+    /// Called only after a verified reward callback for a pending 2048 rewarded ad.
+    fn grant_2048(&mut self, what: &str) {
+        match what {
+            "undo" => {
+                if self.g2048.undo_move() {
+                    self.sound("g_undo");
+                    self.g2048_hint = None;
+                }
+            }
+            "hint" => {
+                self.g2048_hint = self.g2048.best_direction().map(|d| d.as_i64());
+                self.sound("coins");
+            }
+            "revive" => {
+                if self.g2048.revive() {
+                    self.g2048_hint = None;
+                    self.sound("bomb");
+                    self.notice("Extra life! Smallest tiles cleared");
+                }
+            }
+            _ => {}
+        }
+    }
 
     fn view(&self) -> Value {
         let (can_watch, step, next_reward, cd) = self.profile.ladder_status(self.now);
@@ -990,19 +1286,18 @@ impl Session {
                    "lines":x.lines,"maxStreak":x.max_streak,"coins":x.coins,"diamonds":x.diamonds,
                    "blossoms":x.blossoms,"blossomTarget":x.blossom_target,"moves":x.moves})
         });
-        let td = &self.profile.town_levels;
+        let mut g2048_view = self.g2048.view();
+        g2048_view["hint"] = self.g2048_hint.map_or(Value::Null, |d| json!(d));
         json!({
-            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover" },
+            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048" },
+            "g2048": g2048_view,
             "profile": profile,
             "derived": {
                 "ladder": {"canWatch":can_watch,"step":step,"nextReward":next_reward,"cooldownMs":cd},
                 "loginCanClaim": self.profile.can_claim_login(self.now, &self.date),
-                "villageIncome": self.profile.village_income(),
-                "townTitle": self.profile.town_title(),
                 "today": self.date,
                 "dailyDone": self.profile.last_daily_completed_date.as_deref() == Some(self.date.as_str()),
                 "trialLeft": self.profile.active_trials.iter().map(|(k,&v)| (k.clone(), json!((v-self.now).max(0)))).collect::<Map<String,Value>>(),
-                "townLevels": td,
                 "ladderRewards": self.profile.milestone_ladders.iter().map(|l| {
                     let (c, d) = Profile::ladder_rewards(l);
                     (l.id.clone(), json!([c, d]))

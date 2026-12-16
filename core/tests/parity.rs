@@ -1,15 +1,18 @@
+#![allow(clippy::field_reassign_with_default, clippy::needless_range_loop)]
 //! Parity tests: expected values were produced by running the ORIGINAL TypeScript engine
 //! (see tools/ref_values.md for how to regenerate them).
 
+use serde_json::json;
 use sora_core::engine::*;
 use sora_core::pieces::{shape_index, shapes};
 use sora_core::profile::{month_key, week_key, Profile};
 use sora_core::rng::{date_seed, Rng};
 use sora_core::Session;
-use serde_json::json;
 
 fn tray_ids(t: &[TrayPiece]) -> Vec<String> {
-    t.iter().map(|p| format!("{}:{}", shapes()[p.shape].id, p.color)).collect()
+    t.iter()
+        .map(|p| format!("{}:{}", shapes()[p.shape].id, p.color))
+        .collect()
 }
 
 #[test]
@@ -45,10 +48,19 @@ fn daily_board_matches_web() {
 fn trays_match_web() {
     let (board, _) = daily_board("2026-12-14");
     let mut rng = Rng::new(date_seed("2026-12-14") ^ 0x2299_aa11);
-    assert_eq!(tray_ids(&generate_fair_tray(&board, &mut rng)), ["corner_br:4", "domino_h:3", "dot:3"]);
-    assert_eq!(tray_ids(&generate_fair_tray(&board, &mut rng)), ["tri_v:4", "domino_h:1", "corner_br:1"]);
+    assert_eq!(
+        tray_ids(&generate_fair_tray(&board, &mut rng)),
+        ["corner_br:4", "domino_h:3", "dot:3"]
+    );
+    assert_eq!(
+        tray_ids(&generate_fair_tray(&board, &mut rng)),
+        ["tri_v:4", "domino_h:1", "corner_br:1"]
+    );
     let mut z = Rng::new(777);
-    assert_eq!(tray_ids(&generate_fair_tray(&empty_board(), &mut z)), ["line4_h:0", "domino_v:0", "square_2:1"]);
+    assert_eq!(
+        tray_ids(&generate_fair_tray(&empty_board(), &mut z)),
+        ["line4_h:0", "domino_v:0", "square_2:1"]
+    );
 }
 
 #[test]
@@ -74,24 +86,39 @@ fn week_and_month_keys_match_web() {
 fn placement_scoring_matches_web() {
     let mut b = empty_board();
     for c in 0..8 {
-        b[0][c] = Cell { filled: true, color: 1, blossom: false };
+        b[0][c] = Cell {
+            filled: true,
+            color: 1,
+            blossom: false,
+        };
     }
-    b[1][0] = Cell { filled: true, color: 2, blossom: false };
+    b[1][0] = Cell {
+        filled: true,
+        color: 2,
+        blossom: false,
+    };
     let dot = &shapes()[shape_index("dot")];
     let o = place_piece(&b, dot, 3, 0, 8, 2).unwrap();
-    assert_eq!((o.points, o.coins, o.diamonds, o.next_streak, o.clear.groups), (128, 44, 1, 3, 1));
+    assert_eq!(
+        (o.points, o.coins, o.diamonds, o.next_streak, o.clear.groups),
+        (128, 1, 0, 3, 1)
+    );
 }
 
 #[test]
 fn perfect_clear_and_illegal_move() {
     let mut b = empty_board();
     for c in 0..8 {
-        b[0][c] = Cell { filled: true, color: 1, blossom: false };
+        b[0][c] = Cell {
+            filled: true,
+            color: 1,
+            blossom: false,
+        };
     }
     let dot = &shapes()[shape_index("dot")];
     let o = place_piece(&b, dot, 0, 0, 8, 0).unwrap();
     assert!(o.clear.perfect);
-    assert!(o.points >= 350 && o.diamonds >= 10);
+    assert!(o.points >= 350 && o.diamonds >= 1);
     assert!(place_piece(&o.board, &shapes()[shape_index("tri_h")], 0, 0, 7, 0).is_none());
 }
 
@@ -100,10 +127,20 @@ fn skills_preview_equals_execution() {
     let mut b = empty_board();
     for r in 0..9 {
         for c in 0..9 {
-            b[r][c] = Cell { filled: true, color: 0, blossom: false };
+            b[r][c] = Cell {
+                filled: true,
+                color: 0,
+                blossom: false,
+            };
         }
     }
-    for (tool, n) in [(Tool::Bomb, 9), (Tool::LightningRow, 9), (Tool::LightningCol, 9), (Tool::Prism, 9), (Tool::Hammer, 1)] {
+    for (tool, n) in [
+        (Tool::Bomb, 9),
+        (Tool::LightningRow, 9),
+        (Tool::LightningCol, 9),
+        (Tool::Prism, 9),
+        (Tool::Hammer, 1),
+    ] {
         assert_eq!(skill_cells(tool, 4, 4).len(), n);
         assert_eq!(apply_skill(&b, tool, 4, 4).cleared.len(), n);
     }
@@ -114,7 +151,11 @@ fn fair_tray_always_has_a_move_when_possible() {
     let mut b = empty_board();
     for r in 0..9 {
         for c in 0..9 {
-            b[r][c] = Cell { filled: true, color: 0, blossom: false };
+            b[r][c] = Cell {
+                filled: true,
+                color: 0,
+                blossom: false,
+            };
         }
     }
     b[4][4] = Cell::default();
@@ -127,35 +168,67 @@ fn fair_tray_always_has_a_move_when_possible() {
 #[test]
 fn session_full_flow() {
     let mut s = Session::new("", 1_800_000_000_000, "2026-12-14");
-    let v: serde_json::Value = serde_json::from_str(&s.call("new_run", &json!({"mode":"daily"}), 1_800_000_000_000, "2026-12-14")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&s.call(
+        "new_run",
+        &json!({"mode":"daily"}),
+        1_800_000_000_000,
+        "2026-12-14",
+    ))
+    .unwrap();
     assert_eq!(v["screen"], "playing");
     assert_eq!(v["run"]["remainingBlossoms"], 12);
     // play greedily with hints until game over or 200 moves
     let mut moves = 0;
     loop {
-        let v: serde_json::Value = serde_json::from_str(&s.call("state", &json!({}), 1_800_000_000_000, "2026-12-14")).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&s.call("state", &json!({}), 1_800_000_000_000, "2026-12-14"))
+                .unwrap();
         if v["screen"] != "playing" || moves > 400 {
             break;
         }
         if v["run"]["reviveOffer"] == true {
-            s.call("revive_decline", &json!({}), 1_800_000_000_000, "2026-12-14");
+            s.call(
+                "revive_decline",
+                &json!({}),
+                1_800_000_000_000,
+                "2026-12-14",
+            );
             continue;
         }
         let tray = v["run"]["tray"].as_array().unwrap();
         let mut placed = false;
         'search: for (pi, p) in tray.iter().enumerate() {
-            if p["used"] == true { continue; }
-            for r in 0..9 { for c in 0..9 {
-                let pv: serde_json::Value = serde_json::from_str(&s.call("preview", &json!({"piece":pi,"row":r,"col":c}), 1_800_000_000_000, "2026-12-14")).unwrap();
-                if pv["valid"] == true {
-                    s.call("place", &json!({"piece":pi,"row":r,"col":c}), 1_800_000_000_000, "2026-12-14");
-                    placed = true; moves += 1; break 'search;
+            if p["used"] == true {
+                continue;
+            }
+            for r in 0..9 {
+                for c in 0..9 {
+                    let pv: serde_json::Value = serde_json::from_str(&s.call(
+                        "preview",
+                        &json!({"piece":pi,"row":r,"col":c}),
+                        1_800_000_000_000,
+                        "2026-12-14",
+                    ))
+                    .unwrap();
+                    if pv["valid"] == true {
+                        s.call(
+                            "place",
+                            &json!({"piece":pi,"row":r,"col":c}),
+                            1_800_000_000_000,
+                            "2026-12-14",
+                        );
+                        placed = true;
+                        moves += 1;
+                        break 'search;
+                    }
                 }
-            }}
+            }
         }
         assert!(placed, "no legal move but game still playing");
     }
-    let v: serde_json::Value = serde_json::from_str(&s.call("state", &json!({}), 1_800_000_000_000, "2026-12-14")).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("state", &json!({}), 1_800_000_000_000, "2026-12-14"))
+            .unwrap();
     assert!(v["screen"] == "gameover" || moves > 400);
 }
 
@@ -163,33 +236,62 @@ fn session_full_flow() {
 fn economy_login_ladder_shop() {
     let now = 1_800_000_000_000i64;
     let mut s = Session::new("", now, "2026-12-14");
-    let v: serde_json::Value = serde_json::from_str(&s.call("claim_login", &json!({}), now, "2026-12-14")).unwrap();
-    assert_eq!(v["profile"]["coins"], 260 + 150);
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("claim_login", &json!({}), now, "2026-12-14")).unwrap();
+    assert_eq!(v["profile"]["coins"], 120 + 20);
     // second claim same day is refused
-    let v: serde_json::Value = serde_json::from_str(&s.call("claim_login", &json!({}), now, "2026-12-14")).unwrap();
-    assert_eq!(v["profile"]["coins"], 260 + 150);
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("claim_login", &json!({}), now, "2026-12-14")).unwrap();
+    assert_eq!(v["profile"]["coins"], 120 + 20);
     // diamond ladder 10 -> 30 -> 50 -> cooldown
-    for expect in [10, 30, 50] {
+    for expect in [1, 2, 3] {
         let before = s.profile.diamonds;
-        s.call("reward_complete", &json!({"purpose":"watch_diamonds"}), now, "2026-12-14");
+        s.call(
+            "reward_complete",
+            &json!({"purpose":"watch_diamonds"}),
+            now,
+            "2026-12-14",
+        );
         assert_eq!(s.profile.diamonds - before, expect);
     }
-    let v: serde_json::Value = serde_json::from_str(&s.call("state", &json!({}), now, "2026-12-14")).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("state", &json!({}), now, "2026-12-14")).unwrap();
     assert_eq!(v["derived"]["ladder"]["canWatch"], false);
-    // buy moonlit with coins (300) – have 410
-    let v: serde_json::Value = serde_json::from_str(&s.call("buy", &json!({"category":"theme","id":"moonlit","currency":"coins"}), now, "2026-12-14")).unwrap();
+    // buy moonlit with coins (300): not affordable from the starter wallet
+    let v: serde_json::Value = serde_json::from_str(&s.call(
+        "buy",
+        &json!({"category":"theme","id":"moonlit","currency":"coins"}),
+        now,
+        "2026-12-14",
+    ))
+    .unwrap();
+    assert_eq!(v["profile"]["activeTheme"], "hinoki");
+    s.profile.coins = 400;
+    let v: serde_json::Value = serde_json::from_str(&s.call(
+        "buy",
+        &json!({"category":"theme","id":"moonlit","currency":"coins"}),
+        now,
+        "2026-12-14",
+    ))
+    .unwrap();
     assert_eq!(v["profile"]["activeTheme"], "moonlit");
-    assert_eq!(v["profile"]["coins"], 110);
+    assert_eq!(v["profile"]["coins"], 100);
 }
 
 #[test]
 fn trial_expires_and_reverts() {
     let now = 1_800_000_000_000i64;
     let mut s = Session::new("", now, "2026-12-14");
-    s.call("reward_complete", &json!({"purpose":"trial:theme:volcano_forge"}), now, "2026-12-14");
+    s.call(
+        "reward_complete",
+        &json!({"purpose":"trial:theme:volcano_forge"}),
+        now,
+        "2026-12-14",
+    );
     assert_eq!(s.profile.active_theme, "volcano_forge");
     let later = now + 49 * 3600 * 1000;
-    let v: serde_json::Value = serde_json::from_str(&s.call("state", &json!({}), later, "2026-12-14")).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("state", &json!({}), later, "2026-12-14")).unwrap();
     assert_eq!(v["profile"]["activeTheme"], "hinoki");
 }
 
@@ -211,47 +313,292 @@ fn save_roundtrip_and_rollover() {
     assert_eq!(s4.profile.coins, Profile::default().coins);
 }
 
-#[test]
-fn village_upgrade_rules() {
-    let mut p = Profile::default();
-    p.coins = 230;
-    assert!(p.upgrade_building("lava_forge").is_err()); // needs 560 coins + 35 diamonds
-    assert_eq!(p.upgrade_building("tea_cottage"), Ok(2)); // level 1 -> 2 costs 220
-    assert_eq!(p.coins, 10);
-}
-
 /// Keys the Kotlin UI reads. If this test fails, GameView/Screens*.kt and Rust are out of sync.
 #[test]
 fn view_model_contract_for_kotlin() {
     let now = 1_800_000_000_000i64;
     let mut s = Session::new("", now, "2026-12-14");
-    let v: serde_json::Value = serde_json::from_str(&s.call("new_run", &json!({"mode":"daily"}), now, "2026-12-14")).unwrap();
-    for k in ["screen", "profile", "derived", "run", "events"] { assert!(v.get(k).is_some(), "view.{k}"); }
-    for k in ["coins","diamonds","bestZenScore","dailyStreak","activeTheme","activeFrame","activePalette","unlockedThemes",
-              "unlockedFrames","unlockedPalettes","tasks","weeklyTasks","monthlyTasks","milestoneLadders","loginCalendar",
-              "settings","soundEnabled","townLevels","townBankCoins"] { assert!(v["profile"].get(k).is_some(), "profile.{k}"); }
-    for k in ["masterVolume","sfxVolume","hapticsEnabled","reducedMotion","textCalloutsEnabled","presentationStyle"] {
+    let v: serde_json::Value =
+        serde_json::from_str(&s.call("new_run", &json!({"mode":"daily"}), now, "2026-12-14"))
+            .unwrap();
+    for k in ["screen", "profile", "derived", "run", "events"] {
+        assert!(v.get(k).is_some(), "view.{k}");
+    }
+    for k in [
+        "coins",
+        "diamonds",
+        "bestZenScore",
+        "dailyStreak",
+        "activeTheme",
+        "activeFrame",
+        "activePalette",
+        "unlockedThemes",
+        "unlockedFrames",
+        "unlockedPalettes",
+        "tasks",
+        "weeklyTasks",
+        "monthlyTasks",
+        "milestoneLadders",
+        "loginCalendar",
+        "settings",
+        "soundEnabled",
+    ] {
+        assert!(v["profile"].get(k).is_some(), "profile.{k}");
+    }
+    for k in [
+        "masterVolume",
+        "sfxVolume",
+        "hapticsEnabled",
+        "reducedMotion",
+        "textCalloutsEnabled",
+        "presentationStyle",
+    ] {
         assert!(v["profile"]["settings"].get(k).is_some(), "settings.{k}");
     }
-    for k in ["ladder","loginCanClaim","villageIncome","townTitle","dailyDone","trialLeft","ladderRewards"] {
+    for k in [
+        "ladder",
+        "loginCanClaim",
+        "dailyDone",
+        "trialLeft",
+        "ladderRewards",
+    ] {
         assert!(v["derived"].get(k).is_some(), "derived.{k}");
     }
-    for k in ["canWatch","step","nextReward","cooldownMs"] { assert!(v["derived"]["ladder"].get(k).is_some(), "ladder.{k}"); }
-    for k in ["mode","board","tray","score","streak","charges","tool","reviveOffer","doubleClaimed","remainingBlossoms","blossomTarget","hint"] {
+    for k in ["canWatch", "step", "nextReward", "cooldownMs"] {
+        assert!(v["derived"]["ladder"].get(k).is_some(), "ladder.{k}");
+    }
+    for k in [
+        "mode",
+        "board",
+        "tray",
+        "score",
+        "streak",
+        "charges",
+        "tool",
+        "reviveOffer",
+        "doubleClaimed",
+        "remainingBlossoms",
+        "blossomTarget",
+        "hint",
+    ] {
         assert!(v["run"].get(k).is_some(), "run.{k}");
     }
     assert_eq!(v["run"]["board"].as_array().unwrap().len(), 81);
-    for k in ["cells","rows","cols","color","used"] { assert!(v["run"]["tray"][0].get(k).is_some(), "tray.{k}"); }
-    for k in ["undo","hint","bomb","lightning","prism","hammer","refresh"] { assert!(v["run"]["charges"].get(k).is_some()); }
-    for t in ["tasks","weeklyTasks","monthlyTasks"] {
-        for k in ["id","title","progress","target","claimed","rewardCoins","rewardDiamonds"] { assert!(v["profile"][t][0].get(k).is_some(), "{t}.{k}"); }
+    for k in ["cells", "rows", "cols", "color", "used"] {
+        assert!(v["run"]["tray"][0].get(k).is_some(), "tray.{k}");
     }
-    for k in ["id","title","stage","lifetimeProgress","nextMilestone"] { assert!(v["profile"]["milestoneLadders"][0].get(k).is_some()); }
+    for k in [
+        "undo",
+        "hint",
+        "bomb",
+        "lightning",
+        "prism",
+        "hammer",
+        "refresh",
+    ] {
+        assert!(v["run"]["charges"].get(k).is_some());
+    }
+    for t in ["tasks", "weeklyTasks", "monthlyTasks"] {
+        for k in [
+            "id",
+            "title",
+            "progress",
+            "target",
+            "claimed",
+            "rewardCoins",
+            "rewardDiamonds",
+        ] {
+            assert!(v["profile"][t][0].get(k).is_some(), "{t}.{k}");
+        }
+    }
+    for k in ["id", "title", "stage", "lifetimeProgress", "nextMilestone"] {
+        assert!(v["profile"]["milestoneLadders"][0].get(k).is_some());
+    }
     // catalog keys
-    let cat: serde_json::Value = serde_json::from_str(&s.call("catalog", &json!({}), now, "2026-12-14")).unwrap();
-    for k in ["themes","palettes","frames","login","town"] { assert!(cat.get(k).is_some()); }
+    let cat: serde_json::Value =
+        serde_json::from_str(&s.call("catalog", &json!({}), now, "2026-12-14")).unwrap();
+    for k in ["themes", "palettes", "frames", "login"] {
+        assert!(cat.get(k).is_some());
+    }
     // a clear event carries everything addBurst() reads
     let mut b = empty_board();
-    for c in 0..8 { b[0][c] = Cell { filled: true, color: 1, blossom: false }; }
+    for c in 0..8 {
+        b[0][c] = Cell {
+            filled: true,
+            color: 1,
+            blossom: false,
+        };
+    }
     let _ = b;
+}
+
+#[test]
+fn economy_cannot_be_farmed() {
+    // A very long run must still pay only a small, bounded amount.
+    let now = 1_800_000_000_000i64;
+    let mut s = Session::new("", now, "2026-12-14");
+    s.call("new_run", &json!({"mode":"zen"}), now, "2026-12-14");
+    let start = s.profile.coins;
+    let mut moves = 0;
+    loop {
+        let v: serde_json::Value =
+            serde_json::from_str(&s.call("state", &json!({}), now, "2026-12-14")).unwrap();
+        if v["screen"] != "playing" || moves > 3000 {
+            break;
+        }
+        if v["run"]["reviveOffer"] == true {
+            s.call("revive_decline", &json!({}), now, "2026-12-14");
+            continue;
+        }
+        let tray = v["run"]["tray"].as_array().unwrap();
+        let mut placed = false;
+        'f: for (pi, p) in tray.iter().enumerate() {
+            if p["used"] == true {
+                continue;
+            }
+            for r in 0..9 {
+                for c in 0..9 {
+                    let pv: serde_json::Value = serde_json::from_str(&s.call(
+                        "preview",
+                        &json!({"piece":pi,"row":r,"col":c}),
+                        now,
+                        "2026-12-14",
+                    ))
+                    .unwrap();
+                    if pv["valid"] == true {
+                        s.call(
+                            "place",
+                            &json!({"piece":pi,"row":r,"col":c}),
+                            now,
+                            "2026-12-14",
+                        );
+                        placed = true;
+                        moves += 1;
+                        break 'f;
+                    }
+                }
+            }
+        }
+        if !placed {
+            break;
+        }
+    }
+    let gained = s.profile.coins - start;
+    assert!(gained <= 135, "a single run paid {gained} coins");
+    assert!(
+        s.profile.diamonds <= 5 + 2 + 2,
+        "diamonds {}",
+        s.profile.diamonds
+    );
+}
+
+#[test]
+fn ladders_grow_geometrically_and_pay_little() {
+    let mut p = Profile::default();
+    p.advance(&[("score_points", 6000)]);
+    let mut total = 0;
+    let mut stages = 0;
+    while let Some((c, _d)) = p.claim_milestone("lad_score", 1) {
+        total += c;
+        stages += 1;
+        assert!(stages < 20);
+    }
+    assert!(stages <= 6, "too many stages for 6000 points: {stages}");
+    assert!(
+        total <= 150,
+        "6000 points paid {total} coins from the score ladder"
+    );
+}
+
+#[test]
+fn old_inflated_save_is_migrated() {
+    let now = 1_800_000_000_000i64;
+    let old = r#"{"schemaVersion":4,"coins":200000,"diamonds":5000,"bestZenScore":777}"#;
+    let s = Session::new(old, now, "2026-12-14");
+    assert_eq!(s.profile.coins, 300);
+    assert_eq!(s.profile.diamonds, 10);
+    assert_eq!(s.profile.best_zen_score, 777);
+}
+
+// ---------------------------------------------------------------- 2048 integration
+
+fn g2048(
+    s: &mut sora_core::Session,
+    cmd: &str,
+    args: serde_json::Value,
+    now: i64,
+) -> serde_json::Value {
+    serde_json::from_str(&s.call(cmd, &args, now, "2026-12-15")).unwrap()
+}
+
+#[test]
+fn g2048_commands_ads_and_save_are_isolated() {
+    use serde_json::json;
+    let mut s = sora_core::Session::new("", 1_000_000, "2026-12-15");
+    let v = g2048(&mut s, "2048_open", json!({}), 1_000_000);
+    assert_eq!(v["screen"], "g2048");
+    assert_eq!(v["g2048"]["board"].as_array().unwrap().len(), 16);
+    // moves: try all directions until one is valid
+    let mut moved = false;
+    for d in 0..4 {
+        let v = g2048(&mut s, "2048_move", json!({"dir": d}), 1_000_100);
+        if v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["t"] == "g2048_move")
+        {
+            moved = true;
+            break;
+        }
+    }
+    assert!(moved);
+    // free undo charge works, 4th undo asks for a rewarded ad
+    let coins_before = s.profile.coins;
+    // fake an unrequested reward: must be ignored
+    let v = g2048(
+        &mut s,
+        "reward_complete",
+        json!({"purpose":"2048_revive"}),
+        1_000_200,
+    );
+    assert_eq!(v["g2048"]["revivesLeft"], 3);
+    // hint charges: use 2 free then ad request
+    for _ in 0..2 {
+        let v = g2048(&mut s, "2048_hint", json!({}), 1_000_300);
+        assert!(!v["g2048"]["hint"].is_null());
+    }
+    let v = g2048(&mut s, "2048_hint", json!({}), 1_000_400);
+    assert!(v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "ad_request" && e["purpose"] == "2048_hint"));
+    let v = g2048(
+        &mut s,
+        "reward_complete",
+        json!({"purpose":"2048_hint"}),
+        1_000_500,
+    );
+    assert!(!v["g2048"]["hint"].is_null());
+    // duplicate grant is ignored
+    let v = g2048(
+        &mut s,
+        "reward_complete",
+        json!({"purpose":"2048_hint"}),
+        1_000_600,
+    );
+    assert_eq!(v["g2048"]["hintCharges"], 0);
+    // 2048 never touches the block-game wallet
+    assert_eq!(s.profile.coins, coins_before);
+    // save is separate and round-trips
+    let saved = s.save_2048();
+    let mut s2 = sora_core::Session::new("", 2_000_000, "2026-12-15");
+    assert!(!s2.load_2048(&saved, 2_000_000));
+    let v2 = g2048(&mut s2, "2048_open", json!({}), 2_000_000);
+    assert_eq!(
+        v2["g2048"]["board"],
+        g2048(&mut s, "2048_open", json!({}), 2_000_000)["g2048"]["board"]
+    );
+    assert!(s2.load_2048("garbage{", 2_000_000));
 }

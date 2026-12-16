@@ -1,0 +1,3 @@
+//! Additional standalone puzzle games. Each game lives in its own module with its own state and
+//! save namespace so it can never touch the block-puzzle profile.
+pub mod game_2048;

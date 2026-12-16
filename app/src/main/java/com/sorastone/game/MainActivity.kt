@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        view.onHostPause()
         game.save()
         super.onPause()
     }

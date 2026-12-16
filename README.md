@@ -6,7 +6,7 @@ Web game (`adpuzzle-planner`) નું native Android version. APK **GitHub Act
 
 | ભાષા | ફોલ્ડર | કામ |
 |---|---|---|
-| 🦀 Rust | `core/` | આખું game logic: board, pieces, scoring, skills, hints, Daily puzzle (web જેવું જ), coins/diamonds, missions, login, ad-ladder, village, save/load |
+| 🦀 Rust | `core/` | આખું game logic: board, pieces, scoring, skills, hints, Daily puzzle (web જેવું જ), coins/diamonds, missions, login, ad-ladder, 2048 game (`core/src/games/game_2048/`), save/load |
 | 🟣 Kotlin | `app/` | Android UI (Canvas), touch/drag, sound, haptics, JNI bridge |
 | 🎯 Dart | `tools/` | `gen_icon.dart` (app icon PNG), `validate_catalog.dart` (data check) |
 | 🐚 Shell | `scripts/` | Rust build (cargo-ndk), tests, icon, catalog export |
@@ -29,10 +29,16 @@ Play Store માટે signed release: repo Secrets માં `KEYSTORE_BASE64`
 `core/tests/parity.rs` માં web (TypeScript) engine ના આઉટપુટ સાથે સરખામણી કરતા tests છે (RNG, daily board, trays, hint, scoring, week keys).
 
 ## શું શામેલ છે
-Zen + Daily Calm, 9×9 board, drag&drop, combos/perfect clear, Undo/Hint/Refresh, Bomb/Lightning/Prism/Hammer, Second Breath revive, 11 themes, 6 board frames, 8 block palettes (coins/diamonds/trial), Daily/Weekly/Monthly missions, milestone ladders, 7-day login, diamond ad-ladder, Sora Village (9 buildings, treasury), settings, offline save.
+Zen + Daily Calm, 9×9 board, drag&drop, combos/perfect clear, Undo/Hint/Refresh, Bomb/Lightning/Prism/Hammer, Second Breath revive, 11 themes, 6 board frames, 8 block palettes (coins/diamonds/trial), Daily/Weekly/Monthly missions, milestone ladders, 7-day login, diamond ad-ladder, settings, offline save.
+
+**🔢 2048 (નવી game):** 4×4, 2 (90%) / 4 (10%) spawn, merge-once rule, કોઈ 2048 cap નથી (4096, 8192… board ભરાય અને merge ન બચે ત્યાં સુધી), 2048 પર Continue/New, Undo (3 free પછી rewarded ad), Hint (2 free પછી ad), **1 life = 1 rewarded ad** (Game Over પછી, મહત્તમ 3 revive), 6 themes (Classic/Dark/Neon/Ocean/Forest/Mono) + preview, theme મુજબ sounds, merge effects, 2048 confetti, haptics/sound/reduced-motion toggles, અલગ save (`sora_stone_2048_v1`). Interstitial ફક્ત Game Over પછી New Game વખતે (≥2 rounds, ≥15 મિનિટ cooldown) – simulated build માં બતાવાતી નથી.
+
+**📢 Bottom banner:** દરેક screen પર નીચે 50dp જગ્યા reserve (content ઉપર ક્યારેય overlap નહીં). હાલમાં "Test banner" placeholder; real AdMob banner `Ads.kt` માં ઉમેરવો (UMP consent પછી).
+
+**💰 Economy (tight):** missions/ladders ના reward ખૂબ નાના અને ladders geometric (×1.7) વધે; run દીઠ diminishing returns; diamonds ખૂબ દુર્લભ; coin-ad 5 મિનિટ cooldown. જૂની inflated save આપમેળે migrate (coins ≤300, diamonds ≤10, best score સચવાય). Village **કાઢી નાખ્યું**.
 
 ## હજી શામેલ નથી (તમારી મંજૂરી પછી)
-Interactive plot-based town map, materials/stickers/effect packs/live skins/sound packs/presets, voice callouts, Blueprint/business-plan screen, real AdMob SDK.
+Interactive town map (village હવે નથી), materials/stickers/effect packs/live skins/sound packs/presets, voice callouts, Blueprint/business-plan screen, real AdMob SDK.
 
 ## Security / Privacy
 - App ને **કોઈ permission નથી**, internet નથી, tracking નથી. ડેટા ફક્ત phone માં (`allowBackup=false`).

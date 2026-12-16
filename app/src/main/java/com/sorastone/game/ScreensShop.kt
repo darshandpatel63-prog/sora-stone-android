@@ -115,18 +115,18 @@ fun GameView.drawShop(c: Canvas) {
 
 fun GameView.drawTaskRow(c: Canvas, y: Float, t0: JSONObject, claimId: String, rewardText: String, mult: Boolean): Float {
     val th = theme
-    val rowH = 100f * u
+    val rowH = 120f * u
     val r = RectF(12f * u, y, w - 12f * u, y + rowH - 10f * u)
     fillRR(c, r, 16f * u, th.surfaceBg); strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
     val prog = t0.getLong("progress")
     val target = t0.getLong("target")
     val claimed = t0.optBoolean("claimed", false)
     textL(c, ellipsize(t0.getString("title"), 13.5f * u, r.width() - 24f * u), r.left + 12f * u, r.top + 18f * u, 13.5f * u, th.text, true)
-    progressBar(c, RectF(r.left + 12f * u, r.top + 34f * u, r.right - 12f * u, r.top + 44f * u), if (target > 0) prog.toFloat() / target else 0f, th.accent)
-    textL(c, "${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", r.left + 12f * u, r.top + 56f * u, fit("${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", 11.5f * u, r.width() - 24f * u), th.muted)
+    progressBar(c, RectF(r.left + 12f * u, r.top + 32f * u, r.right - 12f * u, r.top + 42f * u), if (target > 0) prog.toFloat() / target else 0f, th.accent)
+    textL(c, "${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", r.left + 12f * u, r.top + 58f * u, fit("${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", 11.5f * u, r.width() - 24f * u), th.muted)
     val ready = !claimed && prog >= target
     val bw = (r.width() - 24f * u - 8f * u) / 2f
-    val b1 = RectF(r.left + 12f * u, r.bottom - 34f * u, r.left + 12f * u + bw, r.bottom - 6f * u)
+    val b1 = RectF(r.left + 12f * u, r.bottom - 40f * u, r.left + 12f * u + bw, r.bottom - 8f * u)
     if (claimed) {
         fillRR(c, b1, b1.height() / 2.6f, al(th.divider, 0.2f))
         textC(c, "✓ Claimed", b1.centerX(), b1.centerY(), 12f * u, th.muted, true)
@@ -150,7 +150,7 @@ fun GameView.drawMissions(c: Canvas) {
         1 -> {
             val a = prof.getJSONArray("milestoneLadders")
             val rewards = game.derived.getJSONObject("ladderRewards")
-            beginScroll(c, "m1", viewport, a.length() * 100f * u + 10f * u)
+            beginScroll(c, "m1", viewport, a.length() * 120f * u + 10f * u)
             var y = viewport.top
             for (i in 0 until a.length()) {
                 val l = a.getJSONObject(i)
@@ -169,7 +169,7 @@ fun GameView.drawMissions(c: Canvas) {
         else -> {
             val key = when (missionTab) { 2 -> "tasks"; 3 -> "weeklyTasks"; else -> "monthlyTasks" }
             val a = prof.getJSONArray(key)
-            beginScroll(c, "m$missionTab", viewport, a.length() * 100f * u + 10f * u)
+            beginScroll(c, "m$missionTab", viewport, a.length() * 120f * u + 10f * u)
             var y = viewport.top
             for (i in 0 until a.length()) {
                 val tk = a.getJSONObject(i)

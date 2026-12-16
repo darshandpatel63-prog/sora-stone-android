@@ -31,14 +31,24 @@ pub fn shapes() -> &'static [Shape] {
             .map(|r| {
                 let rows = r.cells.iter().map(|c| c.0).max().unwrap_or(0) + 1;
                 let cols = r.cells.iter().map(|c| c.1).max().unwrap_or(0) + 1;
-                Shape { id: r.id, name: r.name, cells: r.cells, rows, cols, weight: r.weight }
+                Shape {
+                    id: r.id,
+                    name: r.name,
+                    cells: r.cells,
+                    rows,
+                    cols,
+                    weight: r.weight,
+                }
             })
             .collect()
     })
 }
 
 pub fn shape_index(id: &str) -> usize {
-    shapes().iter().position(|s| s.id == id).expect("unknown shape id")
+    shapes()
+        .iter()
+        .position(|s| s.id == id)
+        .expect("unknown shape id")
 }
 
 /// Shapes with ≤ 3 cells – used as "relief" pieces when the tray has no legal move.

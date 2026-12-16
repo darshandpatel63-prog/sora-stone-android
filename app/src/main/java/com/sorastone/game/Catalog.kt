@@ -80,18 +80,6 @@ class FrameData(j: JSONObject) : ShopEntry(j) {
     val color = parseColor(j.optString("previewHex"))
 }
 
-class BuildingData(j: JSONObject) {
-    val id: String = j.getString("id")
-    val name: String = j.getString("name")
-    val tagline: String = j.optString("tagline")
-    val maxLevel = j.getInt("maxLevel")
-    val costs: List<Int> = j.getJSONArray("upgradeCosts").let { a -> (0 until a.length()).map { a.getInt(it) } }
-    val diamondCost: Int = j.optIntOrNull("diamondCost") ?: 0
-    val coinsPerLevel = j.getInt("coinsPerLevel")
-    val roof = parseColor(j.optString("roofColor"))
-    val wall = parseColor(j.optString("wallColor"))
-}
-
 class LoginDay(j: JSONObject) {
     val day = j.getInt("day")
     val title: String = j.optString("title")
@@ -104,7 +92,6 @@ class Catalog(j: JSONObject) {
     val themes = j.getJSONArray("themes").mapObjects { ThemeData(it) }
     val palettes = j.getJSONArray("palettes").mapObjects { PaletteData(it) }
     val frames = j.getJSONArray("frames").mapObjects { FrameData(it) }
-    val town = j.getJSONArray("town").mapObjects { BuildingData(it) }
     val login = j.getJSONArray("login").mapObjects { LoginDay(it) }
 
     fun theme(id: String): ThemeData = themes.firstOrNull { it.id == id } ?: themes[0]

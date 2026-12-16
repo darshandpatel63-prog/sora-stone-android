@@ -2,12 +2,21 @@
 //!
 //! Layers:
 //! * `engine`   – pure rules (board, clears, scoring, skills, hints)
-//! * `profile`  – wallet, unlocks, missions, login calendar, ad ladder, village
+//! * `profile`  – wallet, unlocks, missions, login calendar, ad ladder
 //! * `session`  – state machine + JSON command API used by the Android UI
 //! * JNI glue   – compiled only for Android (see bottom of file)
+#![allow(
+    clippy::needless_range_loop,
+    clippy::should_implement_trait,
+    clippy::unnecessary_map_or,
+    clippy::collapsible_match,
+    clippy::manual_strip,
+    clippy::bool_comparison
+)]
 
 pub mod catalog;
 pub mod engine;
+pub mod games;
 pub mod pieces;
 pub mod profile;
 pub mod rng;
@@ -29,7 +38,9 @@ mod android {
     }
 
     fn make(env: &mut JNIEnv, s: &str) -> jstring {
-        env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+        env.new_string(s)
+            .map(|j| j.into_raw())
+            .unwrap_or(std::ptr::null_mut())
     }
 
     #[no_mangle]
@@ -88,6 +99,43 @@ mod android {
     }
 
     #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeLoad2048(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        saved: JString,
+        now_ms: jlong,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let saved = get_string(&mut env, &saved);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => {
+                s.load_2048(&saved, now_ms);
+            }
+            Err(p) => {
+                p.into_inner().load_2048(&saved, now_ms);
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSave2048(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save_2048()).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    #[no_mangle]
     pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeDestroy(
         _env: JNIEnv,
         _class: JClass,
@@ -99,7 +147,10 @@ mod android {
     }
 
     #[no_mangle]
-    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeCatalog(env: JNIEnv, _class: JClass) -> jstring {
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeCatalog(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
         let mut env = env;
         let raw = crate::catalog::catalog().raw.to_string();
         make(&mut env, &raw)

@@ -15,9 +15,11 @@ fun adCopy(p: String): Pair<String, String> = when {
     p == "hint" -> "Extra Hint 💡" to "Highlights the best move"
     p == "refresh" -> "Fresh tray 🔄" to "Deal a new set of three pieces"
     p == "watch_diamonds" -> "Diamond ladder 💎" to "Earn diamonds (10 → 30 → 50)"
-    p == "watch_coins" -> "Village coins 🪙" to "+150 coins"
+    p == "watch_coins" -> "Bonus coins 🪙" to "+40 coins"
     p == "double_run_rewards" -> "2× run rewards" to "Doubles this run's coins & diamonds"
-    p == "double_town_income" -> "2× Treasury" to "Doubles the village treasury payout"
+    p == "2048_undo" -> "Extra Undo ↶" to "Take back your last 2048 move"
+    p == "2048_hint" -> "Extra Hint 💡" to "Shows a good swipe direction"
+    p == "2048_revive" -> "Extra Life ❤️" to "Clears the smallest tiles so you can keep going"
     p.startsWith("double_task:") -> "2× mission reward" to "Doubles the reward you are claiming"
     p.startsWith("trial:") -> "Free trial" to "Use this item free for 24–48 hours"
     else -> "Reward" to "Watch to earn your reward"
@@ -59,7 +61,7 @@ fun GameView.drawOverlays(c: Canvas) {
             val ch = 190f * u * (0.8f + 0.2f * k)
             val card = RectF(30f * u, h * 0.5f - ch / 2f, w - 30f * u, h * 0.5f + ch / 2f)
             fillRR(c, card, 24f * u, al(th.surfaceBg, fade)); strokeRR(c, card, 24f * u, al(th.accent, fade), 2.5f * u)
-            val icon = when (cb.kind) { "diamonds" -> "💎"; "coins" -> "🪙"; "town" -> "🏡"; else -> "✨" }
+            val icon = when (cb.kind) { "diamonds" -> "💎"; "coins" -> "🪙"; else -> "✨" }
             textC(c, icon, card.centerX(), card.top + 44f * u, 38f * u, Color.WHITE)
             textC(c, cb.title, card.centerX(), card.top + 90f * u, fit(cb.title, 19f * u, card.width() - 24f * u, true), al(th.text, fade), true)
             if (cb.sub.isNotEmpty()) textC(c, cb.sub, card.centerX(), card.top + 116f * u, fit(cb.sub, 12f * u, card.width() - 24f * u), al(th.muted, fade))

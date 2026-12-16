@@ -27,6 +27,11 @@ class Sfx {
         return ((seed shr 16) and 0x7fff) / 16384f - 1f
     }
 
+    /** Per-theme sound pack: pitch offset (semitones) and waveform for the 2048 game. */
+    private val packSemi = intArrayOf(0, -2, 3, 5, -4, 7)
+    private fun semi(theme: Int): Float = 2f.pow(packSemi[theme.coerceIn(0, 5)] / 12f)
+    private fun wv(theme: Int): Int = if (theme == 2 || theme == 3 || theme == 5) 2 else 0
+
     private fun add(buf: FloatArray, freq: Float, startMs: Int, durMs: Int, amp: Float, wave: Int = 0, decay: Float = 6f) {
         val start = startMs * rate / 1000
         val n = durMs * rate / 1000
@@ -47,8 +52,9 @@ class Sfx {
     private fun build(name: String, a: Int, b: Int): ShortArray {
         val total = when (name) {
             "clear" -> 900
-            "celebrate" -> 1300
-            "diamonds", "coins", "town" -> 700
+            "celebrate", "g_win" -> 1300
+            "g_over" -> 900
+            "diamonds", "coins" -> 700
             "bomb", "lightning", "prism" -> 800
             else -> 400
         }
@@ -75,7 +81,12 @@ class Sfx {
             "hammer" -> { add(buf, 0f, 0, 90, 0.6f, 1, 12f); add(buf, 120f, 0, 220, 0.5f, 0, 8f) }
             "coins" -> { add(buf, 1318f, 0, 120, 0.25f); add(buf, 1760f, 90, 300, 0.25f) }
             "diamonds" -> { add(buf, 1047f, 0, 140, 0.25f, 2); add(buf, 1319f, 90, 140, 0.25f, 2); add(buf, 1568f, 180, 360, 0.25f, 2) }
-            "town" -> { add(buf, 262f, 0, 200, 0.3f); add(buf, 330f, 120, 200, 0.3f); add(buf, 392f, 240, 400, 0.3f) }
+            "g_move" -> add(buf, 300f * semi(a), 0, 70, 0.18f, wv(a), 10f)
+            "g_merge" -> { add(buf, 440f * semi(a), 0, 130, 0.3f, wv(a), 7f); add(buf, 660f * semi(a), 60, 160, 0.25f, wv(a), 7f) }
+            "g_big" -> { for (i in 0 until 4) add(buf, 440f * semi(a) * 2f.pow(i * 4f / 12f), i * 60, 260, 0.26f, 2, 5f) }
+            "g_undo" -> { add(buf, 500f * semi(a), 0, 90, 0.25f, 0, 9f); add(buf, 380f * semi(a), 70, 130, 0.25f, 0, 9f) }
+            "g_win" -> { val seq = floatArrayOf(523f, 659f, 784f, 1047f, 1319f, 1568f); for (i in seq.indices) add(buf, seq[i] * semi(a), i * 120, 380, 0.25f, 2, 4f) }
+            "g_over" -> { add(buf, 330f * semi(a), 0, 220, 0.3f, 0, 5f); add(buf, 247f * semi(a), 200, 260, 0.3f, 0, 5f); add(buf, 165f * semi(a), 420, 420, 0.3f, 0, 4f) }
             "celebrate" -> {
                 val seq = floatArrayOf(523f, 659f, 784f, 1047f, 784f, 1047f, 1319f)
                 for (i in seq.indices) add(buf, seq[i], i * 130, 360, 0.25f, 2, 4f)
