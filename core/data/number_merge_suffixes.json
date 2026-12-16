@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "Compact number units. Single source of truth for the Number Merge formatter. Thresholds must be strictly ascending. K=1e3, L (lakh)=1e5, M=1e6, Cr (crore)=1e7, B=1e9, T=1e12, Qa=1e15, Qi=1e18. These are units, NOT levels.",
+  "suffixes": [
+    { "threshold": 1000, "label": "K" },
+    { "threshold": 100000, "label": "L" },
+    { "threshold": 1000000, "label": "M" },
+    { "threshold": 10000000, "label": "Cr" },
+    { "threshold": 1000000000, "label": "B" },
+    { "threshold": 1000000000000, "label": "T" },
+    { "threshold": 1000000000000000, "label": "Qa" },
+    { "threshold": 1000000000000000000, "label": "Qi" }
+  ]
+}

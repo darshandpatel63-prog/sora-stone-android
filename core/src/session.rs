@@ -5,6 +5,9 @@
 use crate::catalog::*;
 use crate::engine::*;
 use crate::games::game_2048::{movement::Dir, Game2048};
+use crate::games::number_merge::{
+    board as nmb, Commit, NumberMerge, Settled, BIG_BLOCK_INTERSTITIAL_MIN,
+};
 use crate::pieces::shapes;
 use crate::profile::Profile;
 use crate::rng::{date_seed, Rng};
@@ -16,6 +19,7 @@ enum Screen {
     Playing,
     GameOver,
     Game2048,
+    NumberMerge,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,7 +114,11 @@ pub struct Session {
     pending_ad: Option<String>,
     g2048_hint: Option<i64>,
     g2048_rounds_since_ad: u32,
+    nm: NumberMerge,
 }
+
+/// App-wide interstitial cadence: at most one every 15 minutes (record-block interstitials of Number Merge are the only exception).
+pub const INTERSTITIAL_INTERVAL_MS: i64 = 15 * 60 * 1000;
 
 /// Minimum completed 2048 rounds and cooldown before an interstitial may be requested.
 pub const G2048_INTERSTITIAL_MIN_ROUNDS: u32 = 2;
@@ -149,7 +157,23 @@ impl Session {
             pending_ad: None,
             g2048_hint: None,
             g2048_rounds_since_ad: 0,
+            nm: NumberMerge::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x4e4d)
+                .0,
         }
+    }
+
+    /// Loads the separate Number Merge save (`sora_stone_numbermerge_v1`). True = corrupt save replaced.
+    pub fn load_nm(&mut self, saved: &str, now_ms: i64) -> bool {
+        let (g, rec) = NumberMerge::from_json(
+            saved,
+            (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x4e4d,
+        );
+        self.nm = g;
+        rec
+    }
+
+    pub fn save_nm(&self) -> String {
+        self.nm.to_json()
     }
 
     /// Loads the separate 2048 save (namespace `sora_stone_2048_v1`). Returns true if a corrupt save was replaced.
@@ -238,6 +262,7 @@ impl Session {
             }
             "revive_decline" => self.decline_revive(),
             c if c.starts_with("2048_") => self.cmd_2048(&c[5..], args),
+            c if c.starts_with("nm_") => self.cmd_nm(&c[3..], args),
             "goto_title" => {
                 self.screen = Screen::Title;
                 self.run = None;
@@ -394,7 +419,10 @@ impl Session {
         if victory || is_new_best {
             self.sound("celebrate");
         }
-        self.ev(json!({"t":"interstitial","reason": if victory {"Daily Calm Victory Break"} else {"Session Summary Break"}}));
+        if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+            self.profile.last_interstitial_at_ms = self.now;
+            self.ev(json!({"t":"interstitial","reason": if victory {"Daily Calm Victory Break"} else {"Session Summary Break"}}));
+        }
     }
 
     fn decline_revive(&mut self) {
@@ -858,6 +886,16 @@ impl Session {
     }
 
     fn reward_complete(&mut self, purpose: &str) {
+        if let Some(what) = purpose.strip_prefix("nm_") {
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_nm(what);
+            return;
+        }
         if purpose.starts_with("2048_") {
             // Only a previously requested, still-pending ad may grant a reward, exactly once.
             if self.pending_ad.as_deref() != Some(purpose) {
@@ -1097,6 +1135,263 @@ impl Session {
 
     // ------------------------------------------------------------ view model
 
+    // ------------------------------------------------------------ Number Merge
+
+    fn nm_seed(&self) -> u32 {
+        (self.now as u64 ^ (self.now as u64 >> 29)) as u32
+            ^ self.nm.merges.wrapping_mul(0x9e37_79b1)
+            ^ 0x4e4d_0002
+    }
+
+    fn nm_fx(&mut self, kind: &str, st: &Settled, extra: Value) {
+        let labels: Vec<String> = st
+            .before
+            .iter()
+            .map(|&v| crate::games::number_merge::format::format_value(v))
+            .collect();
+        let falls: Vec<Value> = st.falls.iter().map(|f| json!([f.0, f.1])).collect();
+        let spawns: Vec<Value> = st.spawns.iter().map(|s| json!([s.0, s.2])).collect();
+        self.ev(json!({"t":"nm_fx","kind":kind,"before":st.before,"beforeLabels":labels,"falls":falls,"spawns":spawns,
+            "removed":st.removed,"extra":extra}));
+    }
+
+    /// Interstitial only at a natural break (after a merge resolved). Record blocks >= 1000 always
+    /// trigger one; otherwise the app-wide 15 minute cadence applies.
+    fn nm_interstitial(&mut self, record_block: bool) {
+        if record_block
+            || self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS
+        {
+            self.profile.last_interstitial_at_ms = self.now;
+            self.ev(json!({"t":"interstitial","reason": if record_block {"Number Merge · new biggest block"} else {"Number Merge · 15 minute break"}}));
+        }
+    }
+
+    fn nm_after_commit(&mut self, c: &Commit, path: &[usize]) {
+        self.nm_fx("merge", &c.settled, json!({"path":path,"anchor":c.anchor,"value":c.value,"size":c.size,"gained":c.gained,"newMax":c.new_max}));
+        self.ev(json!({"t":"sound","n":"nm_merge","v":c.size}));
+        self.haptic(if c.size >= 6 { "heavy" } else { "light" });
+        if c.new_max && c.value >= 16 {
+            self.ev(json!({"t":"nm_newmax"}));
+        }
+        for &t in &c.targets {
+            self.ev(json!({"t":"nm_target","value":t,"label":crate::games::number_merge::format::format_value(t)}));
+            self.sound("nm_target");
+        }
+        if let Some(s) = &c.suffix_intro {
+            self.notice(&format!("New unit unlocked: {}", s));
+        }
+        if c.over {
+            self.sound("g_over");
+            self.ev(json!({"t":"nm_over"}));
+        }
+        let record = c.new_max && c.value >= BIG_BLOCK_INTERSTITIAL_MIN;
+        self.nm_interstitial(record);
+    }
+
+    fn cmd_nm(&mut self, cmd: &str, args: &Value) {
+        match cmd {
+            "open" => {
+                self.screen = Screen::NumberMerge;
+                self.run = None;
+                self.snapshot = None;
+                if self.profile.last_interstitial_at_ms == 0 {
+                    self.profile.last_interstitial_at_ms = self.now;
+                }
+            }
+            "new" => {
+                let seed = self.nm_seed();
+                self.nm.new_game(seed);
+                self.screen = Screen::NumberMerge;
+                self.sound("start");
+            }
+            "reset_all" => {
+                let seed = self.nm_seed();
+                self.nm.reset_all(seed);
+                self.screen = Screen::NumberMerge;
+                self.sound("start");
+            }
+            "commit" => {
+                let path: Vec<usize> = args
+                    .get("path")
+                    .and_then(|p| p.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_u64())
+                            .map(|x| x as usize)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match self.nm.commit(&path) {
+                    Ok(c) => self.nm_after_commit(&c, &path),
+                    Err(_) => self.sound("soft"),
+                }
+            }
+            "undo" => {
+                if !self.nm.can_undo() {
+                    self.sound("soft");
+                } else if self.nm.charges.undo > 0 {
+                    self.nm.charges.undo -= 1;
+                    self.nm_do_undo();
+                } else {
+                    self.request_nm_ad("nm_undo");
+                }
+            }
+            "hint" => {
+                if self.nm.over {
+                    return;
+                }
+                if self.nm.charges.hint > 0 {
+                    self.nm.charges.hint -= 1;
+                    self.nm.find_hint();
+                    self.sound("tap");
+                } else {
+                    self.request_nm_ad("nm_hint");
+                }
+            }
+            "shuffle" => {
+                if self.nm.charges.shuffle > 0 {
+                    self.nm.charges.shuffle -= 1;
+                    self.nm_do_shuffle();
+                } else {
+                    self.request_nm_ad("nm_shuffle");
+                }
+            }
+            "tool" => {
+                let kind = s(args, "kind").to_string();
+                let have = match kind.as_str() {
+                    "remove" => self.nm.charges.remove,
+                    "bomb" => self.nm.charges.bomb,
+                    _ => return,
+                };
+                if self.nm.over {
+                    return;
+                }
+                if have > 0 {
+                    self.nm.tool = if self.nm.tool == kind {
+                        String::new()
+                    } else {
+                        kind
+                    };
+                    self.sound("tap");
+                } else {
+                    self.request_nm_ad(&format!("nm_{}", kind));
+                }
+            }
+            "tap" => {
+                let cell = i(args, "cell");
+                if cell < 0 || cell as usize >= nmb::CELLS {
+                    return;
+                }
+                let cell = cell as usize;
+                let tool = self.nm.tool.clone();
+                let cells: Vec<usize> = match tool.as_str() {
+                    "remove" => vec![cell],
+                    "bomb" => std::iter::once(cell).chain(nmb::neighbors(cell)).collect(),
+                    _ => return,
+                };
+                if let Some(st) = self.nm.remove_cells(&cells) {
+                    if tool == "remove" {
+                        self.nm.charges.remove -= 1;
+                    } else {
+                        self.nm.charges.bomb -= 1;
+                    }
+                    self.nm.tool.clear();
+                    self.nm_fx(&tool, &st, json!({"cell":cell}));
+                    self.sound(if tool == "bomb" { "bomb" } else { "hammer" });
+                    self.haptic("heavy");
+                    if self.nm.over {
+                        self.ev(json!({"t":"nm_over"}));
+                    }
+                }
+            }
+            "cancel_tool" => self.nm.tool.clear(),
+            "cancel_ad" => self.pending_ad = None,
+            "settings" => {
+                let p = args.get("patch").unwrap_or(&Value::Null);
+                let st = &mut self.nm.settings;
+                let num =
+                    |k: &str, m: u32| p.get(k).and_then(|x| x.as_u64()).map(|v| (v as u32) % m);
+                if let Some(v) = num("theme", crate::games::number_merge::THEMES) {
+                    st.theme = v;
+                }
+                if let Some(v) = num("palette", crate::games::number_merge::PALETTES) {
+                    st.palette = v;
+                }
+                if let Some(v) = num("sticker", crate::games::number_merge::STICKERS) {
+                    st.sticker = v;
+                }
+                if let Some(v) = num("effect", crate::games::number_merge::EFFECTS) {
+                    st.effect = v;
+                }
+                if let Some(v) = p.get("sound").and_then(|x| x.as_bool()) {
+                    st.sound = v;
+                }
+                if let Some(v) = p.get("haptics").and_then(|x| x.as_bool()) {
+                    st.haptics = v;
+                }
+                if let Some(v) = p.get("reducedMotion").and_then(|x| x.as_bool()) {
+                    st.reduced_motion = v;
+                }
+            }
+            _ => self.notice("Unknown command"),
+        }
+    }
+
+    fn nm_do_undo(&mut self) {
+        let before = self.nm.board.clone();
+        if self.nm.undo_move() {
+            let st = Settled {
+                before,
+                ..Default::default()
+            };
+            self.nm_fx("undo", &st, json!({}));
+            self.sound("g_undo");
+        }
+    }
+
+    fn nm_do_shuffle(&mut self) {
+        let before = self.nm.board.clone();
+        self.nm.shuffle();
+        let st = Settled {
+            before,
+            ..Default::default()
+        };
+        self.nm_fx("shuffle", &st, json!({}));
+        self.sound("refresh");
+        if self.nm.over {
+            self.notice("No groups possible even after shuffle");
+        }
+    }
+
+    fn request_nm_ad(&mut self, purpose: &str) {
+        self.sound("tap");
+        self.pending_ad = Some(purpose.to_string());
+        self.ad_request(purpose);
+    }
+
+    /// Only after a verified reward for a pending ad.
+    fn grant_nm(&mut self, what: &str) {
+        match what {
+            "undo" => self.nm_do_undo(),
+            "hint" => {
+                self.nm.find_hint();
+                self.sound("coins");
+            }
+            "shuffle" => self.nm_do_shuffle(),
+            "remove" => {
+                self.nm.charges.remove += 1;
+                self.nm.tool = "remove".into();
+                self.sound("coins");
+            }
+            "bomb" => {
+                self.nm.charges.bomb += 1;
+                self.nm.tool = "bomb".into();
+                self.sound("coins");
+            }
+            _ => {}
+        }
+    }
+
     // ------------------------------------------------------------ 2048
 
     fn cmd_2048(&mut self, cmd: &str, args: &Value) {
@@ -1125,6 +1420,7 @@ impl Session {
                         >= G2048_INTERSTITIAL_COOLDOWN_MS
                 {
                     self.g2048_rounds_since_ad = 0;
+                    self.profile.last_interstitial_at_ms = self.now;
                     self.ev(json!({"t":"interstitial","reason":"2048 Round Break"}));
                 }
             }
@@ -1289,7 +1585,8 @@ impl Session {
         let mut g2048_view = self.g2048.view();
         g2048_view["hint"] = self.g2048_hint.map_or(Value::Null, |d| json!(d));
         json!({
-            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048" },
+            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048", Screen::NumberMerge=>"nm" },
+            "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
             "derived": {

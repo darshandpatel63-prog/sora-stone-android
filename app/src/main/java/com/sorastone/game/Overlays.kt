@@ -17,6 +17,11 @@ fun adCopy(p: String): Pair<String, String> = when {
     p == "watch_diamonds" -> "Diamond ladder 💎" to "Earn diamonds (10 → 30 → 50)"
     p == "watch_coins" -> "Bonus coins 🪙" to "+40 coins"
     p == "double_run_rewards" -> "2× run rewards" to "Doubles this run's coins & diamonds"
+    p == "nm_undo" -> "Extra Undo ↶" to "Take back your last merge"
+    p == "nm_hint" -> "Extra Hint 💡" to "Highlights a good group to trace"
+    p == "nm_shuffle" -> "Shuffle 🔀" to "Rearranges the tiles so new groups appear"
+    p == "nm_remove" -> "Remove tool 🔨" to "Remove any single tile"
+    p == "nm_bomb" -> "Bomb 💣" to "Blast a 3×3 area"
     p == "2048_undo" -> "Extra Undo ↶" to "Take back your last 2048 move"
     p == "2048_hint" -> "Extra Hint 💡" to "Shows a good swipe direction"
     p == "2048_revive" -> "Extra Life ❤️" to "Clears the smallest tiles so you can keep going"
@@ -66,6 +71,29 @@ fun GameView.drawOverlays(c: Canvas) {
             textC(c, cb.title, card.centerX(), card.top + 90f * u, fit(cb.title, 19f * u, card.width() - 24f * u, true), al(th.text, fade), true)
             if (cb.sub.isNotEmpty()) textC(c, cb.sub, card.centerX(), card.top + 116f * u, fit(cb.sub, 12f * u, card.width() - 24f * u), al(th.muted, fade))
             if (cb.amount.isNotEmpty()) textC(c, cb.amount, card.centerX(), card.top + 150f * u, fit(cb.amount, 22f * u, card.width() - 24f * u, true), al(th.accent, fade), true)
+        }
+    }
+    // ---------------------------------------------------------- simulated interstitial
+    if (interDue > 0L && t >= interDue && adPurpose == null && nm.path.isEmpty()) {
+        interDue = 0L; interOpen = true; interOpenAt = t
+    }
+    if (interOpen) {
+        hits.clear()
+        dim(c, 0.94f)
+        val card = RectF(24f * u, h * 0.2f, w - 24f * u, h * 0.2f + 340f * u)
+        fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.surfaceBorder, 1.5f * u)
+        textC(c, "TEST INTERSTITIAL · SIMULATED", card.centerX(), card.top + 26f * u, 11f * u, th.muted, true)
+        val ad = RectF(card.left + 20f * u, card.top + 44f * u, card.right - 20f * u, card.top + 210f * u)
+        fillRR(c, ad, 16f * u, al(th.accent, 0.18f))
+        textC(c, "Full-screen ad would play here", ad.centerX(), ad.centerY(), 13f * u, th.muted, true)
+        if (interReason.isNotEmpty()) textC(c, interReason, card.centerX(), card.top + 234f * u, fit(interReason, 12f * u, card.width() - 24f * u), th.muted)
+        val left = 3000L - (t - interOpenAt)
+        val b = RectF(card.left + 24f * u, card.top + 262f * u, card.right - 24f * u, card.top + 310f * u)
+        if (left <= 0L) {
+            button(c, b, "✕  Close & continue", th.accent, th.accentText, true, 16f * u) { interOpen = false }
+        } else {
+            fillRR(c, b, b.height() / 2.6f, al(th.divider, 0.25f))
+            textC(c, "You can close in ${left / 1000L + 1L}s", b.centerX(), b.centerY(), 14f * u, th.muted, true)
         }
     }
     // ---------------------------------------------------------- simulated rewarded ad

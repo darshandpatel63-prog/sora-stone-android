@@ -123,6 +123,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     var fullH = 0f
     var bannerH = 0f
     val g2048 = G2048Ui()
+    val nm = NmUi()
+    var interDue = 0L
+    var interReason = ""
+    var interOpen = false
+    var interOpenAt = 0L
     private var ignoreGesture = false
 
     var run: RunV? = null
@@ -344,9 +349,16 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         uiScreen = st.getString("screen")
     }
 
+    /** Per-game sound/haptics switch for the 2048 and Number Merge screens. */
+    private fun gameFlag(key: String): Boolean = when (ui) {
+        "g2048" -> game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean(key)
+        "nm" -> game.state.getJSONObject("nm").getJSONObject("settings").getBoolean(key)
+        else -> true
+    }
+
     fun applySettings() {
         val s = prof.getJSONObject("settings")
-        val gSound = ui != "g2048" || game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean("sound")
+        val gSound = gameFlag("sound")
         sfx.enabled = prof.optBoolean("soundEnabled", true) && gSound
         sfx.volume = (s.optDouble("masterVolume", 0.85) * s.optDouble("sfxVolume", 0.9)).toFloat()
     }
@@ -392,6 +404,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     if (n.startsWith("g_")) sfx.play(n, game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme"), 0)
                     else sfx.play(n, e.optInt("v", 0), e.optInt("streak", 0))
                 }
+                "nm_fx", "nm_newmax", "nm_target", "nm_over" -> nmOnEvent(e, now)
+                "interstitial" -> { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
                 "g2048_move" -> g2048.onMove(e, now)
                 "g2048_win" -> g2048.winAt = now
                 "g2048_over" -> g2048.overAt = now
@@ -426,7 +440,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     private fun buzz(level: String) {
-        val gOk = ui != "g2048" || game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean("haptics")
+        val gOk = gameFlag("haptics")
         if (!haptics || !gOk) return
         val kind = when (level) {
             "heavy", "success", "error" -> HapticFeedbackConstants.LONG_PRESS
@@ -465,18 +479,19 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "shop" -> drawShop(c)
             "missions" -> drawMissions(c)
             "g2048" -> drawG2048(c)
+            "nm" -> drawNm(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
         drawBanner(c)
-        val animating = ui == "title" || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
 
     // ---------------------------------------------------------------- input
-    private fun overlayBlocking(): Boolean =
-        adPurpose != null || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
+    fun overlayBlocking(): Boolean =
+        adPurpose != null || interOpen || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
@@ -488,7 +503,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     /** Persistent bottom banner (reserved space on every screen). Simulated: real AdMob needs consent + SDK, see Ads.kt. */
     private fun drawBanner(c: Canvas) {
         val th = theme
-        val gThemeBg = if (ui == "g2048") G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg else th.surfaceBg
+        val gThemeBg = when (ui) {
+            "g2048" -> G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
+            "nm" -> NM_THEMES[game.state.getJSONObject("nm").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
+            else -> th.surfaceBg
+        }
         fillP.shader = null
         fillP.color = gThemeBg
         c.drawRect(0f, h, w, fullH, fillP)
@@ -527,6 +546,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (ui == "g2048" && !g2048.blocking() && !overlayBlocking() && hits.none { it.r.contains(e.x, e.y) }) {
                     dragMode = 4; g2048.swipeFired = false
                 }
+                if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -535,6 +555,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 when (dragMode) {
                     1 -> updateDrag(e.x, e.y)
                     2 -> updateHover(e.x, e.y)
+                    6 -> nmMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -561,6 +582,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                         hoverRow = -99; hoverCol = -99; hoverCells = emptyList()
                     }
                     4 -> {}
+                    6 -> nmUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -571,7 +593,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel()
                 invalidate()
             }
         }
@@ -640,12 +662,19 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     /** App went to background: pause 2048 (never lose or advance a round silently). */
     fun onHostPause() {
         if (ui == "g2048") g2048.paused = true
+        nm.path.clear()
     }
 
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
         if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
         if (celeb != null) { celeb = null; return true }
+        if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
+        if (ui == "nm") {
+            if (nm.settings) { nm.settings = false; return true }
+            if (nm.confirm != 0) { nm.confirm = 0; return true }
+            exitNm(); return true
+        }
         if (ui == "g2048") {
             val g = g2048
             if (g.settings) { g.settings = false; return true }

@@ -68,11 +68,11 @@ fun GameView.drawTitle(c: Canvas) {
 
     textC(c, "SORA", cx, h * 0.12f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
     textC(c, "STONE", cx, h * 0.12f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "zen block puzzle  ·  2048", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
+    textC(c, "zen block puzzle  ·  2048  ·  merge", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
 
     val bw = min(w - 48f * u, 320f * u)
     var y = h * 0.12f + 124f * u
-    val bh = 56f * u
+    val bh = 50f * u
 
     val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, zen, "▶  ZEN MODE", th.accent, th.accentText, true, 18f * u) { cmd("new_run", args("mode" to "zen")) }
@@ -89,6 +89,11 @@ fun GameView.drawTitle(c: Canvas) {
     val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
     strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
+    y += bh + 12f * u
+
+    val gnm = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, gnm, "🧩  Number Merge", th.surfaceBg, th.text, true, 16f * u) { cmd("nm_open"); ui = "nm" }
+    strokeRR(c, gnm, bh / 2.6f, th.surfaceBorder, 2f * u)
     y += bh + 16f * u
 
     // icon row

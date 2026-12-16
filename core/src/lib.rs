@@ -136,6 +136,43 @@ mod android {
     }
 
     #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeLoadNm(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        saved: JString,
+        now_ms: jlong,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let saved = get_string(&mut env, &saved);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => {
+                s.load_nm(&saved, now_ms);
+            }
+            Err(p) => {
+                p.into_inner().load_nm(&saved, now_ms);
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSaveNm(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save_nm()).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    #[no_mangle]
     pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeDestroy(
         _env: JNIEnv,
         _class: JClass,

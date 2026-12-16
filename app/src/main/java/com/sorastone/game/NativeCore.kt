@@ -11,6 +11,8 @@ object NativeCore {
     @JvmStatic external fun nativeSave(handle: Long): String
     @JvmStatic external fun nativeLoad2048(handle: Long, saved: String, nowMs: Long)
     @JvmStatic external fun nativeSave2048(handle: Long): String
+    @JvmStatic external fun nativeLoadNm(handle: Long, saved: String, nowMs: Long)
+    @JvmStatic external fun nativeSaveNm(handle: Long): String
     @JvmStatic external fun nativeDestroy(handle: Long)
     @JvmStatic external fun nativeCatalog(): String
 }

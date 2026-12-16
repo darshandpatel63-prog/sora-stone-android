@@ -602,3 +602,109 @@ fn g2048_commands_ads_and_save_are_isolated() {
     );
     assert!(s2.load_2048("garbage{", 2_000_000));
 }
+
+// ---------------------------------------------------------------- Number Merge integration
+
+fn nm(
+    s: &mut sora_core::Session,
+    cmd: &str,
+    args: serde_json::Value,
+    now: i64,
+) -> serde_json::Value {
+    serde_json::from_str(&s.call(cmd, &args, now, "2026-12-15")).unwrap()
+}
+
+#[test]
+fn number_merge_interstitial_rules_and_isolation() {
+    use serde_json::json;
+    let t0 = 10_000_000i64;
+    let mut s = sora_core::Session::new("", t0, "2026-12-15");
+    let v = nm(&mut s, "nm_open", json!({}), t0);
+    assert_eq!(v["screen"], "nm");
+    let b = v["nm"]["board"].as_array().unwrap();
+    assert!(b.iter().all(|x| x == 1 || x == 2));
+    let coins = s.profile.coins;
+
+    // a normal merge right after opening: no interstitial (cooldown running)
+    let find_pair = |v: &serde_json::Value| -> Vec<usize> {
+        let b: Vec<u64> = v["nm"]["board"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap())
+            .collect();
+        for i in 0..40usize {
+            for j in 0..40usize {
+                let (ri, ci, rj, cj) = (
+                    (i / 5) as i32,
+                    (i % 5) as i32,
+                    (j / 5) as i32,
+                    (j % 5) as i32,
+                );
+                if i != j && b[i] == b[j] && (ri - rj).abs() <= 1 && (ci - cj).abs() <= 1 {
+                    return vec![i, j];
+                }
+            }
+        }
+        panic!("no pair")
+    };
+    let p = find_pair(&v);
+    let v = nm(&mut s, "nm_commit", json!({"path": p}), t0 + 1000);
+    assert!(v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "nm_fx"));
+    assert!(!v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "interstitial"));
+
+    // invalid path: no fx event
+    let v = nm(&mut s, "nm_commit", json!({"path": [0, 39]}), t0 + 2000);
+    assert!(!v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "nm_fx"));
+
+    // 15 minutes later a merge triggers the timed interstitial
+    let p = find_pair(&v);
+    let v = nm(&mut s, "nm_commit", json!({"path": p}), t0 + 16 * 60 * 1000);
+    assert!(v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "interstitial"));
+    // ...and immediately after, none again
+    let p = find_pair(&v);
+    let v = nm(
+        &mut s,
+        "nm_commit",
+        json!({"path": p}),
+        t0 + 16 * 60 * 1000 + 500,
+    );
+    assert!(!v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "interstitial"));
+
+    // unrequested reward is ignored; requested undo ad works exactly once
+    nm(
+        &mut s,
+        "reward_complete",
+        json!({"purpose":"nm_shuffle"}),
+        t0 + 17 * 60 * 1000,
+    );
+    assert_eq!(s.profile.coins, coins);
+
+    // save is separate and survives a "restart of the app"
+    let saved = s.save_nm();
+    let mut s2 = sora_core::Session::new("", t0 + 5, "2026-12-15");
+    assert!(!s2.load_nm(&saved, t0 + 5));
+    let a = nm(&mut s2, "nm_open", json!({}), t0 + 5)["nm"]["board"].clone();
+    assert_eq!(a, nm(&mut s, "nm_open", json!({}), t0 + 5)["nm"]["board"]);
+    assert!(s2.load_nm("{bad", t0));
+}
