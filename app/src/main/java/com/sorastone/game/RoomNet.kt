@@ -20,6 +20,7 @@ class RPlayer(val id: Int, var name: String) {
     var connected = true
     var startedAt = 0L
     var endedAt = 0L
+    var staked = false
     var deadMs = 0L // time spent game-over before an allowed extra life (not counted as play time)
 }
 
@@ -120,7 +121,7 @@ class Bracket(order: List<Int>, private val seed: Long) {
 
 // ============================================================================ network
 
-class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val chessBase: Int = 3, val chessInc: Int = 0, val maxPlayers: Int = 100)
+class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val chessBase: Int = 3, val chessInc: Int = 0, val stakeC: Int = 0, val stakeD: Int = 0, val maxPlayers: Int = 100)
 
 private fun readLine(ins: InputStream, max: Int): String? {
     val bo = ByteArrayOutputStream()
@@ -205,6 +206,12 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 else if (conns.size >= 149) reason = "Room is full"
             }
             val out = s.getOutputStream()
+            if (reason.isEmpty() && h.optBoolean("peek")) {
+                val info = JSONObject().put("t", "info").put("game", settings.game).put("durMin", settings.durMin).put("allowSpec", settings.spectators)
+                    .put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD)
+                    .put("state", state).put("n", players.size)
+                out.write((info.toString() + "\n").toByteArray()); out.flush(); s.close(); return
+            }
             if (reason.isNotEmpty()) {
                 out.write((JSONObject().put("t", "reject").put("reason", reason).toString() + "\n").toByteArray()); out.flush(); s.close(); return
             }
@@ -217,7 +224,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             if (watch) specs[id] = RoomLogic.cleanName(h.optString("name")) else { players[id] = RPlayer(id, RoomLogic.cleanName(h.optString("name"))); order.add(id) }
             conns[id] = c
             Thread { writer(c) }.start()
-            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).toString())
+            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).toString())
             broadcastRoster()
             reader(c)
         } catch (e: Exception) { try { s.close() } catch (x: Exception) {} }
@@ -269,6 +276,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 val i = order.indexOf(m.optInt("a")); val j = order.indexOf(m.optInt("b"))
                 if (i >= 0 && j >= 0 && i != j) { val x = order[i]; order[i] = order[j]; order[j] = x; broadcastRoster() }
             }
+            "staked" -> if (p != null) { p.staked = true; broadcastRoster() }
             "life_req" -> if (p != null) lifeRequest(from, p)
             "life_ans" -> lifeAnswer(from, m.optInt("rid"), m.optBoolean("ok"))
             "life_used" -> {
@@ -331,6 +339,24 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         onLocal(j)
     }
 
+    private val staking get() = settings.stakeC > 0 || settings.stakeD > 0
+    @Volatile private var paid = false
+
+    private fun dropUnstaked() {
+        if (!staking) return
+        for (p in players.values) if (p.id != 0 && !p.staked) { conns[p.id]?.let { it.send(JSONObject().put("t", "reject").put("reason", "Stake missing").toString()); it.close() } }
+    }
+
+    /** Winner takes the whole pot (stake × players who staked). Sent once; the winner's phone settles it. */
+    private fun payout(winner: Int) {
+        if (!staking || paid) return
+        paid = true
+        val n = players.values.count { it.staked }
+        val m = JSONObject().put("t", "payout").put("winner", winner).put("c", settings.stakeC * n).put("d", settings.stakeD * n)
+        for (c in conns.values) c.send(m.toString())
+        onLocal(m)
+    }
+
     /** Host: starts the bracket (lobby) or the next round (when the current one is complete). */
     fun chessStartRound() {
         if (settings.game != "chess") return
@@ -339,6 +365,8 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             if (state != "lobby") return
             val ids = order.filter { id -> players[id]?.connected == true }
             if (ids.size < 2) return
+            dropUnstaked()
+            paid = false
             b = Bracket(ids, System.nanoTime())
             bracket = b
             state = "playing"
@@ -349,7 +377,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             if (!b.roundDone() || b.champion >= 0) return
             b.advance()
         }
-        if (b.champion >= 0) { state = "ended"; broadcastBracket(); broadcastRoster(); return }
+        if (b.champion >= 0) { state = "ended"; payout(b.champion); broadcastBracket(); broadcastRoster(); return }
         for (m in b.current!!) if (!m.isBye() && !m.started && m.winner == BMatch.UNSET) {
             m.started = true
             sendTo(m.a, matchMsg(m, m.a)); sendTo(m.b, matchMsg(m, m.b))
@@ -359,7 +387,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     }
 
     private fun finishIfFinal(b: Bracket) {
-        if (b.roundDone() && b.current!!.size == 1) { b.advance(); if (b.champion >= 0) state = "ended" }
+        if (b.roundDone() && b.current!!.size == 1) { b.advance(); if (b.champion >= 0) { state = "ended"; payout(b.champion) } }
     }
 
     private fun chessReport(from: Int, mid: Int, w: Int) {
@@ -374,7 +402,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     }
 
     /** Host: back to the lobby for a new bracket. */
-    fun chessReset() { if (settings.game == "chess" && state == "ended") { bracket = null; state = "lobby"; broadcastBracket(); broadcastRoster() } }
+    fun chessReset() { if (settings.game == "chess" && state == "ended") { bracket = null; state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastBracket(); broadcastRoster() } }
 
     private fun lifeRequest(from: Int, p: RPlayer) {
         if (state != "playing" || !p.over || !p.connected) { sendTo(from, JSONObject().put("t", "life_no").put("why", "not available")); return }
@@ -415,6 +443,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
 
     fun start() {
         if (state != "lobby") return
+        dropUnstaked()
         val now = System.currentTimeMillis()
         startMs = now; endMs = now + settings.durMin * 60_000L
         state = "playing"
@@ -431,14 +460,14 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val arr = JSONArray()
         for (p in (if (settings.game == "chess") order.mapNotNull { players[it] } else players.values.sortedBy { it.id })) {
             if (state == "playing" && !p.over) p.playMs = (now - startMs - p.deadMs).coerceAtLeast(0L).coerceAtMost(settings.durMin * 60_000L)
-            arr.put(JSONObject().put("i", p.id).put("n", p.name).put("s", p.score).put("o", p.over).put("ms", p.playMs).put("c", p.connected))
+            arr.put(JSONObject().put("i", p.id).put("n", p.name).put("s", p.score).put("o", p.over).put("ms", p.playMs).put("c", p.connected).put("k", p.staked))
         }
         val rem = if (state == "playing") (endMs - now).coerceAtLeast(0L) else 0L
         return JSONObject().put("t", "roster").put("state", state).put("remMs", rem).put("sp", specs.size).put("players", arr)
     }
 
     /** Host: results → back to the lobby for another round. */
-    fun reset() { if (state == "ended") { state = "lobby"; broadcastRoster() } }
+    fun reset() { if (state == "ended") { state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastRoster() } }
 
     fun broadcastRoster() {
         val j = rosterJson()
@@ -457,6 +486,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 if (now >= endMs || live.all { it.over }) {
                     for (p in players.values) if (!p.over) { p.endedAt = now; p.playMs = (minOf(now, endMs) - startMs).coerceAtLeast(0L) }
                     state = "ended"
+                    payout(RoomLogic.byScore(players.values.filter { it.connected && it.staked }).firstOrNull()?.id ?: -1)
                 }
             }
             broadcastRoster()
@@ -479,7 +509,7 @@ class RoomClient(private val onMsg: (JSONObject) -> Unit, private val onState: (
     @Volatile private var closed = false
     private val q = LinkedBlockingQueue<String>(200)
 
-    fun join(ip: String, token: String, name: String, watch: Boolean = false) {
+    fun join(ip: String, token: String, name: String, watch: Boolean = false, peek: Boolean = false) {
         closed = false
         Thread {
             try {
@@ -488,7 +518,7 @@ class RoomClient(private val onMsg: (JSONObject) -> Unit, private val onState: (
                 s.tcpNoDelay = true
                 sock = s
                 val os = s.getOutputStream()
-                os.write((JSONObject().put("t", "hello").put("token", token).put("name", name).put("role", if (watch) "watch" else "play").put("v", RoomHub.VERSION).toString() + "\n").toByteArray()); os.flush()
+                os.write((JSONObject().put("t", "hello").put("token", token).put("name", name).put("role", if (watch) "watch" else "play").put("peek", peek).put("v", RoomHub.VERSION).toString() + "\n").toByteArray()); os.flush()
                 Thread { try { while (!closed) { val l = q.take(); if (l.isEmpty()) break; os.write((l + "\n").toByteArray()); os.flush() } } catch (e: Exception) {} }.start()
                 val ins = s.getInputStream()
                 while (!closed) {

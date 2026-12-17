@@ -114,6 +114,8 @@ pub struct Session {
     g2048: Game2048,
     /// Rewarded ad currently being shown (guards against duplicate / unrequested grants).
     pending_ad: Option<String>,
+    /// Coins/diamonds a room stake has taken out of the profile (not persisted: leaving or closing the app forfeits it).
+    escrow: (i64, i64),
     g2048_hint: Option<i64>,
     g2048_rounds_since_ad: u32,
     nm: NumberMerge,
@@ -160,6 +162,7 @@ impl Session {
             g2048: Game2048::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x2048)
                 .0,
             pending_ad: None,
+            escrow: (0, 0),
             g2048_hint: None,
             g2048_rounds_since_ad: 0,
             chess: ChessGame::default(),
@@ -282,6 +285,7 @@ impl Session {
             c if c.starts_with("nm_") => self.cmd_nm(&c[3..], args),
             c if c.starts_with("chess_") => self.cmd_chess(&c[6..], args),
             "buy_tool" => self.buy_tool(args),
+            c if c.starts_with("room_stake_") => self.room_stake(&c[11..], args),
             // Multiplayer room finished/left: one interstitial, same global 15-minute cadence as everywhere else.
             "room_break" => {
                 if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
@@ -1637,6 +1641,60 @@ impl Session {
     }
 
     /// Spend diamonds on extra tool uses (100 💎 = 1 use, 200 💎 = 2 uses) instead of watching an ad.
+    /// Friends-room bets (host-chosen stake). Zero-sum between phones: the only way coins/diamonds
+    /// come back is `settle`, capped by what was staked × max players.
+    fn room_stake(&mut self, cmd: &str, args: &Value) {
+        const MAX_COINS: i64 = 500;
+        const MAX_DIAMONDS: i64 = 10;
+        const MAX_PLAYERS: i64 = 150;
+        match cmd {
+            "lock" => {
+                let c = i(args, "coins").clamp(0, MAX_COINS);
+                let d = i(args, "diamonds").clamp(0, MAX_DIAMONDS);
+                if self.escrow != (0, 0) || (c == 0 && d == 0) {
+                    return;
+                }
+                if self.profile.coins < c || self.profile.diamonds < d {
+                    self.notice("Not enough coins/diamonds for this stake");
+                    self.sound("soft");
+                    return;
+                }
+                self.profile.coins -= c;
+                self.profile.diamonds -= d;
+                self.escrow = (c, d);
+                self.notice(&format!("Stake locked: {} 🪙 {} 💎", c, d));
+            }
+            "refund" => {
+                self.profile.coins += self.escrow.0;
+                self.profile.diamonds += self.escrow.1;
+                if self.escrow != (0, 0) {
+                    self.notice("Stake refunded");
+                }
+                self.escrow = (0, 0);
+            }
+            "settle" => {
+                let (ec, ed) = self.escrow;
+                if (ec, ed) == (0, 0) {
+                    return;
+                }
+                let c = i(args, "coins").clamp(0, ec * MAX_PLAYERS);
+                let d = i(args, "diamonds").clamp(0, ed * MAX_PLAYERS);
+                self.profile.coins += c;
+                self.profile.diamonds += d;
+                self.escrow = (0, 0);
+                self.sound("diamonds");
+                self.notice(&format!("🏆 You won the pot: +{} 🪙 +{} 💎", c, d));
+            }
+            "forfeit" => {
+                if self.escrow != (0, 0) {
+                    self.notice("Stake lost");
+                }
+                self.escrow = (0, 0);
+            }
+            _ => {}
+        }
+    }
+
     fn buy_tool(&mut self, args: &Value) {
         let purpose = s(args, "purpose").to_string();
         let qty = i(args, "qty").clamp(1, 2);
@@ -1971,6 +2029,7 @@ impl Session {
             "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
+            "roomEscrow": [self.escrow.0, self.escrow.1],
             "derived": {
                 "ladder": {"canWatch":can_watch,"step":step,"nextReward":next_reward,"cooldownMs":cd},
                 "loginCanClaim": self.profile.can_claim_login(self.now, &self.date),

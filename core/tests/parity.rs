@@ -832,3 +832,67 @@ fn room_break_interstitial_uses_global_cooldown() {
     assert!(!has(&mut s, t0 + 1_100_000));
     assert!(has(&mut s, t0 + 1_000_000 + 15 * 60_000 + 1));
 }
+
+#[test]
+fn room_stake_lock_refund_settle_forfeit() {
+    let t0 = 1_800_000_000_000i64;
+    let mut s = Session::new("", t0, "2026-12-17");
+    let bal = |s: &mut Session, cmd: &str, a: serde_json::Value| -> (i64, i64, serde_json::Value) {
+        let v: serde_json::Value =
+            serde_json::from_str(&s.call(cmd, &a, t0 + 1000, "2026-12-17")).unwrap();
+        (
+            v["profile"]["coins"].as_i64().unwrap(),
+            v["profile"]["diamonds"].as_i64().unwrap(),
+            v["roomEscrow"].clone(),
+        )
+    };
+    let (c0, d0, _) = bal(&mut s, "room_stake_refund", json!({}));
+    // too much: rejected, nothing moves
+    let (c, d, e) = bal(
+        &mut s,
+        "room_stake_lock",
+        json!({"coins": 9999999, "diamonds": 0}),
+    );
+    assert_eq!((c, d), (c0, d0));
+    assert_eq!(e, json!([0, 0]));
+    // lock 50 coins (clamped to 500 max, wallet has enough)
+    let (c, d, e) = bal(
+        &mut s,
+        "room_stake_lock",
+        json!({"coins": 50, "diamonds": 0}),
+    );
+    assert_eq!((c, d), (c0 - 50, d0));
+    assert_eq!(e, json!([50, 0]));
+    // refund returns exactly the stake
+    let (c, _, e) = bal(&mut s, "room_stake_refund", json!({}));
+    assert_eq!(c, c0);
+    assert_eq!(e, json!([0, 0]));
+    // win: pot of 3 players, capped by stake*150
+    bal(
+        &mut s,
+        "room_stake_lock",
+        json!({"coins": 50, "diamonds": 0}),
+    );
+    let (c, _, _) = bal(
+        &mut s,
+        "room_stake_settle",
+        json!({"coins": 150, "diamonds": 0}),
+    );
+    assert_eq!(c, c0 - 50 + 150);
+    // settle without escrow does nothing (cannot mint coins)
+    let (c2, _, _) = bal(
+        &mut s,
+        "room_stake_settle",
+        json!({"coins": 100000, "diamonds": 0}),
+    );
+    assert_eq!(c2, c);
+    // forfeit loses the stake
+    bal(
+        &mut s,
+        "room_stake_lock",
+        json!({"coins": 20, "diamonds": 0}),
+    );
+    let (c3, _, e3) = bal(&mut s, "room_stake_forfeit", json!({}));
+    assert_eq!(c3, c - 20);
+    assert_eq!(e3, json!([0, 0]));
+}

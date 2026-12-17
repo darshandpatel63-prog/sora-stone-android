@@ -92,3 +92,9 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Bracket screen shows all rounds live (✔ / ♟ live / ⏳), your status, **Watch** buttons for live matches (spectators and eliminated players), room chat, and the champion 🏆. Host can start a new bracket.
 - Spectators of the room see boards of live matches (read-only, ~1 snapshot/0.6 s) with the same 15-minute interstitial cadence + native strip. No rewarded ads in chess.
 - Pure bracket logic (`Bracket`) is unit-checked on the JVM; network flow is not yet tested on real phones.
+
+## 💰 Bets (Stage 5)
+- Host chooses a stake per player: **Free**, or 50/100/250/500 🪙 and 0/1/2/5/10 💎 (or both). Joiners see the stake **before** joining (room preview card) and need to own it; spectating is always free.
+- The stake is locked (taken out of the wallet into escrow, Rust `room_stake_*`) when you enter the room. **Winner takes the pot** (stake × players): highest score in score games, champion in the chess bracket.
+- Refund: leaving the lobby before the start, the host closing the room, or the host cancelling mid-game refunds the others. Leaving/disconnecting/closing the app after the start = stake lost. Playing again asks for a new stake.
+- Economy safety: settling is capped by what was staked × max players and only works with an open escrow; the escrow is not saved, so it cannot be duplicated. Remaining risk: no server — a modified app can lie about the winner (documented; treat bets as friendly).
