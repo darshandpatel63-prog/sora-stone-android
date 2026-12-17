@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No permissions at all: the game is fully offline. (Add INTERNET only when you integrate real ads.) -->
+    <!-- INTERNET is needed ONLY for Chess "Local Wi-Fi" (a direct phone-to-phone socket; no server, no online play).
+         The game sends no data to the internet. Real ads (AdMob) would also use it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

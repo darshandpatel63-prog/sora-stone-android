@@ -14,6 +14,7 @@ class Game(ctx: Context) {
     /** 2048 has its own versioned save namespace so it can never corrupt the block-puzzle profile. */
     /** Number Merge: its own versioned save namespace as well. */
     private val prefsNm = ctx.getSharedPreferences("sora_stone_numbermerge_v1", Context.MODE_PRIVATE)
+    private val prefsChess = ctx.getSharedPreferences("sora_stone_chess_v1", Context.MODE_PRIVATE)
     private val prefs2048 = ctx.getSharedPreferences("sora_stone_2048_v1", Context.MODE_PRIVATE)
     private var handle: Long
     val catalog: Catalog
@@ -23,6 +24,7 @@ class Game(ctx: Context) {
         handle = NativeCore.nativeCreate(prefs.getString(KEY, "") ?: "", now(), dateKey())
         NativeCore.nativeLoad2048(handle, prefs2048.getString(KEY_2048, "") ?: "", now())
         NativeCore.nativeLoadNm(handle, prefsNm.getString(KEY_2048, "") ?: "", now())
+        NativeCore.nativeLoadChess(handle, prefsChess.getString(KEY_2048, "") ?: "", now())
         catalog = Catalog(JSONObject(NativeCore.nativeCatalog()))
         state = JSONObject(NativeCore.nativeCall(handle, "state", "{}", now(), dateKey()))
     }
@@ -52,6 +54,7 @@ class Game(ctx: Context) {
         prefs.edit().putString(KEY, NativeCore.nativeSave(handle)).apply()
         prefsNm.edit().putString(KEY_2048, NativeCore.nativeSaveNm(handle)).apply()
         prefs2048.edit().putString(KEY_2048, NativeCore.nativeSave2048(handle)).apply()
+        prefsChess.edit().putString(KEY_2048, NativeCore.nativeSaveChess(handle)).apply()
     }
 
     fun destroy() {

@@ -17,6 +17,8 @@ fun adCopy(p: String): Pair<String, String> = when {
     p == "watch_diamonds" -> "Diamond ladder 💎" to "Earn diamonds (10 → 30 → 50)"
     p == "watch_coins" -> "Bonus coins 🪙" to "+40 coins"
     p == "double_run_rewards" -> "2× run rewards" to "Doubles this run's coins & diamonds"
+    p == "nm_swap2" -> "Swap tool ⇄" to "Swap two touching tiles"
+    p == "nm_swap4" -> "Swap-4 tool ✣" to "Swap two pairs of tiles anywhere"
     p == "nm_undo" -> "Extra Undo ↶" to "Take back your last merge"
     p == "nm_hint" -> "Extra Hint 💡" to "Highlights a good group to trace"
     p == "nm_shuffle" -> "Shuffle 🔀" to "Rearranges the tiles so new groups appear"
@@ -95,6 +97,30 @@ fun GameView.drawOverlays(c: Canvas) {
             fillRR(c, b, b.height() / 2.6f, al(th.divider, 0.25f))
             textC(c, "You can close in ${left / 1000L + 1L}s", b.centerX(), b.centerY(), 14f * u, th.muted, true)
         }
+    }
+    // ---------------------------------------------------------- tool offer: rewarded ad OR diamonds
+    val offerP = offer
+    if (offerP != null && adPurpose == null) {
+        hits.clear()
+        dim(c, 0.86f)
+        val card = RectF(24f * u, h * 0.2f, w - 24f * u, h * 0.2f + 350f * u)
+        fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.surfaceBorder, 1.5f * u)
+        val (title, desc) = adCopy(offerP)
+        textC(c, "Out of free uses", card.centerX(), card.top + 34f * u, 13f * u, th.muted, true)
+        textC(c, title, card.centerX(), card.top + 70f * u, fit(title, 22f * u, card.width() - 24f * u, true), th.text, true)
+        textC(c, desc, card.centerX(), card.top + 98f * u, fit(desc, 12.5f * u, card.width() - 24f * u), th.muted)
+        val dia = game.state.getJSONObject("profile").getLong("diamonds")
+        textC(c, "💎 You have $dia", card.centerX(), card.top + 124f * u, 13f * u, th.text, true)
+        button(c, RectF(card.left + 22f * u, card.top + 146f * u, card.right - 22f * u, card.top + 196f * u), "▶  Watch ad  ·  +1 use", th.accent, th.accentText, true, 16f * u) {
+            offer = null; adPurpose = offerP; adStart = t
+        }
+        val b1 = RectF(card.left + 22f * u, card.top + 204f * u, card.right - 22f * u, card.top + 248f * u)
+        val b2 = RectF(card.left + 22f * u, card.top + 256f * u, card.right - 22f * u, card.top + 300f * u)
+        button(c, b1, "💎 100  ·  +1 use", al(th.text, if (dia >= 100) 0.14f else 0.05f), al(th.text, if (dia >= 100) 1f else 0.4f), true, 14f * u) { offer = null; cmd("buy_tool", args("purpose" to offerP, "qty" to 1)) }
+        button(c, b2, "💎 200  ·  +2 uses", al(th.text, if (dia >= 200) 0.14f else 0.05f), al(th.text, if (dia >= 200) 1f else 0.4f), true, 14f * u) { offer = null; cmd("buy_tool", args("purpose" to offerP, "qty" to 2)) }
+        val no = RectF(card.left + 22f * u, card.top + 306f * u, card.right - 22f * u, card.top + 340f * u)
+        button(c, no, "Not now", al(th.text, 0.0f), th.muted, true, 13f * u) { offer = null; cmd(if (offerP.startsWith("nm_")) "nm_cancel_ad" else "2048_cancel_ad") }
+        return
     }
     // ---------------------------------------------------------- simulated rewarded ad
     val p = adPurpose

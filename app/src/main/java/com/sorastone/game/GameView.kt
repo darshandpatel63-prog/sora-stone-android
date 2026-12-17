@@ -124,9 +124,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     var bannerH = 0f
     val g2048 = G2048Ui()
     val nm = NmUi()
+    val chs = ChessUi()
     var interDue = 0L
     var interReason = ""
     var interOpen = false
+    var offer: String? = null
     var interOpenAt = 0L
     private var ignoreGesture = false
 
@@ -353,6 +355,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     private fun gameFlag(key: String): Boolean = when (ui) {
         "g2048" -> game.state.getJSONObject("g2048").getJSONObject("settings").getBoolean(key)
         "nm" -> game.state.getJSONObject("nm").getJSONObject("settings").getBoolean(key)
+        "chess" -> game.state.getJSONObject("chess").getJSONObject("settings").getBoolean(key)
         else -> true
     }
 
@@ -380,6 +383,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         }
         prevBoard = after
         handleEvents(st.optJSONArray("events"), now)
+        if (name.startsWith("chess_")) chessAfterCmd()
         val reviveNow = run?.reviveOffer ?: false
         if ((uiScreen == "gameover" && prevScreen != "gameover") || (reviveNow && !prevRevive)) endOverlayAt = now + 480L
         prevRevive = reviveNow
@@ -406,13 +410,18 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 }
                 "nm_fx", "nm_newmax", "nm_target", "nm_over" -> nmOnEvent(e, now)
                 "interstitial" -> { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
+                "chess_move" -> chessOnMove(e, now)
                 "g2048_move" -> g2048.onMove(e, now)
                 "g2048_win" -> g2048.winAt = now
                 "g2048_over" -> g2048.overAt = now
                 "haptic" -> buzz(e.getString("n"))
                 "notice" -> { notice = e.getString("msg"); noticeAt = now }
                 "celebrate" -> celeb = Celebration(e.getString("kind"), e.getString("title"), e.optString("sub"), e.optString("amount"), now)
-                "ad_request" -> { adPurpose = e.getString("purpose"); adStart = now }
+                "ad_request" -> {
+                    val pu = e.getString("purpose")
+                    if (pu.startsWith("nm_") || pu == "2048_undo" || pu == "2048_hint") offer = pu
+                    else { adPurpose = pu; adStart = now }
+                }
                 "clear" -> addBurst(e, now)
                 // "interstitial": simulated build shows none (see Ads.kt for the real AdMob hook)
             }
@@ -480,18 +489,19 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "missions" -> drawMissions(c)
             "g2048" -> drawG2048(c)
             "nm" -> drawNm(c)
+            "chess" -> drawChess(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
         drawBanner(c)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
 
     // ---------------------------------------------------------------- input
     fun overlayBlocking(): Boolean =
-        adPurpose != null || interOpen || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
+        adPurpose != null || interOpen || offer != null || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
@@ -505,6 +515,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         val th = theme
         val gThemeBg = when (ui) {
             "g2048" -> G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
+            "chess" -> CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].panel
             "nm" -> NM_THEMES[game.state.getJSONObject("nm").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
             else -> th.surfaceBg
         }
@@ -546,6 +557,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (ui == "g2048" && !g2048.blocking() && !overlayBlocking() && hits.none { it.r.contains(e.x, e.y) }) {
                     dragMode = 4; g2048.swipeFired = false
                 }
+                if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
@@ -556,6 +568,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     1 -> updateDrag(e.x, e.y)
                     2 -> updateHover(e.x, e.y)
                     6 -> nmMove(e.x, e.y)
+                    7 -> chessMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -583,6 +596,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     }
                     4 -> {}
                     6 -> nmUp(e.x, e.y)
+                    7 -> chessUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -593,7 +607,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel()
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel()
                 invalidate()
             }
         }
@@ -663,6 +677,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     fun onHostPause() {
         if (ui == "g2048") g2048.paused = true
         nm.path.clear()
+        chessOnPause()
     }
 
     /** Android back button. Returns true when consumed. */
@@ -670,6 +685,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
         if (celeb != null) { celeb = null; return true }
         if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
+        if (ui == "chess") return chessBack()
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }
             if (nm.confirm != 0) { nm.confirm = 0; return true }

@@ -55,6 +55,7 @@ class Sfx {
             "celebrate", "g_win" -> 1300
             "nm_merge", "nm_target" -> 800
             "nm_sel" -> 150
+            "ch_end" -> 900
             "g_over" -> 900
             "diamonds", "coins" -> 700
             "bomb", "lightning", "prism" -> 800
@@ -83,6 +84,10 @@ class Sfx {
             "hammer" -> { add(buf, 0f, 0, 90, 0.6f, 1, 12f); add(buf, 120f, 0, 220, 0.5f, 0, 8f) }
             "coins" -> { add(buf, 1318f, 0, 120, 0.25f); add(buf, 1760f, 90, 300, 0.25f) }
             "diamonds" -> { add(buf, 1047f, 0, 140, 0.25f, 2); add(buf, 1319f, 90, 140, 0.25f, 2); add(buf, 1568f, 180, 360, 0.25f, 2) }
+            "ch_move" -> { add(buf, 220f, 0, 70, 0.4f, 0, 14f); add(buf, 0f, 0, 20, 0.2f, 1, 20f) }
+            "ch_capture" -> { add(buf, 180f, 0, 110, 0.5f, 0, 9f); add(buf, 0f, 0, 45, 0.35f, 1, 12f) }
+            "ch_check" -> { add(buf, 180f, 0, 90, 0.4f, 0, 10f); add(buf, 880f, 70, 220, 0.25f, 2, 6f) }
+            "ch_end" -> { val seq = floatArrayOf(392f, 330f, 262f); for (i in seq.indices) add(buf, seq[i], i * 170, 420, 0.28f, 0, 4f) }
             "nm_sel" -> add(buf, 392f * 2f.pow(a.coerceIn(1, 12) / 12f), 0, 80, 0.2f, 0, 9f)
             "nm_merge" -> { val pent = floatArrayOf(0f, 2f, 4f, 7f, 9f, 12f, 14f, 16f); for (i in 0 until a.coerceIn(2, 8)) add(buf, 330f * 2f.pow(pent[i] / 12f), i * 55, 240, 0.26f, 0, 5f) }
             "nm_target" -> { val seq = floatArrayOf(523f, 659f, 784f, 1047f); for (i in seq.indices) add(buf, seq[i], i * 110, 360, 0.25f, 2, 4f) }

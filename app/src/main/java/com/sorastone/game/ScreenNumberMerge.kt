@@ -418,9 +418,24 @@ fun GameView.drawNm(c: Canvas) {
     }
     c.restore()
 
+    // swap selection markers
+    val selArr = gs.optJSONArray("sel")
+    if (selArr != null) for (k in 0 until selArr.length()) {
+        val i = selArr.getInt(k)
+        rect.set(cx(i) + 1f * u, cy(i) + 1f * u, cx(i) + cs - 1f * u, cy(i) + cs - 1f * u)
+        strokeRR(c, rect, cs * 0.2f, Color.WHITE, 3.6f * u)
+        circle(c, cx(i) + cs * 0.82f, cy(i) + cs * 0.18f, cs * 0.17f, th.accent)
+        textC(c, (k + 1).toString(), cx(i) + cs * 0.82f, cy(i) + cs * 0.18f, cs * 0.2f, if (luminance(th.accent) > 0.6f) Color.BLACK else Color.WHITE, true)
+    }
+
     // armed tool hint
     if (tool.isNotEmpty()) {
-        val msg = if (tool == "bomb") "💣 Tap a tile — blasts a 3×3 area" else "🔨 Tap a tile to remove it"
+        val msg = when (tool) {
+            "bomb" -> "💣 Tap a tile — blasts a 3×3 area"
+            "swap2" -> "⇄ Tap two touching tiles to swap them"
+            "swap4" -> "✣ Tap 4 tiles anywhere: 1↔2 and 3↔4 swap"
+            else -> "🔨 Tap a tile to remove it"
+        }
         textC(c, msg, w / 2f, bTop - 10f * u, fit(msg, 13f * u, w - 24f * u, true), th.accent, true)
     }
 
@@ -432,22 +447,24 @@ fun GameView.drawNm(c: Canvas) {
         Tl("💡", "Hint", ch.getInt("hint"), !over, false) { cmd("nm_hint") },
         Tl("🔀", "Shuffle", ch.getInt("shuffle"), true, false) { cmd("nm_shuffle") },
         Tl("🔨", "Remove", ch.getInt("remove"), !over, tool == "remove") { cmd("nm_tool", args("kind" to "remove")) },
-        Tl("💣", "Bomb", ch.getInt("bomb"), !over, tool == "bomb") { cmd("nm_tool", args("kind" to "bomb")) }
+        Tl("💣", "Bomb", ch.getInt("bomb"), !over, tool == "bomb") { cmd("nm_tool", args("kind" to "bomb")) },
+        Tl("⇄", "Swap", ch.getInt("swap2"), !over, tool == "swap2") { cmd("nm_tool", args("kind" to "swap2")) },
+        Tl("✣", "Swap 4", ch.getInt("swap4"), !over, tool == "swap4") { cmd("nm_tool", args("kind" to "swap4")) }
     )
-    val tgap = 8f * u
-    val tw = (w - 24f * u - tgap * 4f) / 5f
+    val tgap = 5f * u
+    val tw = (w - 24f * u - tgap * 6f) / 7f
     for ((k, tt) in tls.withIndex()) {
         val r = RectF(12f * u + k * (tw + tgap), toolsTop, 12f * u + k * (tw + tgap) + tw, toolsTop + toolsH)
         fillRR(c, r, 14f * u, if (tt.armed) th.accent else th.panel)
         strokeRR(c, r, 14f * u, al(th.accent, 0.4f), 1.2f * u)
         val fg = if (tt.armed) (if (luminance(th.accent) > 0.6f) Color.BLACK else Color.WHITE) else onPanel
-        textC(c, tt.icon, r.centerX(), r.top + toolsH * 0.38f, 21f * u, al(fg, if (tt.enabled) 1f else 0.4f), true)
-        textC(c, tt.label, r.centerX(), r.bottom - 11f * u, fit(tt.label, 10.5f * u, tw - 4f * u, true), al(fg, if (tt.enabled) 0.9f else 0.4f), true)
+        textC(c, tt.icon, r.centerX(), r.top + toolsH * 0.38f, 19f * u, al(fg, if (tt.enabled) 1f else 0.4f), true)
+        textC(c, tt.label, r.centerX(), r.bottom - 11f * u, fit(tt.label, 9.5f * u, tw - 2f * u, true), al(fg, if (tt.enabled) 0.9f else 0.4f), true)
         if (tt.enabled) {
             val isAd = tt.n <= 0
-            circle(c, r.right - 11f * u, r.top + 11f * u, 9f * u, if (isAd) nc("#E5484D") else th.accent)
+            circle(c, r.right - 9f * u, r.top + 9f * u, 8f * u, if (isAd) nc("#E5484D") else th.accent)
             val b = if (isAd) "AD" else tt.n.toString()
-            textC(c, b, r.right - 11f * u, r.top + 11f * u, fit(b, 9f * u, 15f * u, true), if (isAd || luminance(th.accent) <= 0.6f) Color.WHITE else Color.BLACK, true)
+            textC(c, b, r.right - 9f * u, r.top + 9f * u, fit(b, 8f * u, 13f * u, true), if (isAd || luminance(th.accent) <= 0.6f) Color.WHITE else Color.BLACK, true)
             addHit(r, tt.tap)
         }
     }

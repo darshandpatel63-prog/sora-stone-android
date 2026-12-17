@@ -1,4 +1,4 @@
-//! Number Merge Chain – trace a path over equal neighbouring numbers (8 directions), release to
+//! Number Merge Chain (EVEN numbers only) – trace a path over equal neighbouring numbers (8 directions), release to
 //! merge them into ONE tile holding their sum. Gravity + refill follow. No A–F stages: values grow
 //! only through play and are displayed with data-driven unit suffixes (K, L, M, Cr, B …).
 //!
@@ -15,7 +15,7 @@ use format::format_value;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 pub const MAX_UNDO: usize = 10;
 pub const THEMES: u32 = 6;
 pub const PALETTES: u32 = 3;
@@ -63,20 +63,21 @@ pub fn target_value(idx: usize) -> u64 {
 
 /// Spawn weights by the highest tile the player has reached. One table, easy to tune.
 pub fn spawn_weights(highest: u64) -> &'static [(u64, u32)] {
+    // EVEN numbers only: odd tiles are hard to combine, so the board never contains them.
     match highest {
-        0..=15 => &[(1, 80), (2, 20)],
-        16..=63 => &[(1, 65), (2, 30), (4, 5)],
-        64..=255 => &[(1, 50), (2, 35), (4, 12), (8, 3)],
-        256..=999 => &[(1, 35), (2, 35), (4, 20), (8, 8), (16, 2)],
-        1_000..=99_999 => &[(1, 25), (2, 30), (4, 22), (8, 13), (16, 7), (32, 3)],
+        0..=15 => &[(2, 80), (4, 20)],
+        16..=63 => &[(2, 65), (4, 30), (8, 5)],
+        64..=255 => &[(2, 50), (4, 35), (8, 12), (16, 3)],
+        256..=999 => &[(2, 35), (4, 35), (8, 20), (16, 8), (32, 2)],
+        1_000..=99_999 => &[(2, 25), (4, 30), (8, 22), (16, 13), (32, 7), (64, 3)],
         _ => &[
-            (1, 15),
-            (2, 25),
-            (4, 22),
-            (8, 16),
-            (16, 12),
-            (32, 7),
-            (64, 3),
+            (2, 15),
+            (4, 25),
+            (8, 22),
+            (16, 16),
+            (32, 12),
+            (64, 7),
+            (128, 3),
         ],
     }
 }
@@ -129,6 +130,8 @@ pub struct Charges {
     pub shuffle: u32,
     pub remove: u32,
     pub bomb: u32,
+    pub swap2: u32,
+    pub swap4: u32,
 }
 
 impl Default for Charges {
@@ -139,6 +142,8 @@ impl Default for Charges {
             shuffle: 1,
             remove: 1,
             bomb: 1,
+            swap2: 2,
+            swap4: 2,
         }
     }
 }
@@ -201,6 +206,8 @@ pub struct NumberMerge {
     pub hint: Option<Vec<usize>>,
     #[serde(skip)]
     pub tool: String,
+    #[serde(skip)]
+    pub sel: Vec<usize>,
 }
 
 impl Default for NumberMerge {
@@ -226,6 +233,7 @@ impl Default for NumberMerge {
             settings: Settings::default(),
             hint: None,
             tool: String::new(),
+            sel: Vec::new(),
         };
         g.new_game(0x4e4d_0001);
         g
@@ -254,6 +262,10 @@ impl NumberMerge {
                     && g.board.iter().any(|&v| v != 0)
                     && g.undo.iter().all(|u| u.board.len() == CELLS) =>
             {
+                if g.version < SAVE_VERSION || g.board.iter().any(|v| v % 2 == 1) {
+                    // older builds had odd tiles: start a fresh even-only board, keep records/settings
+                    g.new_game(seed);
+                }
                 g.version = SAVE_VERSION;
                 g.undo.truncate(MAX_UNDO);
                 g.settings.theme %= THEMES;
@@ -278,7 +290,7 @@ impl NumberMerge {
         board_of(&self.board)
     }
 
-    /// Fresh round: ONLY 1s (80%) and 2s (20%), arranged so several groups exist. Records, settings
+    /// Fresh round: ONLY 2s (80%) and 4s (20%), arranged so several groups exist. Records, settings
     /// and seen suffixes are kept.
     pub fn new_game(&mut self, seed: u32) {
         let mut s = seed;
@@ -286,7 +298,7 @@ impl NumberMerge {
             let mut rng = Rng::new(s);
             let mut b = [0u64; CELLS];
             for c in b.iter_mut() {
-                *c = if rng.next() < 0.8 { 1 } else { 2 };
+                *c = if rng.next() < 0.8 { 2 } else { 4 };
             }
             if playable_tiles(&b) >= 14 {
                 self.board = b.to_vec();
@@ -297,14 +309,15 @@ impl NumberMerge {
         }
         self.score = 0;
         self.merges = 0;
-        self.run_max = 2;
-        self.best_max = self.best_max.max(2);
+        self.run_max = 4;
+        self.best_max = self.best_max.max(4);
         self.target_idx = 0;
         self.over = false;
         self.undo.clear();
         self.charges = Charges::default();
         self.hint = None;
         self.tool.clear();
+        self.sel.clear();
     }
 
     /// Wipes everything including personal bests (settings are kept).
@@ -341,11 +354,11 @@ impl NumberMerge {
         let mut roll = rng.below(total as usize) as u32;
         for &(v, w) in table {
             if roll < w {
-                return v.min(highest.max(1));
+                return v.min(highest.max(2));
             }
             roll -= w;
         }
-        1
+        2
     }
 
     /// Gravity then refill every empty cell from the top. Never overwrites a tile.
@@ -508,6 +521,41 @@ impl NumberMerge {
         changed
     }
 
+    /// Swap tool: `cells` = [a, b] (adjacent pair) or [a, b, c, d] (any four: a<->b and c<->d).
+    /// Pure rearrangement – no merge, no refill. Returns the (from, to) moves, or None if nothing changes.
+    pub fn swap_cells(&mut self, cells: &[usize]) -> Option<Vec<(usize, usize)>> {
+        if !(cells.len() == 2 || cells.len() == 4) || cells.iter().any(|&c| c >= CELLS) {
+            return None;
+        }
+        let mut uniq = cells.to_vec();
+        uniq.sort_unstable();
+        uniq.dedup();
+        if uniq.len() != cells.len() {
+            return None;
+        }
+        if cells.len() == 2 && !adjacent(cells[0], cells[1]) {
+            return None;
+        }
+        let mut moves = Vec::new();
+        for pair in cells.chunks(2) {
+            if self.board[pair[0]] != self.board[pair[1]] {
+                moves.push((pair[0], pair[1]));
+                moves.push((pair[1], pair[0]));
+            }
+        }
+        if moves.is_empty() {
+            return None;
+        }
+        self.snap();
+        self.hint = None;
+        for pair in cells.chunks(2) {
+            self.board.swap(pair[0], pair[1]);
+        }
+        self.over = false;
+        self.update_over();
+        Some(moves)
+    }
+
     pub fn find_hint(&mut self) -> bool {
         self.hint = hint_path(&self.cells());
         self.hint.is_some()
@@ -530,7 +578,9 @@ impl NumberMerge {
             "largestGroup": self.largest_group, "bestCombo": self.best_combo, "rounds": self.rounds,
             "canUndo": self.can_undo(),
             "charges": {"undo": self.charges.undo, "hint": self.charges.hint, "shuffle": self.charges.shuffle,
-                        "remove": self.charges.remove, "bomb": self.charges.bomb},
+                        "remove": self.charges.remove, "bomb": self.charges.bomb,
+                        "swap2": self.charges.swap2, "swap4": self.charges.swap4},
+            "sel": self.sel,
             "tool": self.tool,
             "hint": self.hint,
             "settings": {"theme": self.settings.theme, "palette": self.settings.palette, "sticker": self.settings.sticker,

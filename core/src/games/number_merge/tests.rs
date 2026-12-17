@@ -65,17 +65,17 @@ fn fresh_board_has_only_ones_and_twos_about_80_20() {
         let mut g = NumberMerge::default();
         g.new_game(seed);
         assert_eq!(g.board.len(), 40);
-        assert!(g.board.iter().all(|&v| v == 1 || v == 2), "seed {seed}");
+        assert!(g.board.iter().all(|&v| v == 2 || v == 4), "seed {seed}");
         assert!(
             playable_tiles(&g.cells()) >= 14,
             "dead-ish board for seed {seed}"
         );
         assert!(!g.over);
-        ones += g.board.iter().filter(|&&v| v == 1).count();
+        ones += g.board.iter().filter(|&&v| v == 2).count();
         total += 40;
     }
     let p = ones as f64 / total as f64;
-    assert!((p - 0.8).abs() < 0.05, "p(1) = {p}");
+    assert!((p - 0.8).abs() < 0.05, "p(2) = {p}");
 }
 
 #[test]
@@ -291,12 +291,18 @@ fn random_play_is_consistent_and_ends() {
 
 #[test]
 fn spawn_never_exceeds_progress_and_starts_small() {
-    for highest in [2u64, 20, 100, 300, 5000, 200_000] {
+    for highest in [4u64, 20, 100, 300, 5000, 200_000] {
         let table = spawn_weights(highest);
         assert_eq!(table.iter().map(|t| t.1).sum::<u32>(), 100);
         assert!(table.iter().all(|t| t.0 <= highest.max(1)));
     }
-    assert_eq!(spawn_weights(2), &[(1, 80), (2, 20)]);
+    assert_eq!(spawn_weights(4), &[(2, 80), (4, 20)]);
+    for h in [4u64, 20, 100, 300, 5000, 200_000] {
+        assert!(
+            spawn_weights(h).iter().all(|t| t.0 % 2 == 0),
+            "only even spawns"
+        );
+    }
 }
 
 #[test]
@@ -321,7 +327,7 @@ fn save_roundtrip_and_corrupt_recovery() {
     for bad in ["{oops", "{\"board\":[1,2,3]}", "{\"board\":[]}"] {
         let (f, rec) = NumberMerge::from_json(bad, 5);
         assert!(rec, "{bad}");
-        assert!(f.board.iter().all(|&v| v == 1 || v == 2));
+        assert!(f.board.iter().all(|&v| v == 2 || v == 4));
     }
 }
 
@@ -333,5 +339,45 @@ fn reset_all_wipes_records_but_restart_keeps_them() {
     g.new_game(2);
     assert_eq!((g.best_max, g.best_score), (5000, 999));
     g.reset_all(2);
-    assert_eq!((g.best_max, g.best_score), (2, 0));
+    assert_eq!((g.best_max, g.best_score), (4, 0));
+}
+
+#[test]
+fn swap_tools() {
+    let mut g = game_with(&[(rc(2, 2), 4), (rc(2, 3), 8), (rc(6, 0), 16), (rc(0, 4), 32)]);
+    // adjacent swap
+    let before = g.board.clone();
+    assert!(g.swap_cells(&[rc(2, 2), rc(2, 3)]).is_some());
+    assert_eq!((g.board[rc(2, 2)], g.board[rc(2, 3)]), (8, 4));
+    // non adjacent pair is rejected without change
+    let snap = g.board.clone();
+    assert!(g.swap_cells(&[rc(2, 2), rc(6, 0)]).is_none());
+    assert_eq!(snap, g.board);
+    // four-tile swap anywhere: a<->b and c<->d
+    assert!(g
+        .swap_cells(&[rc(6, 0), rc(0, 4), rc(2, 2), rc(2, 3)])
+        .is_some());
+    assert_eq!((g.board[rc(6, 0)], g.board[rc(0, 4)]), (32, 16));
+    assert_eq!((g.board[rc(2, 2)], g.board[rc(2, 3)]), (4, 8));
+    // duplicates rejected, multiset preserved, undo restores
+    assert!(g.swap_cells(&[1, 1, 2, 3]).is_none());
+    let mut a = before.clone();
+    let mut b = g.board.clone();
+    a.sort();
+    b.sort();
+    assert_eq!(a, b);
+    assert!(g.undo_move());
+    assert!(g.undo_move());
+}
+
+#[test]
+fn old_save_with_odd_tiles_is_migrated() {
+    let mut g = NumberMerge::default();
+    g.best_max = 777;
+    g.board[0] = 1;
+    g.version = 1;
+    let (n, rec) = NumberMerge::from_json(&g.to_json(), 9);
+    assert!(!rec);
+    assert!(n.board.iter().all(|&v| v % 2 == 0));
+    assert_eq!(n.best_max, 777);
 }

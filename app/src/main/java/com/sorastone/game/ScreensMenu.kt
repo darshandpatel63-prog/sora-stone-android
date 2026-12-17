@@ -68,15 +68,15 @@ fun GameView.drawTitle(c: Canvas) {
 
     textC(c, "SORA", cx, h * 0.12f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
     textC(c, "STONE", cx, h * 0.12f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "zen block puzzle  ·  2048  ·  merge", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
+    textC(c, "block puzzle · 2048 · merge · chess", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
 
     val bw = min(w - 48f * u, 320f * u)
     var y = h * 0.12f + 124f * u
-    val bh = 50f * u
+    val bh = 44f * u
 
     val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, zen, "▶  ZEN MODE", th.accent, th.accentText, true, 18f * u) { cmd("new_run", args("mode" to "zen")) }
-    y += bh + 12f * u
+    y += bh + 9f * u
 
     val done = game.derived.getBoolean("dailyDone")
     val daily = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
@@ -84,17 +84,22 @@ fun GameView.drawTitle(c: Canvas) {
     val label = if (done) "🌸  DAILY CALM  ✓ done" else "🌸  DAILY CALM · streak $streak"
     button(c, daily, label, th.surfaceBg, th.text, true, 16f * u) { cmd("new_run", args("mode" to "daily")) }
     strokeRR(c, daily, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 12f * u
+    y += bh + 9f * u
 
     val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
     strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 12f * u
+    y += bh + 9f * u
 
     val gnm = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gnm, "🧩  Number Merge", th.surfaceBg, th.text, true, 16f * u) { cmd("nm_open"); ui = "nm" }
     strokeRR(c, gnm, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 16f * u
+    y += bh + 9f * u
+
+    val gch = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, gch, "♟  Chess", th.surfaceBg, th.text, true, 16f * u) { chessOpen() }
+    strokeRR(c, gch, bh / 2.6f, th.surfaceBorder, 2f * u)
+    y += bh + 14f * u
 
     // icon row
     val names = arrayOf("🛍", "🎯", "⚙")

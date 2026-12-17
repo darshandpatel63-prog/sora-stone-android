@@ -173,6 +173,61 @@ mod android {
     }
 
     #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeLoadChess(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        saved: JString,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let saved = get_string(&mut env, &saved);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => {
+                s.load_chess(&saved);
+            }
+            Err(p) => {
+                p.into_inner().load_chess(&saved);
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSaveChess(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save_chess()).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    /// Bot search. Static (no session lock) so Kotlin can run it on a worker thread without freezing the UI.
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeChessBot(
+        mut env: JNIEnv,
+        _class: JClass,
+        fen: JString,
+        level: jni::sys::jint,
+        seed: jlong,
+    ) -> jstring {
+        let fen = get_string(&mut env, &fen);
+        let mv = std::panic::catch_unwind(|| {
+            crate::games::chess::bot::choose(&fen, level.clamp(0, 4) as u8, seed as u32)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        make(&mut env, &mv)
+    }
+
+    #[no_mangle]
     pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeDestroy(
         _env: JNIEnv,
         _class: JClass,

@@ -622,7 +622,7 @@ fn number_merge_interstitial_rules_and_isolation() {
     let v = nm(&mut s, "nm_open", json!({}), t0);
     assert_eq!(v["screen"], "nm");
     let b = v["nm"]["board"].as_array().unwrap();
-    assert!(b.iter().all(|x| x == 1 || x == 2));
+    assert!(b.iter().all(|x| x == 2 || x == 4));
     let coins = s.profile.coins;
 
     // a normal merge right after opening: no interstitial (cooldown running)
@@ -707,4 +707,112 @@ fn number_merge_interstitial_rules_and_isolation() {
     let a = nm(&mut s2, "nm_open", json!({}), t0 + 5)["nm"]["board"].clone();
     assert_eq!(a, nm(&mut s, "nm_open", json!({}), t0 + 5)["nm"]["board"]);
     assert!(s2.load_nm("{bad", t0));
+}
+
+#[test]
+fn tool_purchase_with_diamonds_and_swap_commands() {
+    use serde_json::json;
+    let t0 = 5_000_000i64;
+    let mut s = sora_core::Session::new("", t0, "2026-12-15");
+    nm(&mut s, "nm_open", json!({}), t0);
+    // not enough diamonds: nothing changes
+    let d0 = s.profile.diamonds;
+    let v = nm(&mut s, "buy_tool", json!({"purpose":"nm_undo","qty":1}), t0);
+    assert_eq!(v["nm"]["charges"]["undo"], 2);
+    assert_eq!(s.profile.diamonds, d0);
+    // with 250 diamonds: 200 buys 2 uses
+    s.profile.diamonds = 250;
+    let v = nm(
+        &mut s,
+        "buy_tool",
+        json!({"purpose":"nm_swap4","qty":2}),
+        t0,
+    );
+    assert_eq!(v["nm"]["charges"]["swap4"], 4);
+    assert_eq!(s.profile.diamonds, 50);
+    // unknown purpose never charges
+    nm(&mut s, "buy_tool", json!({"purpose":"nm_nope","qty":1}), t0);
+    assert_eq!(s.profile.diamonds, 50);
+    // swap2 flow through the command API: pick two adjacent tiles of different value
+    let v = nm(&mut s, "nm_tool", json!({"kind":"swap2"}), t0);
+    assert_eq!(v["nm"]["tool"], "swap2");
+    let b: Vec<u64> = v["nm"]["board"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap())
+        .collect();
+    let pair = (0..39usize)
+        .find(|&i| i % 5 != 4 && b[i] != b[i + 1])
+        .unwrap();
+    nm(&mut s, "nm_tap", json!({"cell": pair}), t0);
+    let v = nm(&mut s, "nm_tap", json!({"cell": pair + 1}), t0);
+    let b2: Vec<u64> = v["nm"]["board"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap())
+        .collect();
+    assert_eq!((b2[pair], b2[pair + 1]), (b[pair + 1], b[pair]));
+    assert_eq!(v["nm"]["charges"]["swap2"], 1);
+    assert!(v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "nm_fx" && e["kind"] == "swap"));
+}
+
+#[test]
+fn chess_session_commands_and_ads() {
+    use serde_json::json;
+    let t0 = 20_000_000i64;
+    let mut s = sora_core::Session::new("", t0, "2026-12-15");
+    let v = nm(
+        &mut s,
+        "chess_setup",
+        json!({"mode":1,"color":0,"baseMin":3,"incSec":2}),
+        t0,
+    );
+    assert_eq!(v["screen"], "chess");
+    assert_eq!(v["chess"]["legal"].as_array().unwrap().len(), 20);
+    // illegal move leaves everything unchanged
+    let v = nm(&mut s, "chess_play", json!({"uci":"e2e5"}), t0 + 1000);
+    assert_eq!(v["chess"]["ply"], 0);
+    let v = nm(&mut s, "chess_play", json!({"uci":"e2e4"}), t0 + 2000);
+    assert_eq!(v["chess"]["ply"], 1);
+    assert_eq!(v["chess"]["whiteToMove"], false);
+    // fool's mate finishes the match; no interstitial during the match
+    for (i, m) in ["e7e5", "f2f3", "d8h4"].iter().enumerate() {
+        let v = nm(
+            &mut s,
+            "chess_play",
+            json!({"uci": m}),
+            t0 + 3000 + i as i64,
+        );
+        assert!(!v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["t"] == "interstitial"));
+    }
+    // resign -> finished; leaving the finished match after the 15 min cadence shows ONE interstitial
+    let v = nm(&mut s, "chess_resign", json!({"white": true}), t0 + 4000);
+    assert_eq!(v["chess"]["result"], "0-1");
+    let v = nm(
+        &mut s,
+        "chess_rematch",
+        json!({}),
+        t0 + 4000 + 16 * 60 * 1000,
+    );
+    assert!(v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["t"] == "interstitial"));
+    assert_eq!(v["chess"]["finished"], false);
+    // chess save is separate and restores the exact match
+    let saved = s.save_chess();
+    let mut s2 = sora_core::Session::new("", t0, "2026-12-15");
+    assert!(!s2.load_chess(&saved));
+    assert!(s2.load_chess("garbage"));
 }

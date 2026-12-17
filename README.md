@@ -54,3 +54,14 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 ./scripts/check_all.sh      # Rust tests + Dart catalog check
 ./scripts/build_rust.sh     # .so files (Android NDK જોઈએ)
 ```
+
+## ♟ Chess (નવું)
+- **3 mode:** Bot (5 level, offline) · એક ફોનમાં બે ખેલાડી · Local Wi-Fi (બે ફોન). **Online mode ઇરાદાપૂર્વક ઉમેર્યો નથી.**
+- FIDE નિયમો Rust (`core/src/games/chess`) માં: castling, en passant, promotion, check/checkmate/stalemate, 3-fold, 50/75-move, dead position, timeout, draw offer, resign. Perft tests પાસ.
+- Time control: Unlimited, Bullet/Blitz/Rapid presets, Custom (1–60 મિનિટ + 0–30 સેકન્ડ increment).
+- 6 board theme, 6 piece style (app માં જ દોરેલા vector), 10 avatar sticker, tap + drag, legal-move hints, move list, PGN share.
+- Save: `sora_stone_chess_v1`. Ads: match દરમિયાન કોઈ ad નહીં; પૂર્ણ થયેલી game છોડતી વખતે જ interstitial (15 મિનિટ cooldown). Chess માં rewarded ad નથી.
+- **Wi-Fi mode:** `INTERNET` permission જરૂરી (ફક્ત ફોન↔ફોન socket, કોઈ server નહીં). Host 7-અંકનો code બતાવે (IP નો છેલ્લો અંક + 4-અંક token). બે ફોન એક જ Wi-Fi/hotspot પર જોઈએ. Reconnect નથી; connection તૂટે તો "Claim win".
+
+## Number Merge ફેરફાર
+- ફક્ત **બેકી (even)** સંખ્યાઓ. નવા tools: **Swap (⇄)** અને **Swap 4 (✣)** — દરેકના 2 free, પછી rewarded ad અથવા 💎100 (1 use) / 💎200 (2 uses). આ 💎 વિકલ્પ 2048 ના Undo/Hint માં પણ છે.

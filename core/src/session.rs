@@ -4,6 +4,7 @@
 
 use crate::catalog::*;
 use crate::engine::*;
+use crate::games::chess::game::{ChessGame, MatchConfig};
 use crate::games::game_2048::{movement::Dir, Game2048};
 use crate::games::number_merge::{
     board as nmb, Commit, NumberMerge, Settled, BIG_BLOCK_INTERSTITIAL_MIN,
@@ -20,6 +21,7 @@ enum Screen {
     GameOver,
     Game2048,
     NumberMerge,
+    Chess,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,9 +117,12 @@ pub struct Session {
     g2048_hint: Option<i64>,
     g2048_rounds_since_ad: u32,
     nm: NumberMerge,
+    chess: ChessGame,
 }
 
 /// App-wide interstitial cadence: at most one every 15 minutes (record-block interstitials of Number Merge are the only exception).
+/// Diamonds per extra tool use (rewarded ads stay the main way: diamonds are deliberately scarce).
+pub const TOOL_DIAMOND_PRICE: i64 = 100;
 pub const INTERSTITIAL_INTERVAL_MS: i64 = 15 * 60 * 1000;
 
 /// Minimum completed 2048 rounds and cooldown before an interstitial may be requested.
@@ -157,6 +162,7 @@ impl Session {
             pending_ad: None,
             g2048_hint: None,
             g2048_rounds_since_ad: 0,
+            chess: ChessGame::default(),
             nm: NumberMerge::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x4e4d)
                 .0,
         }
@@ -170,6 +176,17 @@ impl Session {
         );
         self.nm = g;
         rec
+    }
+
+    /// Separate Chess save (`sora_stone_chess_v1`). True = corrupt save replaced.
+    pub fn load_chess(&mut self, saved: &str) -> bool {
+        let (g, rec) = ChessGame::from_json(saved);
+        self.chess = g;
+        rec
+    }
+
+    pub fn save_chess(&self) -> String {
+        self.chess.to_json()
     }
 
     pub fn save_nm(&self) -> String {
@@ -263,6 +280,8 @@ impl Session {
             "revive_decline" => self.decline_revive(),
             c if c.starts_with("2048_") => self.cmd_2048(&c[5..], args),
             c if c.starts_with("nm_") => self.cmd_nm(&c[3..], args),
+            c if c.starts_with("chess_") => self.cmd_chess(&c[6..], args),
+            "buy_tool" => self.buy_tool(args),
             "goto_title" => {
                 self.screen = Screen::Title;
                 self.run = None;
@@ -1135,6 +1154,219 @@ impl Session {
 
     // ------------------------------------------------------------ view model
 
+    // ------------------------------------------------------------ Chess
+
+    /// Interstitial only when a FINISHED match is left for a new match / the menu (never mid-game).
+    fn chess_break_ad(&mut self) {
+        if self.chess.finished()
+            && self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS
+        {
+            self.profile.last_interstitial_at_ms = self.now;
+            self.ev(json!({"t":"interstitial","reason":"Chess · between matches"}));
+        }
+    }
+
+    fn cmd_chess(&mut self, cmd: &str, args: &Value) {
+        let now = self.now;
+        if cmd != "setup" && cmd != "open" {
+            self.chess.tick(now);
+        }
+        match cmd {
+            "open" => {
+                self.screen = Screen::Chess;
+                self.run = None;
+                self.snapshot = None;
+            }
+            "setup" => {
+                self.chess_break_ad();
+                let color = i(args, "color");
+                let human_white = match color {
+                    0 => true,
+                    1 => false,
+                    _ => (now / 7) % 2 == 0,
+                };
+                let name = |k: &str, d: &str| {
+                    let n = s(args, k).trim().chars().take(14).collect::<String>();
+                    if n.is_empty() {
+                        d.to_string()
+                    } else {
+                        n
+                    }
+                };
+                let mode = i(args, "mode").clamp(0, 2) as u8;
+                let mut names = [name("nameW", "White"), name("nameB", "Black")];
+                if mode == 0 {
+                    names = if human_white {
+                        ["You".into(), "Bot".into()]
+                    } else {
+                        ["Bot".into(), "You".into()]
+                    };
+                }
+                let cfg = MatchConfig {
+                    mode,
+                    human_white,
+                    level: i(args, "level").clamp(0, 4) as u8,
+                    base_ms: i(args, "baseMin").clamp(0, 60) * 60_000,
+                    inc_ms: i(args, "incSec").clamp(0, 30) * 1000,
+                    names,
+                    casual_undo: mode == 1
+                        && args
+                            .get("casualUndo")
+                            .and_then(|x| x.as_bool())
+                            .unwrap_or(false),
+                    hide_board: args
+                        .get("hideBoard")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(false),
+                    auto_flip: args
+                        .get("autoFlip")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(false),
+                };
+                self.chess.new_match(cfg, now);
+                self.screen = Screen::Chess;
+                self.sound("start");
+            }
+            "play" => {
+                let uci = s(args, "uci").to_string();
+                match self.chess.play(&uci, now) {
+                    Ok(pl) => {
+                        self.ev(json!({"t":"chess_move","uci":uci,"san":pl.san,"capture":pl.capture,"check":pl.check,"castle":pl.castle,"promo":pl.promo}));
+                        self.sound(if self.chess.finished() {
+                            "ch_end"
+                        } else if pl.check {
+                            "ch_check"
+                        } else if pl.capture {
+                            "ch_capture"
+                        } else {
+                            "ch_move"
+                        });
+                        self.haptic(if pl.capture || pl.check {
+                            "heavy"
+                        } else {
+                            "light"
+                        });
+                        if self.chess.finished() {
+                            self.ev(json!({"t":"chess_end"}));
+                        }
+                    }
+                    Err(_) => self.sound("soft"),
+                }
+            }
+            "tick" => {
+                if self.chess.finished() && self.chess.reason.starts_with("timeout") {
+                    self.ev(json!({"t":"chess_end"}));
+                    self.sound("ch_end");
+                }
+            }
+            "resign" => {
+                self.chess.resign(
+                    args.get("white")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(self.chess.pos.white),
+                    now,
+                );
+                if self.chess.finished() {
+                    self.ev(json!({"t":"chess_end"}));
+                    self.sound("ch_end");
+                }
+            }
+            "draw_offer" => self.chess.offer_draw(
+                args.get("white")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(self.chess.pos.white),
+            ),
+            "draw_accept" => {
+                if self.chess.accept_draw(
+                    args.get("white")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(self.chess.pos.white),
+                    now,
+                ) {
+                    self.ev(json!({"t":"chess_end"}));
+                    self.sound("ch_end");
+                }
+            }
+            "draw_reject" => self.chess.reject_draw(),
+            "claim" => {
+                if self.chess.claim_draw(now) {
+                    self.ev(json!({"t":"chess_end"}));
+                    self.sound("ch_end");
+                } else {
+                    self.notice("No draw can be claimed now");
+                }
+            }
+            "abandon" => {
+                self.chess.abandon(
+                    args.get("white").and_then(|x| x.as_bool()).unwrap_or(false),
+                    now,
+                );
+                if self.chess.finished() {
+                    self.ev(json!({"t":"chess_end"}));
+                }
+            }
+            "undo" => {
+                let plies = if self.chess.cfg.mode == 0 { 2 } else { 1 };
+                if !self.chess.undo(plies) {
+                    self.notice("Undo is not available");
+                }
+            }
+            "rematch" => {
+                self.chess_break_ad();
+                let mut cfg = self.chess.cfg.clone();
+                cfg.human_white = !cfg.human_white;
+                cfg.names.swap(0, 1);
+                self.chess.new_match(cfg, now);
+                self.sound("start");
+            }
+            "menu" | "leave" => {
+                self.chess_break_ad();
+                if cmd == "leave" {
+                    self.screen = Screen::Title;
+                }
+                if self.chess.finished()
+                    || args.get("end").and_then(|x| x.as_bool()).unwrap_or(false)
+                {
+                    self.chess.active = false;
+                }
+            }
+            "settings" => {
+                let p = args.get("patch").unwrap_or(&Value::Null);
+                let st = &mut self.chess.settings;
+                let num =
+                    |k: &str, m: u32| p.get(k).and_then(|x| x.as_u64()).map(|v| (v as u32) % m);
+                if let Some(v) = num("theme", crate::games::chess::game::THEMES) {
+                    st.theme = v;
+                }
+                if let Some(v) = num("pieces", crate::games::chess::game::PIECE_SETS) {
+                    st.pieces = v;
+                }
+                if let Some(v) = num("stickerWhite", crate::games::chess::game::STICKERS) {
+                    st.sticker_white = v;
+                }
+                if let Some(v) = num("stickerBlack", crate::games::chess::game::STICKERS) {
+                    st.sticker_black = v;
+                }
+                for (k, slot) in [
+                    ("sound", 0),
+                    ("haptics", 1),
+                    ("reducedMotion", 2),
+                    ("showHints", 3),
+                ] {
+                    if let Some(v) = p.get(k).and_then(|x| x.as_bool()) {
+                        match slot {
+                            0 => st.sound = v,
+                            1 => st.haptics = v,
+                            2 => st.reduced_motion = v,
+                            _ => st.show_hints = v,
+                        }
+                    }
+                }
+            }
+            _ => self.notice("Unknown command"),
+        }
+    }
+
     // ------------------------------------------------------------ Number Merge
 
     fn nm_seed(&self) -> u32 {
@@ -1261,6 +1493,8 @@ impl Session {
                 let have = match kind.as_str() {
                     "remove" => self.nm.charges.remove,
                     "bomb" => self.nm.charges.bomb,
+                    "swap2" => self.nm.charges.swap2,
+                    "swap4" => self.nm.charges.swap4,
                     _ => return,
                 };
                 if self.nm.over {
@@ -1284,6 +1518,10 @@ impl Session {
                 }
                 let cell = cell as usize;
                 let tool = self.nm.tool.clone();
+                if tool == "swap2" || tool == "swap4" {
+                    self.nm_swap_tap(&tool, cell);
+                    return;
+                }
                 let cells: Vec<usize> = match tool.as_str() {
                     "remove" => vec![cell],
                     "bomb" => std::iter::once(cell).chain(nmb::neighbors(cell)).collect(),
@@ -1304,7 +1542,10 @@ impl Session {
                     }
                 }
             }
-            "cancel_tool" => self.nm.tool.clear(),
+            "cancel_tool" => {
+                self.nm.tool.clear();
+                self.nm.sel.clear();
+            }
             "cancel_ad" => self.pending_ad = None,
             "settings" => {
                 let p = args.get("patch").unwrap_or(&Value::Null);
@@ -1335,6 +1576,113 @@ impl Session {
             }
             _ => self.notice("Unknown command"),
         }
+    }
+
+    fn nm_swap_tap(&mut self, tool: &str, cell: usize) {
+        let need = if tool == "swap2" { 2 } else { 4 };
+        if let Some(p) = self.nm.sel.iter().position(|&c| c == cell) {
+            self.nm.sel.remove(p);
+            self.sound("tap");
+            return;
+        }
+        if need == 2 && self.nm.sel.len() == 1 && !nmb::adjacent(self.nm.sel[0], cell) {
+            self.nm.sel.clear(); // second tile must touch the first: restart the pair from this tile
+        }
+        self.nm.sel.push(cell);
+        self.sound("tap");
+        if self.nm.sel.len() < need {
+            return;
+        }
+        let cells = self.nm.sel.clone();
+        let before = self.nm.board.clone();
+        match self.nm.swap_cells(&cells) {
+            Some(moves) => {
+                if tool == "swap2" {
+                    self.nm.charges.swap2 -= 1;
+                } else {
+                    self.nm.charges.swap4 -= 1;
+                }
+                self.nm.tool.clear();
+                self.nm.sel.clear();
+                let st = Settled {
+                    before,
+                    falls: moves.iter().map(|m| (m.0, m.1, 0)).collect(),
+                    ..Default::default()
+                };
+                self.nm_fx("swap", &st, json!({"cells": cells}));
+                self.sound("refresh");
+                self.haptic("light");
+                if self.nm.over {
+                    self.ev(json!({"t":"nm_over"}));
+                }
+            }
+            None => {
+                self.nm.sel.clear();
+                self.notice("Those tiles are already equal – pick different ones");
+            }
+        }
+    }
+
+    /// Spend diamonds on extra tool uses (100 💎 = 1 use, 200 💎 = 2 uses) instead of watching an ad.
+    fn buy_tool(&mut self, args: &Value) {
+        let purpose = s(args, "purpose").to_string();
+        let qty = i(args, "qty").clamp(1, 2);
+        let cost = TOOL_DIAMOND_PRICE * qty;
+        if self.profile.diamonds < cost {
+            self.notice(&format!(
+                "Need {} 💎 (you have {})",
+                cost, self.profile.diamonds
+            ));
+            self.sound("soft");
+            return;
+        }
+        let q = qty as u32;
+        let ok = match purpose.as_str() {
+            "nm_undo" => {
+                self.nm.charges.undo += q;
+                true
+            }
+            "nm_hint" => {
+                self.nm.charges.hint += q;
+                true
+            }
+            "nm_shuffle" => {
+                self.nm.charges.shuffle += q;
+                true
+            }
+            "nm_remove" => {
+                self.nm.charges.remove += q;
+                true
+            }
+            "nm_bomb" => {
+                self.nm.charges.bomb += q;
+                true
+            }
+            "nm_swap2" => {
+                self.nm.charges.swap2 += q;
+                true
+            }
+            "nm_swap4" => {
+                self.nm.charges.swap4 += q;
+                true
+            }
+            "2048_undo" => {
+                self.g2048.undo_charges += q;
+                true
+            }
+            "2048_hint" => {
+                self.g2048.hint_charges += q;
+                true
+            }
+            _ => false,
+        };
+        if !ok {
+            return;
+        }
+        self.profile.diamonds -= cost;
+        self.pending_ad = None;
+        self.sound("coins");
+        self.notice(&format!("+{} use(s) added  (−{} 💎)", qty, cost));
     }
 
     fn nm_do_undo(&mut self) {
@@ -1381,6 +1729,16 @@ impl Session {
             "remove" => {
                 self.nm.charges.remove += 1;
                 self.nm.tool = "remove".into();
+                self.sound("coins");
+            }
+            "swap2" | "swap4" => {
+                if what == "swap2" {
+                    self.nm.charges.swap2 += 1;
+                } else {
+                    self.nm.charges.swap4 += 1;
+                }
+                self.nm.tool = what.into();
+                self.nm.sel.clear();
                 self.sound("coins");
             }
             "bomb" => {
@@ -1585,7 +1943,8 @@ impl Session {
         let mut g2048_view = self.g2048.view();
         g2048_view["hint"] = self.g2048_hint.map_or(Value::Null, |d| json!(d));
         json!({
-            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048", Screen::NumberMerge=>"nm" },
+            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048", Screen::NumberMerge=>"nm", Screen::Chess=>"chess" },
+            "chess": self.chess.view(self.now),
             "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
