@@ -62,7 +62,12 @@ class ChessUi {
     var bcs = 0f
     var flipped = false
     // LAN
-    var net: ChessNet? = null
+    var net: ChessLink? = null
+    var roomMid = 0
+    var roomWhiteId = -1
+    var roomBlackId = -1
+    var roomReported = false
+    var lastSnapAt = 0L
     var lan = "idle" // idle | wait | entry | joining | connected
     var role = 0 // 1 host, 2 guest
     var token = ""
@@ -108,6 +113,7 @@ fun GameView.chessToTitle() {
 
 private fun GameView.chessToMenu() {
     cmd("chess_menu")
+    if (chs.roomMid > 0) { chs.roomMid = 0; chs.net = null; chs.screen = "menu"; chessBackToBracket(); return }
     chs.screen = "menu"
     chs.sel = -1; chs.promo = null; chs.cover = false
 }
@@ -136,6 +142,7 @@ fun GameView.chessAfterCmd() {
     val s = chs
     s.viewAt = SystemClock.uptimeMillis()
     val st = chSt()
+    if (s.roomMid > 0) chessRoomSync(st)
     if (ui != "chess" || !st.getBoolean("active") || st.getBoolean("finished") || st.getInt("mode") != 0) return
     if (st.getBoolean("whiteToMove") == st.getBoolean("humanWhite") || s.botBusy) return
     val fen = st.getString("fen")
@@ -196,8 +203,9 @@ private fun GameView.lanStartHost() {
     s.token = String.format("%04d", (System.nanoTime() % 10000L).toInt().let { if (it < 0) -it else it })
     s.role = 1; s.lan = "wait"; s.lanMsg = ""; s.screen = "lan"
     s.net?.close()
-    s.net = newNet()
-    s.net!!.host(s.token)
+    val hn = newNet()
+    s.net = hn
+    hn.host(s.token)
 }
 
 private fun GameView.newNet(): ChessNet = ChessNet(
@@ -477,8 +485,9 @@ private fun GameView.lanJoin() {
     val target = ip.substringBeforeLast('.') + "." + octet
     s.lanMsg = ""; s.lan = "joining"
     s.net?.close()
-    s.net = newNet()
-    s.net!!.join(target, s.entry.substring(3), "Guest")
+    val jn = newNet()
+    s.net = jn
+    jn.join(target, s.entry.substring(3), "Guest")
 }
 
 // ---------------------------------------------------------------- match
@@ -832,6 +841,10 @@ private fun GameView.chResult(c: Canvas, th: ChessTheme, st: JSONObject, names: 
     textC(c, "${st.getInt("ply") / 2 + st.getInt("ply") % 2} moves  ·  ${mins} min", card.centerX(), card.top + 102f * u, 12f * u, th.muted)
     val bw = card.width() - 40f * u
     var y = card.top + 128f * u
+    if (s.roomMid > 0) {
+        button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "🏆  Back to the bracket", th.accent, th.bg, true, 15f * u) { chessToMenu() }
+        return
+    }
     if (mode != 2) {
         button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 46f * u), "🔁  Rematch (swap colours)", th.accent, th.bg, true, 14f * u) { cmd("chess_rematch"); s.hideResult = false; s.seenFinishedAt = 0L; s.cover = mode == 1 && st.getBoolean("hideBoard"); chessAfterCmd() }
         y += 54f * u
@@ -993,3 +1006,38 @@ fun GameView.chessUp(x: Float, y: Float) {
 }
 
 fun GameView.chessCancel() { chs.dragging = false; chs.dragFrom = -1 }
+
+
+// ============================================================================ room bracket hooks
+
+/** Starts one bracket match: the room hub relays moves, each phone still validates through its own engine. */
+fun GameView.chessStartRoomMatch(mid: Int, whiteId: Int, blackId: Int, myWhite: Boolean, base: Int, inc: Int, nameW: String, nameB: String, link: ChessLink) {
+    val s = chs
+    s.net = link
+    s.roomMid = mid; s.roomWhiteId = whiteId; s.roomBlackId = blackId; s.roomReported = false; s.lastSnapAt = 0L
+    startMatch(2, if (myWhite) 0 else 1, base, inc, JSONObject().put("nameW", nameW).put("nameB", nameB))
+    s.screen = "match"
+    ui = "chess"
+}
+
+fun GameView.chessRemoteMsg(m: JSONObject) { if (ui == "chess" || chs.roomMid > 0) { try { lanOnMsg(m) } catch (e: Exception) {} } }
+
+private fun GameView.chessRoomSync(st: JSONObject) {
+    val s = chs
+    if (!st.getBoolean("active")) return
+    val now = SystemClock.uptimeMillis()
+    if (st.getBoolean("finished") && !s.roomReported) {
+        s.roomReported = true
+        val res = st.getString("result")
+        val w = when (res) { "1-0" -> s.roomWhiteId; "0-1" -> s.roomBlackId; else -> BMatch.DRAW }
+        roomSend(JSONObject().put("t", "cres").put("mid", s.roomMid).put("w", w))
+    }
+    if (now - s.lastSnapAt > 600L || st.getBoolean("finished")) {
+        s.lastSnapAt = now
+        val arr = org.json.JSONArray(); val bd = st.getJSONArray("board"); for (i in 0 until bd.length()) arr.put(bd.getInt(i))
+        val names = st.getJSONArray("names")
+        val b = JSONObject().put("g", "chess").put("c", arr).put("w", 8).put("last", st.getString("last")).put("n", names.getString(0) + " vs " + names.getString(1))
+            .put("score", st.getInt("ply") / 2 + 1)
+        roomSend(JSONObject().put("t", "snap").put("b", b))
+    }
+}

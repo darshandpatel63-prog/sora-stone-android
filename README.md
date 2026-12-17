@@ -85,3 +85,10 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Game over → **Ask friends for a life**. Every other connected player gets Allow / Deny (their game pauses, the room clock runs). **First Allow wins**; all Deny or 20 s without an answer = no life. Max 2 extra lives per player per room game.
 - If allowed: the player watches ONE rewarded ad (Block: Second Breath, 2048: revive, Number Merge: reshuffle that always leaves a playable board) and continues from where the game ended; score is kept and the time spent dead is not counted for the "points per minute" rank.
 - If denied/no answer: no ad, no life; the player can watch the others. Rewarded-ad revives outside the permission flow are blocked inside rooms.
+
+## ♟ Chess bracket (Stage 4)
+- Room game "Chess bracket": single elimination. Host picks the clock (1+0 … 10+5), can **swap any two players** in the lobby to decide who plays whom (M1, M2 …), starts the bracket, then taps **Start next round** when it wants. All matches of a round run together; an odd player gets a bye.
+- Moves go phone → host hub → opponent; each phone validates every move with its own Rust chess engine. Draws (or disagreeing results) are replayed with colours swapped; the 3rd draw is decided by a seeded coin. A player who disconnects forfeits to the opponent ("Claim win").
+- Bracket screen shows all rounds live (✔ / ♟ live / ⏳), your status, **Watch** buttons for live matches (spectators and eliminated players), room chat, and the champion 🏆. Host can start a new bracket.
+- Spectators of the room see boards of live matches (read-only, ~1 snapshot/0.6 s) with the same 15-minute interstitial cadence + native strip. No rewarded ads in chess.
+- Pure bracket logic (`Bracket`) is unit-checked on the JVM; network flow is not yet tested on real phones.

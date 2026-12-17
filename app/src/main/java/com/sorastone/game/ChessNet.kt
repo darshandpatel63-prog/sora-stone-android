@@ -16,7 +16,13 @@ import java.net.Socket
  * The host accepts exactly one peer and only after the 4-digit pairing token matches
  * (5 wrong tries shut the host down).
  */
-class ChessNet(private val onMsg: (JSONObject) -> Unit, private val onState: (String) -> Unit) {
+/** Anything chess can send moves through: a direct Wi-Fi link or a room hub. */
+interface ChessLink {
+    fun send(o: JSONObject)
+    fun close()
+}
+
+class ChessNet(private val onMsg: (JSONObject) -> Unit, private val onState: (String) -> Unit) : ChessLink {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var sock: Socket? = null
     @Volatile private var out: OutputStream? = null
@@ -80,12 +86,12 @@ class ChessNet(private val onMsg: (JSONObject) -> Unit, private val onState: (St
         if (!closed) onState("lost")
     }
 
-    @Synchronized fun send(o: JSONObject) {
+    @Synchronized override fun send(o: JSONObject) {
         val os = out ?: return
         try { os.write((o.toString() + "\n").toByteArray(Charsets.UTF_8)); os.flush() } catch (e: Exception) { if (!closed) onState("lost") }
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         try { server?.close() } catch (e: Exception) {}
         try { sock?.close() } catch (e: Exception) {}

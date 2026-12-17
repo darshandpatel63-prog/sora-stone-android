@@ -14,7 +14,10 @@ import kotlin.math.min
 
 // ============================================================================ state
 
-val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge")
+val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket")
+val ROOM_CHESS_TC = listOf(1, 3, 4, 5, 6, 7) // indexes into CH_TC (Bullet 1+0 … Rapid 10+5)
+
+class BRow(val mid: Int, val a: Int, val b: Int, val w: Int, val started: Boolean)
 val ROOM_DURS = listOf(3, 5, 10, 15)
 
 class ChatMsg(val from: Int, val name: String, val text: String, val toAll: Boolean)
@@ -50,6 +53,14 @@ class RoomUi {
     var unread = 0
     val targets = HashSet<Int>()
     var allowSpec = true
+    var rounds: List<List<BRow>> = emptyList()
+    var champ = -1
+    var roundDone = false
+    var swapSel = -1
+    var chTc = 1
+    var chBase = 3
+    var chInc = 0
+    fun chessActive() = game == "chess" && active() && (state == "playing" || state == "ended")
     var joinWatch = false
     var spectator = false
     var watch = false
@@ -74,7 +85,11 @@ fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -
 /** Height of the live-ranking strip (drawn above every game screen while a room game is running). */
 fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm")) 34f * u else 0f
 
-fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator) && (room.asks.isNotEmpty() || room.dash || room.confirmLeave || room.picker || room.deadPrompt || room.state == "ended")
+fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator || room.chessActive()) && (room.asks.isNotEmpty() || room.dash || room.confirmLeave || room.picker || room.deadPrompt || (room.state == "ended" && room.game != "chess"))
+
+fun GameView.roomSend(m: JSONObject) { room.hub?.handle(0, m) ?: room.client?.send(m) }
+
+fun GameView.chessBackToBracket() { ui = "room"; room.screen = "bracket"; room.watch = false }
 
 // ============================================================================ commands
 
@@ -113,8 +128,9 @@ private fun GameView.startHost() {
     if (ip == null) { r.msg = "Not on a local network. Join a Wi-Fi or switch on a hotspot first."; return }
     r.ip = ip
     r.token = String.format("%04d", (System.nanoTime() % 10000L).toInt().let { if (it < 0) -it else it })
-    val hub = RoomHub(r.token, RoomSettings(r.game, r.durMin, r.allowSpec), r.name) { m -> post { roomOnMsg(m) } }
+    val hub = RoomHub(r.token, RoomSettings(r.game, if (r.game == "chess") 0 else r.durMin, r.allowSpec, CH_TC[ROOM_CHESS_TC[r.chTc]].second, CH_TC[ROOM_CHESS_TC[r.chTc]].third), r.name) { m -> post { roomOnMsg(m) } }
     if (!hub.open()) { r.msg = "Could not open a room on this network."; return }
+    r.chBase = CH_TC[ROOM_CHESS_TC[r.chTc]].second; r.chInc = CH_TC[ROOM_CHESS_TC[r.chTc]].third; r.rounds = emptyList(); r.champ = -1; r.swapSel = -1
     r.hub = hub; r.role = 1; r.spectator = false; r.myId = 0; r.state = "lobby"; r.players = listOf(RPlayer(0, r.name)); r.screen = "lobby"; r.msg = ""
     r.chat.clear(); r.targets.clear(); r.unread = 0
 }
@@ -143,10 +159,24 @@ private fun GameView.roomOnState(st: String) {
 private fun GameView.roomOnMsg(m: JSONObject) {
     val r = room
     when (m.optString("t")) {
-        "welcome" -> { r.myId = m.optInt("id"); r.game = m.optString("game", "block"); r.durMin = m.optInt("durMin", 5); r.joining = false; r.spectator = m.optBoolean("spec"); r.allowSpec = m.optBoolean("allowSpec", true); r.screen = if (r.spectator) "spectate" else "lobby"; r.state = "lobby"; r.snaps.clear(); r.watchId = -1; r.watch = r.spectator; r.chat.clear(); r.targets.clear(); r.unread = 0 }
+        "welcome" -> { r.myId = m.optInt("id"); r.game = m.optString("game", "block"); r.durMin = m.optInt("durMin", 5); r.joining = false; r.spectator = m.optBoolean("spec"); r.allowSpec = m.optBoolean("allowSpec", true); r.chBase = m.optInt("cBase", 3); r.chInc = m.optInt("cInc", 0); r.rounds = emptyList(); r.champ = -1; r.screen = if (r.spectator) (if (r.game == "chess") "bracket" else "spectate") else "lobby"; r.state = "lobby"; r.snaps.clear(); r.watchId = -1; r.watch = r.spectator; r.chat.clear(); r.targets.clear(); r.unread = 0 }
         "reject" -> { r.msg = m.optString("reason", "Rejected"); r.joining = false; roomCleanup(false) }
         "closed" -> { if (r.role == 2) { r.msg = "The host closed the room."; roomExitToMenu() } }
-        "start" -> { r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); if (!r.spectator) roomBeginGame() }
+        "start" -> { r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
+        "bracket" -> {
+            val a = m.getJSONArray("rounds"); val rs = ArrayList<List<BRow>>()
+            for (i in 0 until a.length()) { val ra = a.getJSONArray(i); val row = ArrayList<BRow>(); for (k in 0 until ra.length()) { val o = ra.getJSONObject(k); row.add(BRow(o.getInt("m"), o.getInt("a"), o.getInt("b"), o.getInt("w"), o.getBoolean("s"))) }; rs.add(row) }
+            r.rounds = rs; r.champ = m.optInt("champ", -1); r.roundDone = m.optBoolean("done")
+            if (rs.isEmpty() && r.screen == "bracket" && r.state == "lobby") r.screen = if (r.spectator) "bracket" else "lobby"
+        }
+        "cmatch" -> if (r.game == "chess") {
+            val opp = m.getInt("opp"); val white = m.getBoolean("white")
+            r.watch = false; r.picker = false; r.dash = false; r.confirmLeave = false
+            val link = object : ChessLink { override fun send(o: JSONObject) { roomSend(JSONObject().put("t", "cx").put("m", o)) }; override fun close() {} }
+            val mn = m.getString("mn"); val on = m.getString("on")
+            chessStartRoomMatch(m.getInt("mid"), if (white) r.myId else opp, if (white) opp else r.myId, white, m.getInt("base"), m.getInt("inc"), if (white) mn else on, if (white) on else mn, link)
+        }
+        "cx" -> { val inner = m.optJSONObject("m"); if (inner != null) chessRemoteMsg(inner) }
         "life_wait" -> { r.life = 1; r.lifeMsg = "Waiting for your friends (${m.optInt("n")})…" }
         "life_ok" -> { r.life = 2; r.lifeOk = true; r.deadPrompt = true; notice = "✅ A friend gave you a life!"; noticeAt = SystemClock.uptimeMillis() }
         "life_no" -> { r.life = 3; r.lifeMsg = "Not this time: " + m.optString("why"); r.deadPrompt = true }
@@ -166,7 +196,8 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             val st = m.getString("state")
             r.remMs = m.getLong("remMs"); r.remAt = SystemClock.uptimeMillis()
             if (st == "lobby" && r.playing) { r.playing = false; r.dash = false; r.myOver = false; r.deadPrompt = false; r.watch = false; r.picker = false; r.state = "lobby"; r.screen = "lobby"; leaveGameUi(); ui = "room"; r.snaps.clear() }
-            if (r.watch && r.state != "idle") roomAutoWatch()
+            if (r.game == "chess" && st == "lobby" && r.screen == "bracket" && !r.spectator) { r.screen = "lobby"; r.rounds = emptyList(); r.champ = -1 }
+            if (r.watch && r.state != "idle" && r.game != "chess") roomAutoWatch()
             r.state = st
             if (r.playing && st == "playing") roomReport(false)
         }
@@ -292,7 +323,8 @@ private fun GameView.roomCleanup(toMenu: Boolean) {
     try { r.hub?.close() } catch (e: Exception) {}
     try { r.client?.close() } catch (e: Exception) {}
     r.hub = null; r.client = null; r.playing = false; r.state = "idle"; r.dash = false; r.confirmLeave = false; r.joining = false; r.myOver = false
-    r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear(); r.life = 0; r.lifeOk = false; r.lifeAd = false; r.asks.clear()
+    r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear(); r.life = 0; r.lifeOk = false; r.lifeAd = false; r.asks.clear(); r.rounds = emptyList(); r.champ = -1
+    if (chs.roomMid > 0) { chs.roomMid = 0; chs.net = null; cmd("chess_menu", args("end" to true)) }
     if (toMenu) r.screen = "menu"
 }
 
@@ -315,7 +347,8 @@ fun GameView.roomLeave() {
 /** Back button. Returns true when consumed. */
 fun GameView.roomBack(): Boolean {
     val r = room
-    if (r.playing || r.spectator) {
+    if (r.game == "chess" && ui == "room" && r.screen == "spectate") { r.screen = "bracket"; r.watch = false; r.picker = false; return true }
+    if (r.playing || r.spectator || (ui == "room" && r.chessActive())) {
         when {
             r.picker -> r.picker = false
             r.deadPrompt -> r.deadPrompt = false
@@ -407,15 +440,23 @@ fun GameView.drawRoom(c: Canvas) {
             rHeader(c, "🏠  Create a room")
             var y = 84f * u
             textL(c, "GAME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
-            for ((i, g) in ROOM_GAMES.withIndex()) { rChip(c, RectF(cx - bw / 2f, y + i * 50f * u, cx + bw / 2f, y + i * 50f * u + 42f * u), g.second, r.game == g.first) { r.game = g.first } }
-            y += 3 * 50f * u + 8f * u
-            textL(c, "ROOM TIME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
-            val cw = (bw - 3f * 8f * u) / 4f
-            for ((i, d) in ROOM_DURS.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (cw + 8f * u), y, cx - bw / 2f + i * (cw + 8f * u) + cw, y + 40f * u), "$d min", r.durMin == d) { r.durMin = d }
-            y += 52f * u
+            for ((i, g) in ROOM_GAMES.withIndex()) { rChip(c, RectF(cx - bw / 2f, y + i * 46f * u, cx + bw / 2f, y + i * 46f * u + 40f * u), g.second, r.game == g.first) { r.game = g.first } }
+            y += 4 * 46f * u + 6f * u
+            if (r.game == "chess") {
+                textL(c, "CLOCK", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                val cw3 = (bw - 2f * 8f * u) / 3f
+                for ((i, ix) in ROOM_CHESS_TC.withIndex()) rChip(c, RectF(cx - bw / 2f + (i % 3) * (cw3 + 8f * u), y + (i / 3) * 44f * u, cx - bw / 2f + (i % 3) * (cw3 + 8f * u) + cw3, y + (i / 3) * 44f * u + 38f * u), CH_TC[ix].first, r.chTc == i) { r.chTc = i }
+                y += 92f * u
+            } else {
+                textL(c, "ROOM TIME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                val cw = (bw - 3f * 8f * u) / 4f
+                for ((i, d) in ROOM_DURS.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (cw + 8f * u), y, cx - bw / 2f + i * (cw + 8f * u) + cw, y + 40f * u), "$d min", r.durMin == d) { r.durMin = d }
+                y += 52f * u
+            }
             rChip(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u), if (r.allowSpec) "👀 Spectators: allowed" else "👀 Spectators: not allowed", r.allowSpec) { r.allowSpec = !r.allowSpec }
             y += 54f * u
-            val tips = listOf("Everyone starts a fresh game of this type.", "Your saved solo game of it will be replaced.", "Ranks: highest score · fastest score per minute.")
+            val tips = if (r.game == "chess") listOf("Single elimination: winners advance until one is left.", "Draws are replayed with colours swapped.", "Host orders the pairs and starts each round.")
+            else listOf("Everyone starts a fresh game of this type.", "Your saved solo game of it will be replaced.", "Ranks: highest score · fastest score per minute.")
             for (n in tips) { textC(c, ellipsize(n, 11.5f * u, w - 30f * u), cx, y, 11.5f * u, th.muted); y += 19f * u }
             y += 10f * u
             button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), "✔  Create room", th.accent, th.accentText, true, 17f * u) { startHost() }
@@ -449,6 +490,7 @@ fun GameView.drawRoom(c: Canvas) {
             }
         }
         "spectate" -> drawSpectate(c, th)
+        "bracket" -> drawBracket(c, th, bw)
         else -> drawLobby(c, th, bw)
     }
 }
@@ -459,7 +501,8 @@ private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
     rHeader(c, "👥  Room")
     var y = 76f * u
     val gname = ROOM_GAMES.firstOrNull { it.first == r.game }?.second ?: r.game
-    textC(c, "$gname  ·  ${r.durMin} min", cx, y + 8f * u, 14f * u, th.text, true); y += 26f * u
+    val sub = if (r.game == "chess") (if (r.chBase == 0) "unlimited" else "${r.chBase}+${r.chInc}") else "${r.durMin} min"
+    textC(c, "$gname  ·  $sub", cx, y + 8f * u, 14f * u, th.text, true); y += 26f * u
     if (r.role == 1) {
         val octet = r.ip.substringAfterLast('.').toIntOrNull() ?: 0
         val box = RectF(cx - 120f * u, y, cx + 120f * u, y + 58f * u)
@@ -476,14 +519,20 @@ private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
     for ((i, p) in ps.withIndex()) {
         val rr = RectF(vp.left, listTop + i * 44f * u, vp.right, listTop + i * 44f * u + 38f * u)
         fillRR(c, rr, 12f * u, th.surfaceBg)
+        if (r.game == "chess") {
+            textR(c, "M${i / 2 + 1}" + (if (i == ps.size - 1 && ps.size % 2 == 1) " (bye)" else ""), rr.right - 12f * u, rr.centerY(), 11f * u, th.accent, true)
+            if (r.swapSel == p.id) strokeRR(c, rr, 12f * u, th.accent, 2.4f * u)
+            if (r.role == 1) addHit(rr) { if (r.swapSel < 0) r.swapSel = p.id else { if (r.swapSel != p.id) r.hub?.handle(0, JSONObject().put("t", "swap").put("a", r.swapSel).put("b", p.id)); r.swapSel = -1 } }
+        }
         textL(c, (if (p.id == 0) "👑 " else "🙂 ") + p.name + (if (p.id == r.myId) "  (you)" else ""), rr.left + 12f * u, rr.centerY(), fit(p.name, 14f * u, rr.width() - 70f * u, true), if (p.connected) th.text else th.muted, true)
-        if (!p.connected) textR(c, "left", rr.right - 12f * u, rr.centerY(), 11f * u, th.muted)
+        if (!p.connected) textR(c, "left", rr.right - 52f * u, rr.centerY(), 11f * u, th.muted)
     }
     endScroll(c)
     textC(c, "${ps.size} player${if (ps.size == 1) "" else "s"} in the room", cx, listBottom + 14f * u, 11.5f * u, th.muted)
     var by = listBottom + 28f * u
     if (r.role == 1) {
-        button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START GAME", th.accent, th.accentText, ps.size >= 1, 16f * u) { r.hub?.start() }
+        if (r.game == "chess") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START BRACKET  (tap two players to swap)", th.accent, th.accentText, ps.size >= 2, 13f * u) { r.hub?.chessStartRound() }
+        else button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START GAME", th.accent, th.accentText, ps.size >= 1, 16f * u) { r.hub?.start() }
         by += 58f * u
     }
     button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 40f * u), "Leave room", th.surfaceBg, th.text, true, 14f * u) { roomBack() }
@@ -526,8 +575,8 @@ private fun GameView.rDim(c: Canvas, a: Int = 175) { fillRR(c, RectF(0f, 0f, w, 
 
 fun GameView.drawRoomOverlays(c: Canvas) {
     val r = room
-    if (!r.playing && !r.spectator) return
-    if (r.state == "ended") drawResults(c)
+    if (!r.playing && !r.spectator && !r.chessActive()) return
+    if (r.state == "ended" && r.game != "chess") drawResults(c)
     if (r.picker) drawPicker(c)
     if (r.deadPrompt && r.state == "playing") drawDeadPrompt(c)
     if (r.asks.isNotEmpty() && r.state == "playing") drawAsk(c)
@@ -557,9 +606,10 @@ private fun GameView.drawDashboard(c: Canvas) {
     val close = RectF(card.right - 44f * u, card.top + 6f * u, card.right - 8f * u, card.top + 44f * u)
     textC(c, "✕", close.centerX(), close.centerY(), 20f * u, th.text, true)
     addHit(close) { r.dash = false }
+    if (r.game == "chess") r.tab = 2
     val tabs = listOf("🏆 Score", "⚡ Speed", "💬 Chat" + if (r.unread > 0) " ${r.unread}" else "")
     val tw = (card.width() - 32f * u - 16f * u) / 3f
-    for ((i, tl) in tabs.withIndex()) rChip(c, RectF(card.left + 16f * u + i * (tw + 8f * u), card.top + 52f * u, card.left + 16f * u + i * (tw + 8f * u) + tw, card.top + 88f * u), tl, r.tab == i) { r.tab = i; if (i == 2) r.unread = 0 }
+    if (r.game != "chess") for ((i, tl) in tabs.withIndex()) rChip(c, RectF(card.left + 16f * u + i * (tw + 8f * u), card.top + 52f * u, card.left + 16f * u + i * (tw + 8f * u) + tw, card.top + 88f * u), tl, r.tab == i) { r.tab = i; if (i == 2) r.unread = 0 }
     val body = RectF(card.left + 10f * u, card.top + 96f * u, card.right - 10f * u, card.bottom - (if (r.tab == 2) 56f * u else 10f * u))
     if (r.tab == 2) drawChat(c, th, body, card) else drawRanks(c, th, body)
 }
@@ -765,7 +815,7 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
     }
     val who = r.players.firstOrNull { it.id == r.watchId }
     val sn = r.snaps[r.watchId]
-    val hdr = if (who == null) "Pick a player" else who.name + "  ·  " + who.score + (if (who.over) "  ☠ out" else "")
+    val hdr = if (sn != null && sn.has("n")) sn.getString("n") + "  ·  move " + sn.optInt("score", 1) else if (who == null) "Pick a player" else who.name + "  ·  " + who.score + (if (who.over) "  ☠ out" else "")
     textC(c, ellipsize(hdr, 16f * u, w - 30f * u), w / 2f, 72f * u, fit(hdr, 16f * u, w - 30f * u, true), th.text, true)
     val bs = min(w - 28f * u, h - 72f * u - 14f * u - 56f * u - 52f * u - 16f * u)
     val box = RectF((w - bs) / 2f, 86f * u, (w + bs) / 2f, 86f * u + bs)
@@ -782,7 +832,8 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
 
 private fun GameView.cycleWatch(d: Int) {
     val r = room
-    val list = RoomLogic.byScore(r.players.filter { it.connected })
+    val all = RoomLogic.byScore(r.players.filter { it.connected })
+    val list = if (r.game == "chess") all.filter { r.snaps.containsKey(it.id) }.ifEmpty { all } else all
     if (list.isEmpty()) return
     val i = list.indexOfFirst { it.id == r.watchId }
     roomWatch(list[((if (i < 0) 0 else i) + d + list.size) % list.size].id)
@@ -800,6 +851,25 @@ private fun GameView.drawNativeStrip(c: Canvas, th: ThemeData) {
 private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeData) {
     val g = sn.optString("g")
     val cells = sn.getJSONArray("c")
+    if (g == "chess") {
+        val cth = CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)]
+        val pset = game.state.getJSONObject("chess").getJSONObject("settings").getInt("pieces")
+        val cs8 = min(box.width(), box.height()) / 8f
+        val ox8 = box.centerX() - cs8 * 4f; val oy8 = box.centerY() - cs8 * 4f
+        val last = sn.optString("last")
+        val lf = if (last.length >= 4) (last[0] - 'a') + 8 * (last[1] - '1') else -1
+        val lt = if (last.length >= 4) (last[2] - 'a') + 8 * (last[3] - '1') else -1
+        for (sq in 0 until 64) {
+            val rr = RectF(ox8 + (sq % 8) * cs8, oy8 + (7 - sq / 8) * cs8, ox8 + (sq % 8 + 1) * cs8, oy8 + (7 - sq / 8 + 1) * cs8)
+            fillP.shader = null
+            fillP.color = if ((sq % 8 + sq / 8) % 2 == 1) cth.light else cth.dark
+            c.drawRect(rr, fillP)
+            if (sq == lf || sq == lt) { fillP.color = al(cth.accent, 0.38f); c.drawRect(rr, fillP) }
+            val v = cells.getInt(sq)
+            if (v != 0) drawChessPiece(c, kotlin.math.abs(v), v > 0, rr.centerX(), rr.centerY(), cs8 * 0.92f, pset)
+        }
+        return
+    }
     val n = cells.length()
     val cw = max(1, sn.optInt("w", 1))
     val rows = max(1, (n + cw - 1) / cw)
@@ -829,3 +899,69 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
         }
     }
 }
+
+
+// ============================================================================ chess bracket screen
+
+private fun GameView.drawBracket(c: Canvas, th: ThemeData, bw: Float) {
+    val r = room
+    hits.clear()
+    rHeader(c, "🏆  Chess bracket")
+    val now = SystemClock.uptimeMillis()
+    if ((r.spectator || r.watch) && now - r.lastBreakPoll > 30_000L) { r.lastBreakPoll = now; post { cmd("room_break") } }
+    val cx = w / 2f
+    fun nm(id: Int) = if (id < 0) "—" else r.players.firstOrNull { it.id == id }?.name ?: "Player $id"
+    var y = 70f * u
+    // my status line
+    var status = if (r.spectator) "👀 You are watching" else "Waiting for the host to start the next round"
+    if (!r.spectator) {
+        val last = r.rounds.lastOrNull()?.firstOrNull { it.a == r.myId || it.b == r.myId }
+        if (r.champ == r.myId) status = "🏆 YOU ARE THE CHAMPION!"
+        else if (r.champ >= 0) status = "Champion: " + nm(r.champ)
+        else if (last == null) status = "😢 You are out — watch the live matches"
+        else if (last.w == r.myId) status = "✅ You advance!"
+        else if (last.w >= 0 && last.w != r.myId) status = "😢 You are out — watch the live matches"
+        else if (last.started) status = "♟ Your match is live"
+    } else if (r.champ >= 0) status = "🏆 Champion: " + nm(r.champ)
+    textC(c, status, cx, y + 8f * u, fit(status, 15f * u, w - 24f * u, true), th.accent, true); y += 30f * u
+    val bottom = h - (if (r.role == 1) 150f else 100f) * u
+    val vp = RectF(12f * u, y, w - 12f * u, bottom)
+    var rows = 0
+    for (rd in r.rounds) rows += rd.size + 1
+    beginScroll(c, "roombracket", vp, vp.top + rows * 46f * u + 8f * u)
+    var yy = vp.top
+    for ((ri, rd) in r.rounds.withIndex()) {
+        val title = if (rd.size == 1 && ri == r.rounds.size - 1) "FINAL" else "ROUND ${ri + 1}"
+        textL(c, title, vp.left + 6f * u, yy + 12f * u, 11.5f * u, th.muted, true); yy += 24f * u
+        for (m in rd) {
+            val rr = RectF(vp.left, yy, vp.right, yy + 40f * u)
+            val mine = m.a == r.myId || m.b == r.myId
+            fillRR(c, rr, 12f * u, if (mine) al(th.accent, 0.22f) else th.surfaceBg)
+            val live = m.started && m.w == -2 && m.b >= 0
+            val icon = if (m.b < 0) "➡" else if (m.w != -2) "✔" else if (live) "♟" else "⏳"
+            val a = nm(m.a) + (if (m.w == m.a) " 🏆" else "")
+            val b = if (m.b < 0) "bye" else nm(m.b) + (if (m.w == m.b) " 🏆" else "")
+            val line = "$icon  $a  vs  $b"
+            textL(c, line, rr.left + 10f * u, rr.centerY(), fit(line, 12.5f * u, rr.width() - (if (live && !mine) 84f * u else 20f * u), true), th.text, true)
+            if (live && !mine) {
+                val wb = RectF(rr.right - 74f * u, rr.top + 6f * u, rr.right - 6f * u, rr.bottom - 6f * u)
+                button(c, wb, "👀 Watch", th.accent, th.accentText, true, 11.5f * u) { r.watch = true; r.screen = "spectate"; r.picker = false; roomWatchPublic(m.a) }
+            }
+            yy += 46f * u
+        }
+    }
+    if (r.rounds.isEmpty()) textC(c, "Waiting for the host…", cx, vp.top + 40f * u, 14f * u, th.muted)
+    endScroll(c)
+    var by = bottom + 8f * u
+    if (r.role == 1) {
+        val label = if (r.champ >= 0) "🔁  New bracket (back to lobby)" else if (r.roundDone) "▶  Start next round" else "Round in progress…"
+        val on = r.champ >= 0 || r.roundDone
+        button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 46f * u), label, if (on) th.accent else th.surfaceBg, if (on) th.accentText else th.muted, on, 14.5f * u) { if (r.champ >= 0) r.hub?.chessReset() else r.hub?.chessStartRound() }
+        by += 54f * u
+    }
+    val hw = (bw - 10f * u) / 2f
+    button(c, RectF(cx - bw / 2f, by, cx - bw / 2f + hw, by + 42f * u), if (r.unread > 0) "💬 Chat ${r.unread}" else "💬 Chat", th.surfaceBg, th.text, true, 13.5f * u) { r.dash = true; r.tab = 2; r.unread = 0 }
+    button(c, RectF(cx + 5f * u, by, cx + bw / 2f, by + 42f * u), "Leave room", th.surfaceBg, th.text, true, 13.5f * u) { r.confirmLeave = true }
+}
+
+fun GameView.roomWatchPublic(id: Int) { room.watchId = id; val m = JSONObject().put("t", "watch").put("id", id); roomSend(m) }
