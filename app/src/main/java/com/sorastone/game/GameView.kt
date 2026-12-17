@@ -425,8 +425,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 "celebrate" -> celeb = Celebration(e.getString("kind"), e.getString("title"), e.optString("sub"), e.optString("amount"), now)
                 "ad_request" -> {
                     val pu = e.getString("purpose")
-                    if (room.playing && pu.contains("revive")) { if (pu == "revive") room.leaving.let { room.leaving = true; try { cmd("revive_decline") } finally { room.leaving = false } }; notice = "Revive in rooms needs your friends' permission (coming soon)"; noticeAt = now; continue }
-                    if (pu.startsWith("nm_") || pu == "2048_undo" || pu == "2048_hint") offer = pu
+                    if (room.playing && !room.lifeOk && (pu.contains("revive") || pu == "nm_life")) { notice = "Ask your friends for a life first"; noticeAt = now; continue }
+                    if ((pu.startsWith("nm_") && pu != "nm_life") || pu == "2048_undo" || pu == "2048_hint") offer = pu
                     else { adPurpose = pu; adStart = now }
                 }
                 "clear" -> addBurst(e, now)

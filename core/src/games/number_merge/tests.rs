@@ -381,3 +381,14 @@ fn old_save_with_odd_tiles_is_migrated() {
     assert!(n.board.iter().all(|&v| v % 2 == 0));
     assert_eq!(n.best_max, 777);
 }
+
+#[test]
+fn revive_always_reopens_a_dead_board() {
+    let mut g = game_with(&[]);
+    g.update_over();
+    assert!(g.over, "all-unique board is dead");
+    g.score = 777;
+    g.revive();
+    assert!(!g.over);
+    assert_eq!(g.score, 777, "score is kept");
+}

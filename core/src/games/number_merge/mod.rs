@@ -496,6 +496,16 @@ impl NumberMerge {
     }
 
     /// Explicit shuffle power-up: same multiset of tiles, new arrangement with at least one group.
+    /// Multiplayer "extra life": reshuffle; if no group can exist at all, make the first two cells equal.
+    pub fn revive(&mut self) {
+        self.shuffle();
+        if self.over && self.board.len() > 1 {
+            self.board[1] = self.board[0];
+            self.over = false;
+            self.update_over();
+        }
+    }
+
     pub fn shuffle(&mut self) -> bool {
         self.snap();
         self.hint = None;

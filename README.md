@@ -80,3 +80,8 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - A player whose game is over gets "Watch the others live" (auto-spectate) and can switch between all remaining players the same way.
 - Spectators get an interstitial on the shared 15-minute cadence (checked every 30 s) and a slim simulated native-ad strip under the board; the banner stays on every page.
 - Board pictures are sent ~1× per second (≤6 KB) and relayed only to the people watching that player.
+
+## 🙏 Extra life in rooms (Stage 3)
+- Game over → **Ask friends for a life**. Every other connected player gets Allow / Deny (their game pauses, the room clock runs). **First Allow wins**; all Deny or 20 s without an answer = no life. Max 2 extra lives per player per room game.
+- If allowed: the player watches ONE rewarded ad (Block: Second Breath, 2048: revive, Number Merge: reshuffle that always leaves a playable board) and continues from where the game ended; score is kept and the time spent dead is not counted for the "points per minute" rank.
+- If denied/no answer: no ad, no life; the player can watch the others. Rewarded-ad revives outside the permission flow are blocked inside rooms.

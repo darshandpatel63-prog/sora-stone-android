@@ -20,6 +20,7 @@ class RPlayer(val id: Int, var name: String) {
     var connected = true
     var startedAt = 0L
     var endedAt = 0L
+    var deadMs = 0L // time spent game-over before an allowed extra life (not counted as play time)
 }
 
 object RoomLogic {
@@ -48,7 +49,7 @@ object RoomLogic {
     fun applyReport(p: RPlayer, score: Long, over: Boolean, nowMs: Long, startMs: Long) {
         if (p.over) return
         p.score = score.coerceIn(0L, 1_000_000_000_000L)
-        p.playMs = (nowMs - startMs).coerceAtLeast(0L)
+        p.playMs = (nowMs - startMs - p.deadMs).coerceAtLeast(0L)
         if (over) { p.over = true; p.endedAt = nowMs }
     }
 }
@@ -94,6 +95,10 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     @Volatile var startMs = 0L
     @Volatile var endMs = 0L
     private var nextId = 1
+    private class LifeReq(val rid: Int, val requester: Int, val askees: Set<Int>, val expires: Long) { val answered = HashSet<Int>(); var granted = false }
+    private val lifeReqs = ConcurrentHashMap<Int, LifeReq>() // by requester id
+    private val livesUsed = ConcurrentHashMap<Int, Int>()
+    private var nextRid = 1
     private var failures = 0
     private var lockUntil = 0L
     private val lock = Any()
@@ -191,6 +196,19 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 for (c in conns.values) if (c.watching == from) c.send(line)
                 if (hostWatch == from) try { onLocal(JSONObject(line)) } catch (e: Exception) {}
             }
+            "life_req" -> if (p != null) lifeRequest(from, p)
+            "life_ans" -> lifeAnswer(from, m.optInt("rid"), m.optBoolean("ok"))
+            "life_used" -> {
+                val lr = lifeReqs[from]
+                if (p != null && lr != null && lr.granted && p.over && state == "playing") {
+                    p.over = false
+                    p.deadMs += (System.currentTimeMillis() - p.endedAt).coerceAtLeast(0L)
+                    p.endedAt = 0
+                    livesUsed[from] = (livesUsed[from] ?: 0) + 1
+                    lifeReqs.remove(from)
+                    broadcastRoster()
+                }
+            }
             "watch" -> {
                 val target = m.optInt("id", -1)
                 if (from == 0) hostWatch = target else conns[from]?.watching = target
@@ -213,12 +231,52 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         }
     }
 
+    private fun sendTo(id: Int, m: JSONObject) { if (id == 0) onLocal(m) else conns[id]?.send(m.toString()) }
+
+    private fun lifeRequest(from: Int, p: RPlayer) {
+        if (state != "playing" || !p.over || !p.connected) { sendTo(from, JSONObject().put("t", "life_no").put("why", "not available")); return }
+        if ((livesUsed[from] ?: 0) >= MAX_LIVES) { sendTo(from, JSONObject().put("t", "life_no").put("why", "no extra lives left")); return }
+        if (lifeReqs.containsKey(from)) return
+        val askees = players.values.filter { it.id != from && it.connected }.map { it.id }.toSet()
+        if (askees.isEmpty()) { sendTo(from, JSONObject().put("t", "life_no").put("why", "nobody to ask")); return }
+        val rid = synchronized(lock) { nextRid++ }
+        lifeReqs[from] = LifeReq(rid, from, askees, System.currentTimeMillis() + LIFE_WAIT_MS)
+        val ask = JSONObject().put("t", "life_ask").put("rid", rid).put("from", from).put("n", p.name)
+        for (id in askees) sendTo(id, ask)
+        sendTo(from, JSONObject().put("t", "life_wait").put("n", askees.size))
+    }
+
+    private fun lifeAnswer(from: Int, rid: Int, ok: Boolean) {
+        val lr = lifeReqs.values.firstOrNull { it.rid == rid } ?: return
+        if (lr.granted || from !in lr.askees) return
+        if (ok) {
+            lr.granted = true
+            sendTo(lr.requester, JSONObject().put("t", "life_ok").put("rid", rid))
+            val done = JSONObject().put("t", "life_done").put("rid", rid)
+            for (id in lr.askees) if (id != from) sendTo(id, done)
+        } else {
+            lr.answered.add(from)
+            if (lr.answered.containsAll(lr.askees)) { lifeReqs.remove(lr.requester); sendTo(lr.requester, JSONObject().put("t", "life_no").put("why", "your friends said no")) }
+        }
+    }
+
+    private fun lifeExpire() {
+        val now = System.currentTimeMillis()
+        for (lr in lifeReqs.values) if (!lr.granted && now >= lr.expires) {
+            lifeReqs.remove(lr.requester)
+            sendTo(lr.requester, JSONObject().put("t", "life_no").put("why", "no answer in time"))
+            val done = JSONObject().put("t", "life_done").put("rid", lr.rid)
+            for (id in lr.askees) sendTo(id, done)
+        }
+    }
+
     fun start() {
         if (state != "lobby") return
         val now = System.currentTimeMillis()
         startMs = now; endMs = now + settings.durMin * 60_000L
         state = "playing"
-        for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0 }
+        for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0; p.deadMs = 0 }
+        lifeReqs.clear(); livesUsed.clear()
         val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now)
         for (c in conns.values) c.send(m.toString())
         onLocal(m)
@@ -229,7 +287,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val now = System.currentTimeMillis()
         val arr = JSONArray()
         for (p in players.values.sortedBy { it.id }) {
-            if (state == "playing" && !p.over) p.playMs = (now - startMs).coerceAtLeast(0L).coerceAtMost(settings.durMin * 60_000L)
+            if (state == "playing" && !p.over) p.playMs = (now - startMs - p.deadMs).coerceAtLeast(0L).coerceAtMost(settings.durMin * 60_000L)
             arr.put(JSONObject().put("i", p.id).put("n", p.name).put("s", p.score).put("o", p.over).put("ms", p.playMs).put("c", p.connected))
         }
         val rem = if (state == "playing") (endMs - now).coerceAtLeast(0L) else 0L
@@ -250,6 +308,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         while (!closed) {
             try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
             if (state == "playing") {
+                lifeExpire()
                 val now = System.currentTimeMillis()
                 val live = players.values.filter { it.connected }
                 if (now >= endMs || live.all { it.over }) {
@@ -268,7 +327,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         try { server?.close() } catch (e: Exception) {}
     }
 
-    companion object { const val PORT = 48124; const val VERSION = 1 }
+    companion object { const val PORT = 48124; const val VERSION = 1; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L }
 }
 
 /** Joiner side: one socket to the hub. */

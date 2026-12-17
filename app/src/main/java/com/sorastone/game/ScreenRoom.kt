@@ -56,6 +56,11 @@ class RoomUi {
     var watchId = -1
     var picker = false
     var deadPrompt = false
+    var life = 0 // 0 none · 1 asking · 2 allowed (watch ad) · 3 denied
+    var lifeMsg = ""
+    var lifeOk = false
+    var lifeAd = false
+    val asks = ArrayList<Pair<Int, String>>()
     var lastSnapAt = 0L
     var lastBreakPoll = 0L
     val snaps = HashMap<Int, JSONObject>()
@@ -69,7 +74,7 @@ fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -
 /** Height of the live-ranking strip (drawn above every game screen while a room game is running). */
 fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm")) 34f * u else 0f
 
-fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator) && (room.dash || room.confirmLeave || room.picker || room.deadPrompt || room.state == "ended")
+fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator) && (room.asks.isNotEmpty() || room.dash || room.confirmLeave || room.picker || room.deadPrompt || room.state == "ended")
 
 // ============================================================================ commands
 
@@ -142,6 +147,11 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "reject" -> { r.msg = m.optString("reason", "Rejected"); r.joining = false; roomCleanup(false) }
         "closed" -> { if (r.role == 2) { r.msg = "The host closed the room."; roomExitToMenu() } }
         "start" -> { r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); if (!r.spectator) roomBeginGame() }
+        "life_wait" -> { r.life = 1; r.lifeMsg = "Waiting for your friends (${m.optInt("n")})…" }
+        "life_ok" -> { r.life = 2; r.lifeOk = true; r.deadPrompt = true; notice = "✅ A friend gave you a life!"; noticeAt = SystemClock.uptimeMillis() }
+        "life_no" -> { r.life = 3; r.lifeMsg = "Not this time: " + m.optString("why"); r.deadPrompt = true }
+        "life_ask" -> if (r.playing && !r.spectator && r.asks.none { it.first == m.optInt("rid") }) r.asks.add(m.optInt("rid") to m.optString("n"))
+        "life_done" -> r.asks.removeAll { it.first == m.optInt("rid") }
         "snap" -> { val b = m.optJSONObject("b"); if (b != null) r.snaps[m.optInt("id")] = b }
         "roster" -> {
             val a = m.getJSONArray("players")
@@ -190,7 +200,7 @@ private fun GameView.roomBeginGame() {
 private fun GameView.roomLocal(): Pair<Long, Boolean> = when (room.game) {
     "2048" -> game.state.getJSONObject("g2048").let { it.getLong("score") to it.getBoolean("over") }
     "nm" -> game.state.getJSONObject("nm").let { it.getLong("score") to it.getBoolean("over") }
-    else -> (run?.score ?: 0L) to (uiScreen == "gameover")
+    else -> (run?.score ?: 0L) to (uiScreen == "gameover" || run?.reviveOffer == true)
 }
 
 /** Sends my score to the host (throttled). Called after every game command and on each roster tick. */
@@ -229,6 +239,33 @@ private fun GameView.roomSnap(): JSONObject {
     return o
 }
 
+private fun GameView.roomLifeUsed() {
+    val r = room
+    r.life = 0; r.lifeOk = false; r.lifeAd = false; r.myOver = false; r.deadPrompt = false; r.watch = false; r.picker = false
+    r.lastOver = false; r.lastScore = -1L
+    val m = JSONObject().put("t", "life_used")
+    r.hub?.handle(0, m) ?: r.client?.send(m)
+    ui = roomGameUi()
+    roomReport(true)
+}
+
+private fun GameView.roomAskLife() {
+    val r = room
+    r.life = 1; r.lifeMsg = "Asking your friends…"
+    val m = JSONObject().put("t", "life_req")
+    r.hub?.handle(0, m) ?: r.client?.send(m)
+}
+
+private fun GameView.roomStartLifeAd() {
+    val r = room
+    r.lifeAd = true; r.deadPrompt = false
+    when (r.game) {
+        "2048" -> cmd("2048_revive")
+        "nm" -> cmd("nm_life")
+        else -> cmd("request_ad", args("purpose" to "revive"))
+    }
+}
+
 private fun GameView.roomAutoWatch() {
     val r = room
     val ranked = RoomLogic.byScore(r.players.filter { it.id != r.myId || r.spectator.not() })
@@ -246,7 +283,7 @@ private fun GameView.roomWatch(id: Int) {
 fun GameView.roomAfterCmd() {
     val r = room
     if (!r.playing) return
-    if (r.game == "block") { val rv = run; if (rv != null && rv.reviveOffer && !r.leaving) { r.leaving = true; try { cmd("revive_decline") } finally { r.leaving = false } } }
+    if (r.life == 2 && r.lifeAd && !roomLocal().second) roomLifeUsed()
     roomReport(false)
 }
 
@@ -255,7 +292,7 @@ private fun GameView.roomCleanup(toMenu: Boolean) {
     try { r.hub?.close() } catch (e: Exception) {}
     try { r.client?.close() } catch (e: Exception) {}
     r.hub = null; r.client = null; r.playing = false; r.state = "idle"; r.dash = false; r.confirmLeave = false; r.joining = false; r.myOver = false
-    r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear()
+    r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear(); r.life = 0; r.lifeOk = false; r.lifeAd = false; r.asks.clear()
     if (toMenu) r.screen = "menu"
 }
 
@@ -493,6 +530,7 @@ fun GameView.drawRoomOverlays(c: Canvas) {
     if (r.state == "ended") drawResults(c)
     if (r.picker) drawPicker(c)
     if (r.deadPrompt && r.state == "playing") drawDeadPrompt(c)
+    if (r.asks.isNotEmpty() && r.state == "playing") drawAsk(c)
     if (r.dash) drawDashboard(c)
     if (r.confirmLeave) {
         val th = theme
@@ -625,17 +663,52 @@ private fun GameView.drawDeadPrompt(c: Canvas) {
     val th = theme
     val r = room
     rDim(c, 185)
-    val card = RectF(22f * u, h * 0.26f, w - 22f * u, h * 0.26f + 230f * u)
+    val card = RectF(22f * u, h * 0.22f, w - 22f * u, h * 0.22f + 300f * u)
     fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
-    textC(c, "Game over", card.centerX(), card.top + 36f * u, 24f * u, th.text, true)
     val me = r.players.firstOrNull { it.id == r.myId }
-    textC(c, "Your score: " + (me?.score ?: 0L), card.centerX(), card.top + 68f * u, 15f * u, th.accent, true)
-    textC(c, "Your friends are still playing.", card.centerX(), card.top + 94f * u, 12.5f * u, th.muted)
+    textC(c, if (r.life == 2) "🙏 A friend allowed it!" else "Game over", card.centerX(), card.top + 36f * u, 22f * u, th.text, true)
+    textC(c, "Your score: " + (me?.score ?: 0L), card.centerX(), card.top + 66f * u, 15f * u, th.accent, true)
+    val sub = when (r.life) {
+        1 -> r.lifeMsg
+        2 -> "Watch one short ad and continue exactly where you ended."
+        3 -> r.lifeMsg
+        else -> "Your friends are still playing."
+    }
+    textC(c, sub, card.centerX(), card.top + 92f * u, fit(sub, 12.5f * u, card.width() - 24f * u), th.muted)
     val bw = card.width() - 40f * u
-    button(c, RectF(card.left + 20f * u, card.top + 118f * u, card.left + 20f * u + bw, card.top + 166f * u), "👀  Watch the others live", th.accent, th.accentText, true, 15f * u) {
+    var y = card.top + 116f * u
+    val used = r.players.size
+    when (r.life) {
+        2 -> { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "▶  Watch ad & continue", th.accent, th.accentText, true, 15f * u) { roomStartLifeAd() }; y += 58f * u }
+        1 -> { textC(c, "…", card.centerX(), y + 20f * u, 26f * u, th.accent, true); room.let { }; y += 58f * u }
+        else -> if (used > 1) { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "🙏  Ask friends for a life", th.accent, th.accentText, true, 15f * u) { roomAskLife() }; y += 58f * u }
+    }
+    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 46f * u), "👀  Watch the others live", th.surfaceBg, th.text, true, 14f * u) {
         r.deadPrompt = false; r.watch = true; r.screen = "spectate"; r.watchId = -1; ui = "room"; roomAutoWatch()
     }
-    button(c, RectF(card.left + 20f * u, card.top + 176f * u, card.left + 20f * u + bw, card.top + 218f * u), "Leave room", th.surfaceBg, th.text, true, 14f * u) { roomLeave() }
+    y += 54f * u
+    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 40f * u), "Leave room", th.surfaceBg, th.text, true, 13f * u) { roomLeave() }
+}
+
+private fun GameView.drawAsk(c: Canvas) {
+    val th = theme
+    val r = room
+    val ask = r.asks.firstOrNull() ?: return
+    rDim(c, 190)
+    val card = RectF(22f * u, h * 0.3f, w - 22f * u, h * 0.3f + 210f * u)
+    fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
+    textC(c, "🙏 One more life?", card.centerX(), card.top + 34f * u, 20f * u, th.text, true)
+    val t1 = "${ask.second} lost and wants one more life."
+    textC(c, t1, card.centerX(), card.top + 66f * u, fit(t1, 13f * u, card.width() - 24f * u), th.text)
+    textC(c, "Your game is paused; the room clock keeps running.", card.centerX(), card.top + 90f * u, fit("Your game is paused; the room clock keeps running.", 11f * u, card.width() - 24f * u), th.muted)
+    val hw = (card.width() - 48f * u) / 2f
+    fun answer(ok: Boolean) {
+        r.asks.removeAll { it.first == ask.first }
+        val m = JSONObject().put("t", "life_ans").put("rid", ask.first).put("ok", ok)
+        r.hub?.handle(0, m) ?: r.client?.send(m)
+    }
+    button(c, RectF(card.left + 16f * u, card.top + 120f * u, card.left + 16f * u + hw, card.top + 170f * u), "✔ Allow", th.accent, th.accentText, true, 15f * u) { answer(true) }
+    button(c, RectF(card.right - 16f * u - hw, card.top + 120f * u, card.right - 16f * u, card.top + 170f * u), "✖ Deny", th.surfaceBg, th.text, true, 15f * u) { answer(false) }
 }
 
 private fun GameView.drawPicker(c: Canvas) {

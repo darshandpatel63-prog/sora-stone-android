@@ -1487,6 +1487,12 @@ impl Session {
                     self.request_nm_ad("nm_hint");
                 }
             }
+            // Multiplayer extra life (a room friend allowed it; the client then runs the rewarded ad).
+            "life" => {
+                if self.nm.over {
+                    self.request_nm_ad("nm_life");
+                }
+            }
             "shuffle" => {
                 if self.nm.charges.shuffle > 0 {
                     self.nm.charges.shuffle -= 1;
@@ -1733,6 +1739,16 @@ impl Session {
                 self.sound("coins");
             }
             "shuffle" => self.nm_do_shuffle(),
+            "life" => {
+                let before = self.nm.board.clone();
+                self.nm.revive();
+                let st = Settled {
+                    before,
+                    ..Default::default()
+                };
+                self.nm_fx("shuffle", &st, json!({}));
+                self.sound("refresh");
+            }
             "remove" => {
                 self.nm.charges.remove += 1;
                 self.nm.tool = "remove".into();
