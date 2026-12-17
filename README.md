@@ -73,3 +73,10 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Results at the end (both rankings), host can play again. Interstitial only when leaving (15-minute global cooldown). Banner stays on every page.
 - Revive inside rooms is paused until Stage 3 (needs friends' permission).
 - Tools: `tools/` none; logic tests: `RoomLogic` (ranking) checked on the JVM; network code not yet tested on real phones.
+
+## 👀 Spectators (Stage 2)
+- Host option "Spectators: allowed / not allowed". Spectators join with the same code (choose **Spectator** on the join page), at any time, up to the room limit (~150 sockets). They never send moves.
+- Spectators see a live read-only picture of any player's board (Block 9×9, 2048, Number Merge), switch with ◀ ▶ or the Players list, and can use the dashboard + chat.
+- A player whose game is over gets "Watch the others live" (auto-spectate) and can switch between all remaining players the same way.
+- Spectators get an interstitial on the shared 15-minute cadence (checked every 30 s) and a slim simulated native-ad strip under the board; the banner stays on every page.
+- Board pictures are sent ~1× per second (≤6 KB) and relayed only to the people watching that player.

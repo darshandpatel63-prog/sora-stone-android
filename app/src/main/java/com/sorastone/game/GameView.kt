@@ -415,7 +415,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     else sfx.play(n, e.optInt("v", 0), e.optInt("streak", 0))
                 }
                 "nm_fx", "nm_newmax", "nm_target", "nm_over" -> nmOnEvent(e, now)
-                "interstitial" -> if (!(room.playing && room.state == "playing")) { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
+                "interstitial" -> if (!(room.playing && !room.watch && room.state == "playing")) { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
                 "chess_move" -> chessOnMove(e, now)
                 "g2048_move" -> g2048.onMove(e, now)
                 "g2048_win" -> g2048.winAt = now
@@ -509,7 +509,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || room.playing || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }

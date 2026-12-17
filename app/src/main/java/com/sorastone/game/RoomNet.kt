@@ -55,7 +55,7 @@ object RoomLogic {
 
 // ============================================================================ network
 
-class RoomSettings(val game: String, val durMin: Int, val maxPlayers: Int = 100)
+class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val maxPlayers: Int = 100)
 
 private fun readLine(ins: InputStream, max: Int): String? {
     val bo = ByteArrayOutputStream()
@@ -71,6 +71,8 @@ private fun readLine(ins: InputStream, max: Int): String? {
 private class Conn(val sock: Socket, val id: Int) {
     val q = LinkedBlockingQueue<String>(300)
     @Volatile var alive = true
+    @Volatile var watching = -1
+    var spectator = false
     fun send(line: String) { if (alive && !q.offer(line)) close() }
     fun close() { alive = false; try { sock.close() } catch (e: Exception) {} ; q.offer("") }
 }
@@ -83,6 +85,9 @@ private class Conn(val sock: Socket, val id: Int) {
 class RoomHub(val token: String, val settings: RoomSettings, hostName: String, private val onLocal: (JSONObject) -> Unit) {
     private val players = ConcurrentHashMap<Int, RPlayer>()
     private val conns = ConcurrentHashMap<Int, Conn>()
+    private val specs = ConcurrentHashMap<Int, String>()
+    private val snaps = ConcurrentHashMap<Int, String>()
+    @Volatile private var hostWatch = -1
     @Volatile private var server: ServerSocket? = null
     @Volatile private var closed = false
     @Volatile var state = "lobby" // lobby | playing | ended
@@ -124,7 +129,8 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 if (now < lockUntil) reason = "Too many wrong codes. Try again in a moment."
                 else if (h.optString("t") != "hello" || h.optInt("v") != VERSION) reason = "Version mismatch"
                 else if (h.optString("token") != token) { failures++; if (failures >= 20) { lockUntil = now + 30_000L; failures = 0 }; reason = "Wrong code" }
-                else if (state != "lobby") reason = "Room already started"
+                else if (h.optString("role") == "watch" && !settings.spectators) reason = "Spectators are not allowed in this room"
+                else if (h.optString("role") != "watch" && state != "lobby") reason = "Room already started"
                 else if (conns.size >= 149) reason = "Room is full"
             }
             val out = s.getOutputStream()
@@ -135,10 +141,12 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             val id: Int
             synchronized(lock) { id = nextId++ }
             val c = Conn(s, id)
-            players[id] = RPlayer(id, RoomLogic.cleanName(h.optString("name")))
+            val watch = h.optString("role") == "watch"
+            c.spectator = watch
+            if (watch) specs[id] = RoomLogic.cleanName(h.optString("name")) else players[id] = RPlayer(id, RoomLogic.cleanName(h.optString("name")))
             conns[id] = c
             Thread { writer(c) }.start()
-            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).toString())
+            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).toString())
             broadcastRoster()
             reader(c)
         } catch (e: Exception) { try { s.close() } catch (x: Exception) {} }
@@ -159,28 +167,43 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         try {
             val ins = c.sock.getInputStream()
             while (c.alive && !closed) {
-                val line = readLine(ins, 1024) ?: break
+                val line = readLine(ins, 8192) ?: break
                 val m = try { JSONObject(line) } catch (e: Exception) { continue }
                 handle(c.id, m)
             }
         } catch (e: Exception) { /* dropped */ }
-        c.close(); conns.remove(c.id)
+        c.close(); conns.remove(c.id); specs.remove(c.id)
         players[c.id]?.connected = false
         broadcastRoster()
     }
 
     /** Messages from clients AND from the host's own UI (id 0). */
     fun handle(from: Int, m: JSONObject) {
-        val p = players[from] ?: return
+        val p = players[from]
+        val who = p?.name ?: specs[from] ?: return
         when (m.optString("t")) {
-            "score" -> if (state == "playing") { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
+            "score" -> if (p != null && state == "playing") { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
+            "snap" -> if (p != null) {
+                val b = m.optJSONObject("b") ?: return
+                val line = JSONObject().put("t", "snap").put("id", from).put("b", b).toString()
+                if (line.length > 6000) return
+                snaps[from] = line
+                for (c in conns.values) if (c.watching == from) c.send(line)
+                if (hostWatch == from) try { onLocal(JSONObject(line)) } catch (e: Exception) {}
+            }
+            "watch" -> {
+                val target = m.optInt("id", -1)
+                if (from == 0) hostWatch = target else conns[from]?.watching = target
+                val cached = snaps[target]
+                if (cached != null) { if (from == 0) try { onLocal(JSONObject(cached)) } catch (e: Exception) {} else conns[from]?.send(cached) }
+            }
             "chat" -> {
                 val text = RoomLogic.cleanChat(m.optString("text"))
                 if (text.isEmpty()) return
                 val to = m.optJSONArray("to")
                 val ids = HashSet<Int>()
                 if (to != null) for (i in 0 until minOf(to.length(), 50)) ids.add(to.getInt(i))
-                val out = JSONObject().put("t", "chat").put("from", from).put("n", p.name).put("text", text)
+                val out = JSONObject().put("t", "chat").put("from", from).put("n", who).put("text", text)
                     .put("to", JSONArray().also { a -> for (x in ids) a.put(x) })
                 val line = out.toString()
                 if (ids.isEmpty()) { for (c in conns.values) c.send(line); onLocal(out) }
@@ -210,7 +233,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             arr.put(JSONObject().put("i", p.id).put("n", p.name).put("s", p.score).put("o", p.over).put("ms", p.playMs).put("c", p.connected))
         }
         val rem = if (state == "playing") (endMs - now).coerceAtLeast(0L) else 0L
-        return JSONObject().put("t", "roster").put("state", state).put("remMs", rem).put("players", arr)
+        return JSONObject().put("t", "roster").put("state", state).put("remMs", rem).put("sp", specs.size).put("players", arr)
     }
 
     /** Host: results → back to the lobby for another round. */
@@ -254,7 +277,7 @@ class RoomClient(private val onMsg: (JSONObject) -> Unit, private val onState: (
     @Volatile private var closed = false
     private val q = LinkedBlockingQueue<String>(200)
 
-    fun join(ip: String, token: String, name: String) {
+    fun join(ip: String, token: String, name: String, watch: Boolean = false) {
         closed = false
         Thread {
             try {
@@ -263,7 +286,7 @@ class RoomClient(private val onMsg: (JSONObject) -> Unit, private val onState: (
                 s.tcpNoDelay = true
                 sock = s
                 val os = s.getOutputStream()
-                os.write((JSONObject().put("t", "hello").put("token", token).put("name", name).put("v", RoomHub.VERSION).toString() + "\n").toByteArray()); os.flush()
+                os.write((JSONObject().put("t", "hello").put("token", token).put("name", name).put("role", if (watch) "watch" else "play").put("v", RoomHub.VERSION).toString() + "\n").toByteArray()); os.flush()
                 Thread { try { while (!closed) { val l = q.take(); if (l.isEmpty()) break; os.write((l + "\n").toByteArray()); os.flush() } } catch (e: Exception) {} }.start()
                 val ins = s.getInputStream()
                 while (!closed) {
