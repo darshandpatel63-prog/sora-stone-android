@@ -282,6 +282,13 @@ impl Session {
             c if c.starts_with("nm_") => self.cmd_nm(&c[3..], args),
             c if c.starts_with("chess_") => self.cmd_chess(&c[6..], args),
             "buy_tool" => self.buy_tool(args),
+            // Multiplayer room finished/left: one interstitial, same global 15-minute cadence as everywhere else.
+            "room_break" => {
+                if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+                    self.profile.last_interstitial_at_ms = self.now;
+                    self.ev(json!({"t":"interstitial","reason":"Room · results"}));
+                }
+            }
             "goto_title" => {
                 self.screen = Screen::Title;
                 self.run = None;

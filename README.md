@@ -65,3 +65,11 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 
 ## Number Merge ફેરફાર
 - ફક્ત **બેકી (even)** સંખ્યાઓ. નવા tools: **Swap (⇄)** અને **Swap 4 (✣)** — દરેકના 2 free, પછી rewarded ad અથવા 💎100 (1 use) / 💎200 (2 uses). આ 💎 વિકલ્પ 2048 ના Undo/Hint માં પણ છે.
+
+## 👥 Friends rooms (Stage 1)
+- Title → **Friends**: Create a room (game: Block / 2048 / Number Merge, 3/5/10/15 min) or Join with the 7-digit code. Local Wi-Fi/hotspot only.
+- Host phone = hub (`RoomNet.kt`, port 48124, max ~150 sockets, 4-digit token, lock-out after 20 wrong codes). Each phone plays its own board; the host only collects scores and relays chat.
+- Live strip on top of the game: timer + top-3 + my rank. Tap it → dashboard (game paused, room clock runs): **Score** rank, **Speed** rank (points per minute), **Chat** (all or selected people; memory only, no database).
+- Results at the end (both rankings), host can play again. Interstitial only when leaving (15-minute global cooldown). Banner stays on every page.
+- Revive inside rooms is paused until Stage 3 (needs friends' permission).
+- Tools: `tools/` none; logic tests: `RoomLogic` (ranking) checked on the JVM; network code not yet tested on real phones.

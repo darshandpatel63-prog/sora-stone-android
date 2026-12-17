@@ -102,19 +102,19 @@ fun GameView.drawTitle(c: Canvas) {
     y += bh + 14f * u
 
     // icon row
-    val names = arrayOf("🛍", "🎯", "⚙")
-    val labels = arrayOf("Shop", "Missions", "Settings")
-    val targets = arrayOf("shop", "missions", "settings")
-    val gap = 10f * u
-    val iw = (bw - 2f * gap) / 3f
-    for (i in 0 until 3) {
+    val names = arrayOf("🛍", "🎯", "👥", "⚙")
+    val labels = arrayOf("Shop", "Missions", "Friends", "Settings")
+    val targets = arrayOf("shop", "missions", "room", "settings")
+    val gap = 8f * u
+    val iw = (bw - 3f * gap) / 4f
+    for (i in 0 until 4) {
         val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + 66f * u)
         fillRR(c, r, 16f * u, th.surfaceBg)
         strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
         textC(c, names[i], r.centerX(), r.top + 26f * u, 26f * u, th.text)
         textC(c, labels[i], r.centerX(), r.bottom - 14f * u, fit(labels[i], 10.5f * u, iw - 6f * u, true), th.muted, true)
         val tgt = targets[i]
-        addHit(r) { ui = tgt }
+        addHit(r) { if (tgt == "room") roomOpen() else ui = tgt }
         if (i == 1) badge(c, r.right - 8f * u, r.top + 8f * u, claimableCount())
     }
     y += 66f * u + 14f * u

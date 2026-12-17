@@ -816,3 +816,19 @@ fn chess_session_commands_and_ads() {
     assert!(!s2.load_chess(&saved));
     assert!(s2.load_chess("garbage"));
 }
+
+#[test]
+fn room_break_interstitial_uses_global_cooldown() {
+    let t0 = 1_800_000_000_000i64;
+    let mut s = Session::new("", t0, "2026-12-17");
+    let has = |s: &mut Session, now: i64| {
+        let v: serde_json::Value =
+            serde_json::from_str(&s.call("room_break", &json!({}), now, "2026-12-17")).unwrap();
+        v["events"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|x| x["t"] == "interstitial"))
+    };
+    assert!(has(&mut s, t0 + 1_000_000));
+    assert!(!has(&mut s, t0 + 1_100_000));
+    assert!(has(&mut s, t0 + 1_000_000 + 15 * 60_000 + 1));
+}

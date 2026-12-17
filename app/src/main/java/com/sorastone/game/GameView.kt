@@ -125,6 +125,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val g2048 = G2048Ui()
     val nm = NmUi()
     val chs = ChessUi()
+    val room = RoomUi()
+    var topInset = 0f
     var interDue = 0L
     var interReason = ""
     var interOpen = false
@@ -371,6 +373,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     /** Sends a command to the Rust core and applies the returned view model + events. */
     fun cmd(name: String, a: JSONObject = JSONObject()) {
+        if (room.playing && !room.leaving && name == "goto_title") { room.confirmLeave = true; invalidate(); return }
         val before = boardOf(run)
         val prevScreen = uiScreen
         val st = game.call(name, a)
@@ -384,6 +387,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         prevBoard = after
         handleEvents(st.optJSONArray("events"), now)
         if (name.startsWith("chess_")) chessAfterCmd()
+        roomAfterCmd()
         val reviveNow = run?.reviveOffer ?: false
         if ((uiScreen == "gameover" && prevScreen != "gameover") || (reviveNow && !prevRevive)) endOverlayAt = now + 480L
         prevRevive = reviveNow
@@ -411,7 +415,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     else sfx.play(n, e.optInt("v", 0), e.optInt("streak", 0))
                 }
                 "nm_fx", "nm_newmax", "nm_target", "nm_over" -> nmOnEvent(e, now)
-                "interstitial" -> { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
+                "interstitial" -> if (!(room.playing && room.state == "playing")) { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
                 "chess_move" -> chessOnMove(e, now)
                 "g2048_move" -> g2048.onMove(e, now)
                 "g2048_win" -> g2048.winAt = now
@@ -421,6 +425,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 "celebrate" -> celeb = Celebration(e.getString("kind"), e.getString("title"), e.optString("sub"), e.optString("amount"), now)
                 "ad_request" -> {
                     val pu = e.getString("purpose")
+                    if (room.playing && pu.contains("revive")) { if (pu == "revive") room.leaving.let { room.leaving = true; try { cmd("revive_decline") } finally { room.leaving = false } }; notice = "Revive in rooms needs your friends' permission (coming soon)"; noticeAt = now; continue }
                     if (pu.startsWith("nm_") || pu == "2048_undo" || pu == "2048_hint") offer = pu
                     else { adPurpose = pu; adStart = now }
                 }
@@ -484,7 +489,12 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 s.vel *= 0.94f
             } else s.vel = 0f
         }
+        roomEnforce()
+        val inset = roomInset()
+        topInset = inset
+        if (inset > 0f) { h -= inset; c.save(); c.translate(0f, inset) }
         when (ui) {
+            "room" -> drawRoom(c)
             "title" -> drawTitle(c)
             "play" -> drawPlay(c)
             "shop" -> drawShop(c)
@@ -495,15 +505,18 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
+        drawRoomOverlays(c)
+        if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        if (inset > 0f) drawRoomStrip(c, inset)
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || room.playing || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
 
     // ---------------------------------------------------------------- input
     fun overlayBlocking(): Boolean =
-        adPurpose != null || interOpen || offer != null || celeb != null || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
+        adPurpose != null || interOpen || offer != null || celeb != null || roomBlocking() || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
@@ -532,6 +545,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (topInset > 0f) {
+            if (e.y < topInset) { if (e.actionMasked == MotionEvent.ACTION_UP) roomStripTap(); invalidate(); return true }
+            e.offsetLocation(0f, -topInset)
+        }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) ignoreGesture = e.y > h
         if (ignoreGesture) return true // taps/swipes on the banner never reach the game
         when (e.actionMasked) {
@@ -687,6 +704,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
         if (celeb != null) { celeb = null; return true }
         if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
+        if (roomBack()) return true
         if (ui == "chess") return chessBack()
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }
