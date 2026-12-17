@@ -387,6 +387,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         val reviveNow = run?.reviveOffer ?: false
         if ((uiScreen == "gameover" && prevScreen != "gameover") || (reviveNow && !prevRevive)) endOverlayAt = now + 480L
         prevRevive = reviveNow
+        // BUG FIX: after a revive / new run the end-overlay timer must be cleared, otherwise it blocks every touch forever
+        if (!reviveNow && uiScreen != "gameover") endOverlayAt = 0L
         if (name == "new_run") {
             ui = "play"
             bursts.clear()
@@ -501,7 +503,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     // ---------------------------------------------------------------- input
     fun overlayBlocking(): Boolean =
-        adPurpose != null || interOpen || offer != null || celeb != null || (t >= endOverlayAt && endOverlayAt > 0L)
+        adPurpose != null || interOpen || offer != null || celeb != null || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
