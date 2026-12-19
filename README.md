@@ -123,3 +123,11 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - World transformations (cosmetic): fish tail in Ocean, astronaut helmet + jet flame in Space, neon glow ring in Neon, leaf cap in Forest.
 - FX: screen shake on crash / shield break, gold flash when Coin Rush begins.
 - Fix: crash panel no longer freezes on "TAP TO FLY" (stale cached state was read as a revive).
+
+## 🐦 AeroFlock — Stage D (modes & tournaments)
+
+Host picks in Friends → Create room → AeroFlock race:
+- **Score race** · **Distance race** · **Coin race** · **Friend survival** (longest alive) · **Team A vs B** (teams by join order: even/odd id; team total = sum of members' scores).
+- **Rounds 1 / 3 / 5**: more than 1 = Wi-Fi tournament. Placement points per round (10,7,5,3,2,1), cumulative table in results, champion after the last round. Revives are OFF in tournaments (host denies "Ask friends for a life").
+- Hub ranks by one reported number; each phone reports the metric of the chosen mode. Bets still pay the top individual of the final round.
+- Not tested on real phones; tournament logic lives in RoomHub (sockets) and has no automated test.

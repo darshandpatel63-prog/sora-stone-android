@@ -121,7 +121,7 @@ class Bracket(order: List<Int>, private val seed: Long) {
 
 // ============================================================================ network
 
-class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val chessBase: Int = 3, val chessInc: Int = 0, val stakeC: Int = 0, val stakeD: Int = 0, val maxPlayers: Int = 100)
+class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val chessBase: Int = 3, val chessInc: Int = 0, val stakeC: Int = 0, val stakeD: Int = 0, val maxPlayers: Int = 100, val aeroMode: String = "score", val aeroRounds: Int = 1)
 
 private fun readLine(ins: InputStream, max: Int): String? {
     val bo = ByteArrayOutputStream()
@@ -209,7 +209,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             val out = s.getOutputStream()
             if (reason.isEmpty() && h.optBoolean("peek")) {
                 val info = JSONObject().put("t", "info").put("game", settings.game).put("durMin", settings.durMin).put("allowSpec", settings.spectators)
-                    .put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD)
+                    .put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).put("mode", settings.aeroMode).put("rounds", settings.aeroRounds)
                     .put("state", state).put("n", players.size)
                 out.write((info.toString() + "\n").toByteArray()); out.flush(); s.close(); return
             }
@@ -225,7 +225,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             if (watch) specs[id] = RoomLogic.cleanName(h.optString("name")) else { players[id] = RPlayer(id, RoomLogic.cleanName(h.optString("name"))); order.add(id) }
             conns[id] = c
             Thread { writer(c) }.start()
-            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).toString())
+            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).put("mode", settings.aeroMode).put("rounds", settings.aeroRounds).toString())
             broadcastRoster()
             reader(c)
         } catch (e: Exception) { try { s.close() } catch (x: Exception) {} }
@@ -407,6 +407,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     fun chessReset() { if (settings.game == "chess" && state == "ended") { bracket = null; state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastBracket(); broadcastRoster() } }
 
     private fun lifeRequest(from: Int, p: RPlayer) {
+        if (settings.game == "aero" && settings.aeroRounds > 1) { sendTo(from, JSONObject().put("t", "life_no").put("why", "no revives in tournaments")); return }
         if (state != "playing" || !p.over || !p.connected) { sendTo(from, JSONObject().put("t", "life_no").put("why", "not available")); return }
         if ((livesUsed[from] ?: 0) >= MAX_LIVES) { sendTo(from, JSONObject().put("t", "life_no").put("why", "no extra lives left")); return }
         if (lifeReqs.containsKey(from)) return
@@ -450,12 +451,25 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         startMs = now; endMs = now + settings.durMin * 60_000L
         state = "playing"
         for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0; p.deadMs = 0 }
-        lifeReqs.clear(); livesUsed.clear()
+        lifeReqs.clear(); livesUsed.clear(); tourScored = false; tRound++
         aps.clear()
-        val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("seed", (now and 0x3fffffffL).toInt() or 1)
+        val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("mode", settings.aeroMode).put("round", tRound).put("seed", (now and 0x3fffffffL).toInt() or 1)
         for (c in conns.values) c.send(m.toString())
         onLocal(m)
         broadcastRoster()
+    }
+
+    /** Wi-Fi tournament (AeroFlock): placement points per round, cumulative; revives are off. */
+    private val tPts = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    @Volatile private var tRound = 0
+    @Volatile private var tourScored = false
+    private val TOUR_POINTS = intArrayOf(10, 7, 5, 3, 2, 1)
+
+    private fun scoreTour() {
+        if (tourScored || settings.game != "aero" || settings.aeroRounds <= 1) return
+        tourScored = true
+        val rank = RoomLogic.byScore(players.values.filter { it.connected })
+        for ((i, p) in rank.withIndex()) tPts[p.id] = (tPts[p.id] ?: 0) + TOUR_POINTS[minOf(i, TOUR_POINTS.size - 1)]
     }
 
     private fun rosterJson(): JSONObject {
@@ -466,11 +480,13 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             arr.put(JSONObject().put("i", p.id).put("n", p.name).put("s", p.score).put("o", p.over).put("ms", p.playMs).put("c", p.connected).put("k", p.staked))
         }
         val rem = if (state == "playing") (endMs - now).coerceAtLeast(0L) else 0L
+        val tp = JSONArray(); for ((id, v) in tPts) tp.put(JSONArray().put(id).put(v))
         return JSONObject().put("t", "roster").put("state", state).put("remMs", rem).put("sp", specs.size).put("players", arr)
+            .put("tr", tRound).put("trs", settings.aeroRounds).put("tp", tp)
     }
 
     /** Host: results → back to the lobby for another round. */
-    fun reset() { if (state == "ended") { state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastRoster() } }
+    fun reset() { if (state == "ended") { if (tRound >= settings.aeroRounds) { tRound = 0; tPts.clear() }; state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastRoster() } }
 
     fun broadcastRoster() {
         val j = rosterJson()
@@ -505,6 +521,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 if (now >= endMs || live.all { it.over }) {
                     for (p in players.values) if (!p.over) { p.endedAt = now; p.playMs = (minOf(now, endMs) - startMs).coerceAtLeast(0L) }
                     state = "ended"
+                    scoreTour()
                     payout(RoomLogic.byScore(players.values.filter { it.connected && it.staked }).firstOrNull()?.id ?: -1)
                 }
             }

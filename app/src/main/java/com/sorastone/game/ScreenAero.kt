@@ -41,6 +41,7 @@ class AeroUi {
     var flashAt = 0L
     var lastFlapSnd = 0L
     var flashCol = 0
+    var runStartT = 0L
 }
 
 /** Another player's bird in a Wi-Fi room (same seed = same obstacles, so only distance + height are needed). */
@@ -84,7 +85,7 @@ fun GameView.aeroStartRoom(seed: Int) {
     cmd("af_start", args("seed" to seed, "grace" to 1.5))
     val a = aero
     a.screen = "play"; a.stage = 0; a.paused = false; a.hold = false; a.flap = false; a.active = false
-    a.parts.clear(); a.lastWorld = -1; a.target = 50f; a.ghosts.clear(); a.lastAp = 0L
+    a.parts.clear(); a.lastWorld = -1; a.target = 50f; a.ghosts.clear(); a.lastAp = 0L; a.runStartT = t
     a.v = game.aeroStep(0, false, false, 50f)
     a.lastT = t
 }
@@ -92,7 +93,14 @@ fun GameView.aeroStartRoom(seed: Int) {
 fun GameView.aeroRoomLocal(): Pair<Long, Boolean> {
     val v = aero.v ?: return 0L to false
     val running = game.state.getJSONObject("aero").getBoolean("running")
-    return v.optLong("score") to (aero.stage >= 1 && !running)
+    // The reported number depends on the room mode (host-chosen); the hub ranks by it.
+    val metric = when (room.aeroMode) {
+        "distance" -> v.optLong("dist")
+        "coins" -> v.optLong("coins")
+        "survival" -> ((if (aero.stage >= 1) aero.overAt else t) - aero.runStartT) / 100L
+        else -> v.optLong("score")
+    }
+    return metric to (aero.stage >= 1 && !running)
 }
 
 fun GameView.aeroGhosts(m: JSONObject) {
@@ -615,7 +623,13 @@ private fun GameView.drawBackdropHud(c: Canvas, top: Float) {
 }
 
 private fun GameView.drawHud(c: Canvas, v: JSONObject, top: Float) {
-    textC(c, fmt(v.getLong("score")), w / 2f, top / 2f, 28f * u, Color.WHITE, true)
+    val inR = room.playing && !room.spectator
+    val big = if (inR) aeroRoomLocal().first else v.getLong("score")
+    textC(c, if (inR && room.aeroMode == "survival") "${big / 10}s" else fmt(big), w / 2f, top / 2f - (if (inR) 5f * u else 0f), if (inR) 24f * u else 28f * u, Color.WHITE, true)
+    if (inR) {
+        val cap = if (room.aeroMode == "team") { val ta = room.players.filter { it.id % 2 == 0 }.sumOf { it.score }; val tb = room.players.filter { it.id % 2 == 1 }.sumOf { it.score }; "A $ta · B $tb · you ${if (room.myId % 2 == 0) "A" else "B"}" } else aeroModeLabel(room.aeroMode) + (if (room.tourRounds > 1) " · R${room.tourRound}/${room.tourRounds}" else "")
+        textC(c, cap, w / 2f, top - 8f * u, 10f * u, al(Color.WHITE, 0.85f), true)
+    }
     textL(c, "🪙 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
     val pb = RectF(w - 46f * u, 6f * u, w - 8f * u, top - 6f * u)
     if (!(room.playing && !room.spectator)) { fillRR(c, pb, 10f * u, al(Color.WHITE, 0.18f)); textC(c, "❚❚", pb.centerX(), pb.centerY(), 14f * u, Color.WHITE, true) }
