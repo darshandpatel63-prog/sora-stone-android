@@ -2135,7 +2135,11 @@ impl Session {
                 } else {
                     (self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0xaef0
                 };
-                self.aero_run = Some(AeroRun::new(&self.aero, seed));
+                let mut run = AeroRun::new(&self.aero, seed);
+                if let Some(g) = args.get("grace").and_then(|v| v.as_f64()) {
+                    run.set_grace(g);
+                }
+                self.aero_run = Some(run);
                 self.aero_last = None;
                 self.aero_double_ok = false;
             }

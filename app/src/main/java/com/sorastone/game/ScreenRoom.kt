@@ -14,7 +14,7 @@ import kotlin.math.min
 
 // ============================================================================ state
 
-val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket")
+val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race")
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
 val ROOM_CHESS_TC = listOf(1, 3, 4, 5, 6, 7) // indexes into CH_TC (Bullet 1+0 … Rapid 10+5)
@@ -79,6 +79,7 @@ class RoomUi {
     var life = 0 // 0 none · 1 asking · 2 allowed (watch ad) · 3 denied
     var lifeMsg = ""
     var lifeOk = false
+    var seed = 1
     var lifeAd = false
     val asks = ArrayList<Pair<Int, String>>()
     var lastSnapAt = 0L
@@ -89,10 +90,10 @@ class RoomUi {
 
 private fun GameView.rm(): RoomUi = room
 
-fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; else -> "play" }
+fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; "aero" -> "aero"; else -> "play" }
 
 /** Height of the live-ranking strip (drawn above every game screen while a room game is running). */
-fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm")) 34f * u else 0f
+fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm" || ui == "aero")) 34f * u else 0f
 
 fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator || room.chessActive()) && (room.asks.isNotEmpty() || room.dash || room.confirmLeave || room.picker || room.deadPrompt || (room.state == "ended" && room.game != "chess"))
 
@@ -210,7 +211,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         }
         "reject" -> { r.msg = m.optString("reason", "Rejected"); r.joining = false; roomCleanup(false) }
         "closed" -> { if (r.role == 2) { roomEndStake(true); r.msg = "The host closed the room."; roomExitToMenu() } }
-        "start" -> { r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
+        "start" -> { r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
         "bracket" -> {
             val a = m.getJSONArray("rounds"); val rs = ArrayList<List<BRow>>()
             for (i in 0 until a.length()) { val ra = a.getJSONArray(i); val row = ArrayList<BRow>(); for (k in 0 until ra.length()) { val o = ra.getJSONObject(k); row.add(BRow(o.getInt("m"), o.getInt("a"), o.getInt("b"), o.getInt("w"), o.getBoolean("s"))) }; rs.add(row) }
@@ -230,6 +231,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "life_no" -> { r.life = 3; r.lifeMsg = "Not this time: " + m.optString("why"); r.deadPrompt = true }
         "life_ask" -> if (r.playing && !r.spectator && r.asks.none { it.first == m.optInt("rid") }) r.asks.add(m.optInt("rid") to m.optString("n"))
         "life_done" -> r.asks.removeAll { it.first == m.optInt("rid") }
+        "aps" -> aeroGhosts(m)
         "snap" -> { val b = m.optJSONObject("b"); if (b != null) r.snaps[m.optInt("id")] = b }
         "roster" -> {
             val a = m.getJSONArray("players")
@@ -272,6 +274,7 @@ private fun GameView.roomBeginGame() {
     when (r.game) {
         "2048" -> { g2048.reset(); r_leaving { cmd("2048_open"); cmd("2048_new") }; ui = "g2048" }
         "nm" -> { nm.reset(); r_leaving { cmd("nm_open"); cmd("nm_new") }; ui = "nm" }
+        "aero" -> { r_leaving { aeroStartRoom(r.seed) }; ui = "aero" }
         else -> { r_leaving { cmd("new_run", args("mode" to "zen")) }; ui = "play" }
     }
     roomReport(true)
@@ -280,6 +283,7 @@ private fun GameView.roomBeginGame() {
 private fun GameView.roomLocal(): Pair<Long, Boolean> = when (room.game) {
     "2048" -> game.state.getJSONObject("g2048").let { it.getLong("score") to it.getBoolean("over") }
     "nm" -> game.state.getJSONObject("nm").let { it.getLong("score") to it.getBoolean("over") }
+    "aero" -> aeroRoomLocal()
     else -> (run?.score ?: 0L) to (uiScreen == "gameover" || run?.reviveOffer == true)
 }
 
@@ -290,6 +294,7 @@ fun GameView.roomReport(force: Boolean) {
     val (score, over) = roomLocal()
     val now = SystemClock.uptimeMillis()
     if (!force && score == r.lastScore && over == r.lastOver && now - r.lastReport < 1500L) return
+    if (!force && r.game == "aero" && !over && now - r.lastReport < 700L) return
     r.lastScore = score; r.lastOver = over; r.lastReport = now
     val m = JSONObject().put("t", "score").put("score", score).put("over", over)
     r.hub?.handle(0, m) ?: r.client?.send(m)
@@ -311,6 +316,7 @@ private fun GameView.roomSnap(): JSONObject {
             for (i in 0 until a.length()) { arr.put(a.getLong(i)); lab.put(l.getString(i)) }
             o.put("c", arr).put("l", lab).put("score", st.getString("scoreLabel")).put("w", st.getInt("cols"))
         }
+        "aero" -> { o.put("c", org.json.JSONArray()).put("score", aeroRoomLocal().first).put("y", aero.v?.optDouble("y") ?: 50.0).put("d", aero.v?.optInt("dist") ?: 0) }
         else -> {
             val arr = org.json.JSONArray(); val b = run?.board; if (b != null) for (v in b) arr.put(v)
             o.put("c", arr).put("score", run?.score ?: 0L).put("w", 9)
@@ -331,6 +337,7 @@ private fun GameView.roomLifeUsed() {
 
 private fun GameView.roomAskLife() {
     val r = room
+    if (r.game == "aero" && aero.v?.optBoolean("revived") == true) { notice = "One revive per player per match"; noticeAt = SystemClock.uptimeMillis(); return }
     r.life = 1; r.lifeMsg = "Asking your friends…"
     val m = JSONObject().put("t", "life_req")
     r.hub?.handle(0, m) ?: r.client?.send(m)
@@ -342,6 +349,7 @@ private fun GameView.roomStartLifeAd() {
     when (r.game) {
         "2048" -> cmd("2048_revive")
         "nm" -> cmd("nm_life")
+        "aero" -> cmd("af_revive")
         else -> cmd("request_ad", args("purpose" to "revive"))
     }
 }
@@ -493,7 +501,7 @@ fun GameView.drawRoom(c: Canvas) {
             var y = 84f * u
             textL(c, "GAME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
             for ((i, g) in ROOM_GAMES.withIndex()) { rChip(c, RectF(cx - bw / 2f, y + i * 46f * u, cx + bw / 2f, y + i * 46f * u + 40f * u), g.second, r.game == g.first) { r.game = g.first } }
-            y += 4 * 46f * u + 6f * u
+            y += ROOM_GAMES.size * 46f * u + 6f * u
             if (r.game == "chess") {
                 textL(c, "CLOCK", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
                 val cw3 = (bw - 2f * 8f * u) / 3f
@@ -914,6 +922,7 @@ private fun GameView.drawNativeStrip(c: Canvas, th: ThemeData) {
 
 private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeData) {
     val g = sn.optString("g")
+    if (g == "aero") { aeroSnapDraw(c, sn, box); return }
     val cells = sn.getJSONArray("c")
     if (g == "chess") {
         val cth = CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)]

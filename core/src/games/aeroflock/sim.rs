@@ -69,6 +69,8 @@ struct Coin {
 
 pub struct Run {
     rng: Rng,
+    /// Separate stream for Coin Rush waves so the obstacle layout depends on the seed only.
+    rush_rng: Rng,
     pub seed: u32,
     skills: Vec<&'static str>,
     chirp_coin_mul: f64,
@@ -133,6 +135,7 @@ impl Run {
             .map_or(0.0, |s| s.cd * cdm);
         Run {
             rng: Rng::new(seed ^ 0xa3e0_f10c),
+            rush_rng: Rng::new(seed ^ 0x51ed_270b),
             seed,
             chirp_coin_mul: ch.map_or(0.0, |c| c.coin_mul),
             chirp_magnet: ch.map_or(0.0, |c| c.magnet),
@@ -365,8 +368,8 @@ impl Run {
     }
 
     fn rush_wave(&mut self) {
-        let pat = self.rng.below(3);
-        let cy = 25.0 + self.rng.next() * 50.0;
+        let pat = self.rush_rng.below(3);
+        let cy = 25.0 + self.rush_rng.next() * 50.0;
         match pat {
             0 => {
                 for k in 0..8 {
@@ -575,6 +578,11 @@ impl Run {
         self.invuln = inv;
         self.since_spawn = 0.0;
         self.spacing = self.spacing.max(40.0);
+    }
+
+    /// Start-of-match protection (rooms): the bird cannot crash for `s` seconds.
+    pub fn set_grace(&mut self, s: f64) {
+        self.invuln = s.clamp(0.0, 3.0);
     }
 
     /// One revival (rewarded ad, or room consent + ad). Returns false if not allowed.

@@ -35,7 +35,12 @@ class AeroUi {
     val parts = ArrayList<FloatArray>() // x, y, vx, vy, life, seed
     var top = 0f
     var s = 1f
+    val ghosts = HashMap<Int, Ghost>()
+    var lastAp = 0L
 }
+
+/** Another player's bird in a Wi-Fi room (same seed = same obstacles, so only distance + height are needed). */
+class Ghost(var d: Double, var y: Double, var over: Boolean, var at: Long, var vd: Double)
 
 private val PIPE_BODY = intArrayOf(0xFF3FA34D.toInt(), 0xFF6B4A2B.toInt(), 0xFFE0705A.toInt(), 0xFF6A5ACD.toInt(), 0xFFFF2BD6.toInt())
 private val PIPE_CAP = intArrayOf(0xFF2E7D37.toInt(), 0xFF4E3720.toInt(), 0xFFB5483A.toInt(), 0xFF3F338F.toInt(), 0xFF9A1B86.toInt())
@@ -67,6 +72,73 @@ private fun GameView.aeroStart() {
     a.screen = "play"; a.stage = 0; a.paused = false; a.hold = true; a.flap = false; a.active = false
     a.parts.clear(); a.lastWorld = -1; a.target = 50f
     a.v = game.aeroStep(0, false, false, 50f)
+    a.lastT = t
+}
+
+/** Room race: same seed for everybody, 1.5 s start protection, no wallet payout, no solo end panel. */
+fun GameView.aeroStartRoom(seed: Int) {
+    cmd("af_start", args("seed" to seed, "grace" to 1.5))
+    val a = aero
+    a.screen = "play"; a.stage = 0; a.paused = false; a.hold = false; a.flap = false; a.active = false
+    a.parts.clear(); a.lastWorld = -1; a.target = 50f; a.ghosts.clear(); a.lastAp = 0L
+    a.v = game.aeroStep(0, false, false, 50f)
+    a.lastT = t
+}
+
+fun GameView.aeroRoomLocal(): Pair<Long, Boolean> {
+    val v = aero.v ?: return 0L to false
+    val running = game.state.getJSONObject("aero").getBoolean("running")
+    return v.optLong("score") to (aero.stage >= 1 && !running)
+}
+
+fun GameView.aeroGhosts(m: JSONObject) {
+    val arr = m.optJSONArray("p") ?: return
+    val now = android.os.SystemClock.uptimeMillis()
+    for (i in 0 until arr.length()) {
+        val e = arr.getJSONArray(i)
+        val id = e.getInt(0)
+        if (id == room.myId) continue
+        val d = e.getDouble(1); val y = e.getDouble(2); val o = e.getDouble(3) > 0.5
+        val g = aero.ghosts[id]
+        if (g == null) aero.ghosts[id] = Ghost(d, y, o, now, 35.0)
+        else {
+            val dt = (now - g.at) / 1000.0
+            if (dt > 0.05 && d >= g.d) g.vd = ((d - g.d) / dt).coerceIn(0.0, 80.0)
+            g.d = d; g.y = y; g.over = o; g.at = now
+        }
+    }
+}
+
+/** Spectator thumbnail of someone's AeroFlock run. */
+fun GameView.aeroSnapDraw(c: Canvas, sn: JSONObject, box: RectF) {
+    fillP.shader = LinearGradient(0f, box.top, 0f, box.bottom, Color.parseColor("#6cc7ff"), Color.parseColor("#d8f1ff"), Shader.TileMode.CLAMP)
+    c.drawRect(box, fillP); fillP.shader = null
+    val y = sn.optDouble("y", 50.0).toFloat()
+    aeroBird(c, box.left + box.width() * 0.3f, box.top + (100f - y) / 100f * box.height(), min(box.width(), box.height()) * 0.07f, Color.parseColor("#c98b4a"), t / 80f)
+    textC(c, "${sn.optInt("d")} m", box.centerX(), box.bottom - 10f * u, 12f * u, Color.WHITE, true)
+}
+
+private fun GameView.drawGhosts(c: Canvas, s: Float, top: Float, myDist: Double) {
+    val now = android.os.SystemClock.uptimeMillis()
+    val list = aero.ghosts.entries.sortedBy { Math.abs(it.value.d - myDist) }.take(14)
+    for ((id, g) in list) {
+        val age = ((now - g.at) / 1000.0).coerceAtMost(0.6)
+        val d = g.d + (if (g.over) 0.0 else g.vd * age)
+        val x = ((BIRD_X + (d - myDist)) * s).toFloat()
+        val y = top + (100f - g.y.toFloat()) * s
+        val col = Color.HSVToColor(floatArrayOf(((id * 47) % 360).toFloat(), 0.35f, 0.95f))
+        val name = room.players.firstOrNull { it.id == id }?.name ?: "?"
+        val al0 = if (g.over) 0.18f else 0.38f
+        if (x > -16f * u && x < w + 16f * u) {
+            aeroBird(c, x, y, 2.3f * s, col, now / 70f, al0)
+            textC(c, name.take(7), x, y - 4.6f * s, 10f * u, al(Color.WHITE, al0 + 0.25f), true)
+        } else {
+            val ex = if (x < 0f) 12f * u else w - 12f * u
+            val ey = y.coerceIn(top + 12f * u, h - 12f * u)
+            circle(c, ex, ey, 9f * u, al(col, 0.45f))
+            textC(c, name.take(1).uppercase(), ex, ey, 10f * u, al(Color.WHITE, 0.8f), true)
+        }
+    }
 }
 
 private fun GameView.toWorldY(y: Float): Float = (100f - (y - aero.top) / aero.s).coerceIn(0f, 100f)
@@ -84,13 +156,14 @@ fun GameView.aeroDown(x: Float, y: Float): Boolean {
 
 fun GameView.aeroMove(y: Float) { aero.target = toWorldY(y) }
 
-fun GameView.aeroPause() { if (ui == "aero" && aero.screen == "play" && aero.stage == 0) aero.paused = true }
+fun GameView.aeroPause() { if (!(room.playing && !room.spectator) && ui == "aero" && aero.screen == "play" && aero.stage == 0) aero.paused = true }
 
 fun GameView.aeroBack(): Boolean {
     val a = aero
+    if (room.playing && !room.spectator && ui == "aero") { room.confirmLeave = true; return true }
     when (a.screen) {
         "play" -> when (a.stage) {
-            0 -> a.paused = !a.paused
+            0 -> if (room.playing && !room.spectator) room.confirmLeave = true else a.paused = !a.paused
             1 -> { cmd("af_finish"); a.stage = 2 }
             else -> { cmd("af_break"); cmd("af_quit"); a.screen = "menu" }
         }
@@ -390,12 +463,21 @@ private fun GameView.drawAeroPlay(c: Canvas) {
     var v = a.v
     val dtMs = (t - a.lastT).coerceIn(0L, 50L).toInt()
     a.lastT = t
-    if (a.stage == 0 && !a.paused && !a.hold) {
+    val inRoom = room.playing && !room.spectator
+    if (a.stage == 0 && !a.paused && !a.hold && !overlayBlocking() && !(inRoom && room.state != "playing")) {
         v = game.aeroStep(dtMs, a.flap, a.active, a.target)
         a.flap = false; a.active = false
         a.v = v
         aeroHandleEvents(v)
-        if (v.optBoolean("over")) { a.stage = 1; a.overAt = t }
+        if (v.optBoolean("over")) { a.stage = 1; a.overAt = t; if (inRoom) roomReport(true) }
+        if (inRoom) {
+            roomReport(false)
+            if (t - a.lastAp > 200L) {
+                a.lastAp = t
+                val m = JSONObject().put("t", "ap").put("d", v.optDouble("dist")).put("y", v.optDouble("y")).put("o", v.optBoolean("over"))
+                room.hub?.handle(0, m) ?: room.client?.send(m)
+            }
+        }
     } else if (a.stage == 1 && d.getBoolean("running")) {
         // revived by rewarded ad: freeze until the player taps
         a.stage = 0; a.hold = true; v?.put("over", false)
@@ -436,6 +518,7 @@ private fun GameView.drawAeroPlay(c: Canvas) {
         circle(c, cx, cy, 1.3f * s * pulse, Color.parseColor("#FFE082"))
     }
 
+    if (inRoom) drawGhosts(c, s, top, v.optDouble("dist"))
     // ---- bird + trail
     val bx = BIRD_X * s
     val by = top + (100f - v.getDouble("y").toFloat()) * s
@@ -475,7 +558,7 @@ private fun GameView.drawAeroPlay(c: Canvas) {
     // ---- overlays
     if (a.hold && a.stage == 0) { dimBox(c, 0.25f); textC(c, "TAP TO FLY", w / 2f, h * 0.45f, 26f * u, Color.WHITE, true) }
     if (a.paused) drawAeroPause(c)
-    if (a.stage >= 1 && t - a.overAt > 450L) drawAeroEnd(c, v)
+    if (a.stage >= 1 && t - a.overAt > 450L && !inRoom) drawAeroEnd(c, v)
 }
 
 private fun GameView.dimBox(c: Canvas, alpha: Float) { fillP.shader = null; fillP.color = al(Color.BLACK, alpha); c.drawRect(0f, 0f, w, h, fillP) }
@@ -488,9 +571,8 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, top: Float) {
     textC(c, fmt(v.getLong("score")), w / 2f, top / 2f, 28f * u, Color.WHITE, true)
     textL(c, "🪙 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
     val pb = RectF(w - 46f * u, 6f * u, w - 8f * u, top - 6f * u)
-    fillRR(c, pb, 10f * u, al(Color.WHITE, 0.18f))
-    textC(c, "❚❚", pb.centerX(), pb.centerY(), 14f * u, Color.WHITE, true)
-    addHit(pb) { aero.paused = true }
+    if (!(room.playing && !room.spectator)) { fillRR(c, pb, 10f * u, al(Color.WHITE, 0.18f)); textC(c, "❚❚", pb.centerX(), pb.centerY(), 14f * u, Color.WHITE, true) }
+    if (!(room.playing && !room.spectator)) addHit(pb) { aero.paused = true }
     textR(c, "${v.getInt("dist")} m", w - 54f * u, top / 2f, 12f * u, al(Color.WHITE, 0.85f), true)
     if (v.optBoolean("phoenix")) textL(c, "🔥", 12f * u, top + 14f * u, 15f * u, Color.WHITE)
 }

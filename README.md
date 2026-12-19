@@ -107,3 +107,12 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Wallet reward is small: max 40 🪙 per run, 150 🪙 per day.
 - Chess menu: the separate "Two phones · Wi-Fi" card was removed; Friends → Create room → Chess is the one way.
 - Not yet: Wi-Fi multiplayer for AeroFlock (Stage B), sounds/voices per bird, transformations.
+
+## 🐦 AeroFlock — Stage B (Wi-Fi rooms)
+
+- Friends → Create room → **🐦 AeroFlock race** (host picks duration, spectators, bets like other games).
+- Host sends one shared **seed** at start → every phone simulates the same obstacles (loadouts never change the layout). 1.5 s start protection.
+- Others' birds are drawn **dimmed** at their real relative distance (edge markers when off-screen). Positions: players send ~5 Hz, host relays ONE batched message every 250 ms (max 60 entries) → no N×N flood.
+- Live top-3 strip, dashboard, chat, spectators (mini view), results, bets: same room system as the other games.
+- Crash = out for this match. "Ask friends for a life" → friends Allow → then rewarded ad → revive (1 per run). Room runs pay no wallet coins.
+- Not yet tested on real phones / many players.

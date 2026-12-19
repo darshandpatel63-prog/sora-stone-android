@@ -236,3 +236,29 @@ fn save_roundtrip_and_repair() {
     assert_eq!(y.best_score, 5);
     let _ = d;
 }
+
+#[test]
+fn room_grace_protects_start_and_same_seed_gives_same_obstacles() {
+    let s = save_with(&[], "");
+    let mut a = Run::new(&s, 99);
+    a.set_grace(1.5);
+    let inp = Input::default();
+    for _ in 0..60 {
+        a.step(1.0 / 60.0, &inp); // 1 s without flapping: floor contact must not kill
+    }
+    assert!(!a.over);
+    let mut b = Run::new(&s, 99);
+    for _ in 0..600 {
+        let mut i2 = Input::default();
+        i2.flap = true;
+        b.step(1.0 / 60.0, &i2);
+    }
+    let mut c = Run::new(&save_with(&["magnet"], "dot"), 99);
+    for _ in 0..600 {
+        let mut i2 = Input::default();
+        i2.flap = true;
+        c.step(1.0 / 60.0, &i2);
+    }
+    // obstacle layout depends only on the seed, never on loadout
+    assert_eq!(b.view()["obs"], c.view()["obs"]);
+}

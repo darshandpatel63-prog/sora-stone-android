@@ -178,6 +178,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             server = ss
             Thread { acceptLoop(ss) }.start()
             Thread { ticker() }.start()
+            Thread { apLoop() }.start()
             true
         } catch (e: Exception) { false }
     }
@@ -261,6 +262,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val p = players[from]
         val who = p?.name ?: specs[from] ?: return
         when (m.optString("t")) {
+            "ap" -> if (p != null && state == "playing" && settings.game == "aero") aps[from] = doubleArrayOf(m.optDouble("d"), m.optDouble("y"), if (m.optBoolean("o")) 1.0 else 0.0)
             "score" -> if (p != null && state == "playing") { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
             "snap" -> if (p != null) {
                 val b = m.optJSONObject("b") ?: return
@@ -449,7 +451,8 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         state = "playing"
         for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0; p.deadMs = 0 }
         lifeReqs.clear(); livesUsed.clear()
-        val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now)
+        aps.clear()
+        val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("seed", (now and 0x3fffffffL).toInt() or 1)
         for (c in conns.values) c.send(m.toString())
         onLocal(m)
         broadcastRoster()
@@ -474,6 +477,22 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val line = j.toString()
         for (c in conns.values) c.send(line)
         onLocal(j)
+    }
+
+    /** AeroFlock ghost positions: players send ~5 Hz, the host relays ONE batched message every 250 ms (never N×N spam). */
+    private val aps = java.util.concurrent.ConcurrentHashMap<Int, DoubleArray>()
+
+    private fun apLoop() {
+        while (!closed) {
+            try { Thread.sleep(250) } catch (e: InterruptedException) { break }
+            if (state != "playing" || settings.game != "aero" || aps.isEmpty()) continue
+            val arr = org.json.JSONArray()
+            for ((id, v) in aps.entries.sortedByDescending { it.value[0] }.take(60)) arr.put(org.json.JSONArray().put(id).put(v[0]).put(v[1]).put(v[2]))
+            val m = JSONObject().put("t", "aps").put("p", arr)
+            val line = m.toString()
+            for (c in conns.values) c.send(line)
+            onLocal(m)
+        }
     }
 
     private fun ticker() {
