@@ -1007,3 +1007,19 @@ fn aeroflock_revive_needs_pending_ad() {
             .unwrap()
     );
 }
+
+#[test]
+fn aeroflock_view_running_flips_false_on_crash_after_sync() {
+    let mut s = Session::new("", 3_000_000, "2026-12-19");
+    let call = |s: &mut Session, c: &str, a: Value| -> Value {
+        serde_json::from_str(&s.call(c, &a, 3_000_001, "2026-12-19")).unwrap()
+    };
+    let v = call(&mut s, "af_start", json!({"seed": 4}));
+    assert_eq!(v["aero"]["running"], true);
+    for _ in 0..400 {
+        s.aero_step(0.016, false, false, 50.0);
+    }
+    // cached state is stale until a command refreshes it
+    let v = call(&mut s, "af_sync", json!({}));
+    assert_eq!(v["aero"]["running"], false);
+}

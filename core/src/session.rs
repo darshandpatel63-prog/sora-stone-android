@@ -2201,6 +2201,8 @@ impl Session {
                 }
             }
             "cancel_ad" => self.pending_ad = None,
+            // "sync": no-op that just refreshes the view/state on the UI side
+            "sync" => {}
             _ => {}
         }
     }

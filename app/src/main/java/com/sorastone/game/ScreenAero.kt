@@ -37,6 +37,10 @@ class AeroUi {
     var s = 1f
     val ghosts = HashMap<Int, Ghost>()
     var lastAp = 0L
+    var shakeAt = 0L
+    var flashAt = 0L
+    var lastFlapSnd = 0L
+    var flashCol = 0
 }
 
 /** Another player's bird in a Wi-Fi room (same seed = same obstacles, so only distance + height are needed). */
@@ -436,17 +440,50 @@ private fun GameView.aeroSetLoadout(slots: List<String>, chirp: String) {
 
 // ============================================================================ play
 
+private fun GameView.aeroBirdIndex(): Int {
+    val id = asave.getString("bird")
+    return ad.getJSONObject("cat").arr("birds").objs().indexOfFirst { it.getString("id") == id }.coerceAtLeast(0)
+}
+
+/** Cosmetic world transformations: fish in the ocean, astronaut in space, glow in neon, leaf cap in the forest. */
+private fun GameView.aeroForm(c: Canvas, wi: Int, cx: Float, cy: Float, r: Float, alpha: Float) {
+    when (wi) {
+        2 -> { // fish tail + fin + bubbles
+            val tail = android.graphics.Path()
+            tail.moveTo(cx - r * 1.0f, cy); tail.lineTo(cx - r * 1.9f, cy - r * 0.8f + sin(t / 90f) * r * 0.2f); tail.lineTo(cx - r * 1.9f, cy + r * 0.8f + sin(t / 90f) * r * 0.2f); tail.close()
+            fillP.shader = null; fillP.color = al(Color.parseColor("#FF8A65"), alpha); c.drawPath(tail, fillP)
+            circle(c, cx + r * 0.1f, cy - r * 1.0f, r * 0.35f, al(Color.parseColor("#FF8A65"), alpha))
+            circle(c, cx + r * 1.6f, cy - r * 1.4f - (t / 25 % 20) * 0.3f, r * 0.18f, al(Color.WHITE, 0.5f))
+        }
+        3 -> { // astronaut helmet + jet flame
+            strokeP.color = al(Color.WHITE, 0.75f * alpha); strokeP.strokeWidth = 2f * u
+            c.drawCircle(cx + r * 0.2f, cy - r * 0.1f, r * 1.45f, strokeP)
+            circle(c, cx + r * 0.0f, cy - r * 0.7f, r * 0.35f, al(Color.WHITE, 0.35f * alpha))
+            circle(c, cx - r * 1.5f, cy + r * 0.2f, r * (0.35f + 0.1f * sin(t / 50f)), al(Color.parseColor("#FF9800"), 0.8f * alpha))
+        }
+        4 -> { // neon glow
+            strokeP.color = al(Color.parseColor("#FF2BD6"), 0.55f * alpha); strokeP.strokeWidth = 3f * u
+            c.drawCircle(cx, cy, r * (1.5f + 0.1f * sin(t / 120f)), strokeP)
+        }
+        1 -> { // leaf cap
+            circle(c, cx + r * 0.1f, cy - r * 1.05f, r * 0.42f, al(Color.parseColor("#43A047"), alpha))
+        }
+    }
+}
+
 private fun GameView.aeroHandleEvents(v: JSONObject) {
     val ev = v.optJSONArray("ev") ?: return
     for (i in 0 until ev.length()) {
         when (ev.getString(i)) {
             "coin" -> if (t - aero.lastCoinSnd > 110L) { aero.lastCoinSnd = t; sfx.play("coins") }
-            "near" -> sfx.play("hint")
+            "flap" -> if (t - aero.lastFlapSnd > 120L) { aero.lastFlapSnd = t; sfx.play("af_flap") }
+            "near" -> { sfx.play("hint"); sfx.play("af_call", aeroBirdIndex()) }
             "dash", "glide" -> sfx.play("refresh")
-            "shield_break", "phoenix" -> sfx.play("bomb")
-            "rush_in" -> sfx.play("start")
-            "rush_start", "revive" -> sfx.play("celebrate")
-            "die" -> sfx.play("ch_end")
+            "shield_break", "phoenix" -> { sfx.play("bomb"); aero.shakeAt = t }
+            "rush_in" -> { sfx.play("af_rush"); aero.flashAt = t; aero.flashCol = Color.parseColor("#FFC107") }
+            "rush_start", "revive" -> { sfx.play("celebrate"); sfx.play("af_call", aeroBirdIndex()) }
+            "rush_end" -> sfx.play("af_world")
+            "die" -> { sfx.play("ch_end"); aero.shakeAt = t }
         }
     }
 }
@@ -469,7 +506,11 @@ private fun GameView.drawAeroPlay(c: Canvas) {
         a.flap = false; a.active = false
         a.v = v
         aeroHandleEvents(v)
-        if (v.optBoolean("over")) { a.stage = 1; a.overAt = t; if (inRoom) roomReport(true) }
+        if (v.optBoolean("over")) {
+            a.stage = 1; a.overAt = t
+            cmd("af_sync") // refresh the cached state NOW so "running" is false (a stale true looked like a revive)
+            if (inRoom) roomReport(true)
+        }
         if (inRoom) {
             roomReport(false)
             if (t - a.lastAp > 200L) {
@@ -478,7 +519,7 @@ private fun GameView.drawAeroPlay(c: Canvas) {
                 room.hub?.handle(0, m) ?: room.client?.send(m)
             }
         }
-    } else if (a.stage == 1 && d.getBoolean("running")) {
+    } else if (a.stage == 1 && t - a.overAt > 150L && d.getBoolean("running")) {
         // revived by rewarded ad: freeze until the player taps
         a.stage = 0; a.hold = true; v?.put("over", false)
     }
@@ -486,8 +527,11 @@ private fun GameView.drawAeroPlay(c: Canvas) {
     val wi = v.getInt("world")
     val dist = v.getDouble("dist").toFloat()
     val frac = (dist % 700f) / 700f
-    if (wi != a.lastWorld) { a.lastWorld = wi; a.worldAt = t }
+    if (wi != a.lastWorld) { if (a.lastWorld >= 0) sfx.play("af_world"); a.lastWorld = wi; a.worldAt = t }
 
+    val shk = if (t - a.shakeAt < 350L && !reduced) (1f - (t - a.shakeAt) / 350f) * 6f * u else 0f
+    c.save()
+    if (shk > 0f) c.translate(((Math.random() - 0.5) * 2 * shk).toFloat(), ((Math.random() - 0.5) * 2 * shk).toFloat())
     aeroSky(c, cat, wi, frac, top)
     drawBackdropHud(c, top)
     aeroDeco(c, wi, dist, top)
@@ -532,8 +576,11 @@ private fun GameView.drawAeroPlay(c: Canvas) {
     val tilt = (v.getDouble("vy").toFloat() * -0.35f).coerceIn(-25f, 30f)
     c.save(); c.rotate(if (rush) 0f else tilt, bx, by)
     aeroBird(c, bx, by, 2.6f * s, parseColor(bd.getString("color")), t / 70f, alpha)
+    aeroForm(c, wi, bx, by, 2.6f * s, alpha)
     c.restore()
 
+    c.restore()
+    if (t - a.flashAt < 450L) { fillP.shader = null; fillP.color = al(a.flashCol, 0.35f * (1f - (t - a.flashAt) / 450f)); c.drawRect(0f, 0f, w, h, fillP) }
     // ---- HUD
     drawHud(c, v, top)
     drawSkillButton(c, v)

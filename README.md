@@ -116,3 +116,10 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Live top-3 strip, dashboard, chat, spectators (mini view), results, bets: same room system as the other games.
 - Crash = out for this match. "Ask friends for a life" → friends Allow → then rewarded ad → revive (1 per run). Room runs pay no wallet coins.
 - Not yet tested on real phones / many players.
+
+## 🐦 AeroFlock — Stage C (sound & looks)
+
+- Synthesized sounds (no audio files): flap tick, per-bird call (pitch pattern differs per bird) on near-miss / Coin Rush, Coin Rush fanfare, world-change whoosh.
+- World transformations (cosmetic): fish tail in Ocean, astronaut helmet + jet flame in Space, neon glow ring in Neon, leaf cap in Forest.
+- FX: screen shake on crash / shield break, gold flash when Coin Rush begins.
+- Fix: crash panel no longer freezes on "TAP TO FLY" (stale cached state was read as a revive).

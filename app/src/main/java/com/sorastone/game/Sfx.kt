@@ -58,7 +58,7 @@ class Sfx {
             "ch_end" -> 900
             "g_over" -> 900
             "diamonds", "coins" -> 700
-            "bomb", "lightning", "prism" -> 800
+            "bomb", "lightning", "prism", "af_rush", "af_world" -> 800
             else -> 400
         }
         val buf = FloatArray(total * rate / 1000)
@@ -81,6 +81,10 @@ class Sfx {
             "bomb" -> { add(buf, 70f, 0, 520, 0.7f, 0, 5f); add(buf, 0f, 0, 380, 0.5f, 1, 6f) }
             "lightning" -> { add(buf, 0f, 0, 300, 0.45f, 1, 7f); add(buf, 1500f, 0, 200, 0.25f, 2, 6f); add(buf, 220f, 60, 400, 0.4f, 0, 5f) }
             "prism" -> { for (i in 0 until 6) add(buf, 520f * 2f.pow(i * 2f / 12f), i * 70, 340, 0.2f, 2, 4f) }
+            "af_flap" -> { add(buf, 0f, 0, 55, 0.09f, 1, 14f); add(buf, 240f, 0, 70, 0.08f, 0, 12f) }
+            "af_call" -> { val base = 900f + a * 110f; val dir = if (a % 2 == 0) 1f else -1f; for (i in 0 until 2 + a % 3) add(buf, base * (1f + 0.12f * i * dir), i * 70, 110, 0.2f, 2, 7f) }
+            "af_rush" -> { for (i in 0 until 7) add(buf, 523f * 2f.pow(i * 2f / 12f), i * 70, 300, 0.22f, 2, 5f) }
+            "af_world" -> { add(buf, 0f, 0, 500, 0.18f, 1, 4f); add(buf, 300f, 0, 500, 0.1f, 0, 4f) }
             "hammer" -> { add(buf, 0f, 0, 90, 0.6f, 1, 12f); add(buf, 120f, 0, 220, 0.5f, 0, 8f) }
             "coins" -> { add(buf, 1318f, 0, 120, 0.25f); add(buf, 1760f, 90, 300, 0.25f) }
             "diamonds" -> { add(buf, 1047f, 0, 140, 0.25f, 2); add(buf, 1319f, 90, 140, 0.25f, 2); add(buf, 1568f, 180, 360, 0.25f, 2) }
