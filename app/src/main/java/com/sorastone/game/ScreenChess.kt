@@ -326,7 +326,7 @@ private fun GameView.chMenu(c: Canvas, th: ChessTheme, st: JSONObject) {
     chHeader(c, th, "♟  Chess", { chessToTitle() }, true)
     val vp = RectF(0f, 56f * u, w, h)
     var y = 6f * u
-    val contentH = 640f * u + (if (s.mode == 1) 140f * u else 0f) + (if (s.tc == 9) 56f * u else 0f)
+    val contentH = 600f * u + (if (s.mode == 1) 140f * u else 0f) + (if (s.tc == 9) 56f * u else 0f)
     beginScroll(c, "chmenu", vp, vp.top + contentH)
     y += vp.top
     val colW = w - 32f * u
@@ -337,7 +337,7 @@ private fun GameView.chMenu(c: Canvas, th: ChessTheme, st: JSONObject) {
         y += 62f * u
     }
     chLabel(c, th, y, "Mode"); y += 20f * u
-    val modes = listOf(Triple("🤖", "Play vs Bot", "5 levels · works offline"), Triple("📱", "Two players · one phone", "Pass the phone"), Triple("📶", "Two phones · Local Wi-Fi", "Same Wi-Fi or hotspot · no internet play"))
+    val modes = listOf(Triple("🤖", "Play vs Bot", "5 levels · works offline"), Triple("📱", "Two players · one phone", "Pass the phone"))
     for ((i, m) in modes.withIndex()) {
         val r = RectF(16f * u, y, 16f * u + colW, y + 50f * u)
         fillRR(c, r, 14f * u, if (s.mode == i) al(th.accent, 0.22f) else th.panel)
@@ -348,9 +348,19 @@ private fun GameView.chMenu(c: Canvas, th: ChessTheme, st: JSONObject) {
         addHit(r) { s.mode = i }
         y += 58f * u
     }
+    run {
+        val fr = RectF(16f * u, y, 16f * u + colW, y + 50f * u)
+        fillRR(c, fr, 14f * u, al(th.accent, 0.12f))
+        strokeRR(c, fr, 14f * u, al(th.accent, 0.6f), 1.4f * u)
+        textC(c, "👥", fr.left + 26f * u, fr.centerY(), 22f * u, th.text)
+        textL(c, "Play with friends (Wi-Fi)", fr.left + 50f * u, fr.centerY() - 8f * u, fit("Play with friends (Wi-Fi)", 14.5f * u, colW - 64f * u, true), th.text, true)
+        textL(c, "Friends → Create room → Chess bracket", fr.left + 50f * u, fr.centerY() + 10f * u, fit("Friends → Create room → Chess bracket", 11f * u, colW - 64f * u), th.muted)
+        addHit(fr) { chessToTitle(); roomOpen() }
+        y += 58f * u
+    }
     y += 4f * u
     if (s.mode != 1) {
-        chLabel(c, th, y, if (s.mode == 2) "Your colour (host)" else "Your colour"); y += 20f * u
+        chLabel(c, th, y, "Your colour"); y += 20f * u
         val cw = (colW - 16f * u) / 3f
         for ((i, n) in listOf("⚪ White", "⚫ Black", "🎲 Random").withIndex()) chip(c, th, RectF(16f * u + i * (cw + 8f * u), y, 16f * u + i * (cw + 8f * u) + cw, y + 38f * u), n, s.color == i) { s.color = i }
         y += 50f * u

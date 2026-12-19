@@ -1,5 +1,6 @@
 //! Additional standalone puzzle games. Each game lives in its own module with its own state and
 //! save namespace so it can never touch the block-puzzle profile.
+pub mod aeroflock;
 pub mod chess;
 pub mod game_2048;
 pub mod number_merge;

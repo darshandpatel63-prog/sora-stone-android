@@ -208,6 +208,70 @@ mod android {
         make(&mut env, &out)
     }
 
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeLoadAero(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        saved: JString,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let saved = get_string(&mut env, &saved);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => {
+                s.load_aero(&saved);
+            }
+            Err(p) => {
+                p.into_inner().load_aero(&saved);
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSaveAero(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save_aero()).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    /// Light per-frame flight step: returns only the small run view (no profile / catalog JSON).
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeAeroStep(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        dt_ms: jni::sys::jint,
+        flap: jni::sys::jboolean,
+        active: jni::sys::jboolean,
+        target: jni::sys::jfloat,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "{}");
+        }
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => s.aero_step(dt_ms as f64 / 1000.0, flap != 0, active != 0, target as f64),
+            Err(p) => p.into_inner().aero_step(
+                dt_ms as f64 / 1000.0,
+                flap != 0,
+                active != 0,
+                target as f64,
+            ),
+        }))
+        .unwrap_or_else(|_| "{}".to_string());
+        make(&mut env, &out)
+    }
+
     /// Bot search. Static (no session lock) so Kotlin can run it on a worker thread without freezing the UI.
     #[no_mangle]
     pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeChessBot(

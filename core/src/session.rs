@@ -4,6 +4,7 @@
 
 use crate::catalog::*;
 use crate::engine::*;
+use crate::games::aeroflock::{self, sim::Input as AeroInput, sim::Run as AeroRun, AeroSave};
 use crate::games::chess::game::{ChessGame, MatchConfig};
 use crate::games::game_2048::{movement::Dir, Game2048};
 use crate::games::number_merge::{
@@ -22,6 +23,7 @@ enum Screen {
     Game2048,
     NumberMerge,
     Chess,
+    Aero,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -120,6 +122,11 @@ pub struct Session {
     g2048_rounds_since_ad: u32,
     nm: NumberMerge,
     chess: ChessGame,
+    aero: AeroSave,
+    aero_run: Option<AeroRun>,
+    /// Result of the last finished AeroFlock run (paid once).
+    aero_last: Option<Value>,
+    aero_double_ok: bool,
 }
 
 /// App-wide interstitial cadence: at most one every 15 minutes (record-block interstitials of Number Merge are the only exception).
@@ -166,6 +173,10 @@ impl Session {
             g2048_hint: None,
             g2048_rounds_since_ad: 0,
             chess: ChessGame::default(),
+            aero: AeroSave::default(),
+            aero_run: None,
+            aero_last: None,
+            aero_double_ok: false,
             nm: NumberMerge::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x4e4d)
                 .0,
         }
@@ -190,6 +201,33 @@ impl Session {
 
     pub fn save_chess(&self) -> String {
         self.chess.to_json()
+    }
+
+    /// Separate AeroFlock save (`sora_stone_aeroflock_v1`). True = corrupt save replaced.
+    pub fn load_aero(&mut self, saved: &str) -> bool {
+        let (a, rec) = AeroSave::from_json(saved);
+        self.aero = a;
+        rec
+    }
+
+    pub fn save_aero(&self) -> String {
+        self.aero.to_json()
+    }
+
+    /// Per-frame flight step (called through a light JNI call, not the heavy JSON command path).
+    pub fn aero_step(&mut self, dt: f64, flap: bool, active: bool, target: f64) -> String {
+        let inp = AeroInput {
+            flap,
+            active,
+            target,
+        };
+        match self.aero_run.as_mut() {
+            Some(r) => {
+                r.step(dt, &inp);
+                r.view().to_string()
+            }
+            None => "{}".to_string(),
+        }
     }
 
     pub fn save_nm(&self) -> String {
@@ -284,6 +322,7 @@ impl Session {
             c if c.starts_with("2048_") => self.cmd_2048(&c[5..], args),
             c if c.starts_with("nm_") => self.cmd_nm(&c[3..], args),
             c if c.starts_with("chess_") => self.cmd_chess(&c[6..], args),
+            c if c.starts_with("af_") => self.cmd_aero(&c[3..], args),
             "buy_tool" => self.buy_tool(args),
             c if c.starts_with("room_stake_") => self.room_stake(&c[11..], args),
             // Multiplayer room finished/left: one interstitial, same global 15-minute cadence as everywhere else.
@@ -294,6 +333,7 @@ impl Session {
                 }
             }
             "goto_title" => {
+                self.aero_run = None;
                 self.screen = Screen::Title;
                 self.run = None;
                 self.snapshot = None;
@@ -916,6 +956,16 @@ impl Session {
     }
 
     fn reward_complete(&mut self, purpose: &str) {
+        if let Some(what) = purpose.strip_prefix("af_") {
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_aero(what);
+            return;
+        }
         if let Some(what) = purpose.strip_prefix("nm_") {
             if self.pending_ad.as_deref() != Some(purpose) {
                 return;
@@ -2024,8 +2074,9 @@ impl Session {
         let mut g2048_view = self.g2048.view();
         g2048_view["hint"] = self.g2048_hint.map_or(Value::Null, |d| json!(d));
         json!({
-            "screen": match self.screen { Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048", Screen::NumberMerge=>"nm", Screen::Chess=>"chess" },
+            "screen": match self.screen { Screen::Aero=>"aero", Screen::Title=>"title", Screen::Playing=>"playing", Screen::GameOver=>"gameover", Screen::Game2048=>"g2048", Screen::NumberMerge=>"nm", Screen::Chess=>"chess" },
             "chess": self.chess.view(self.now),
+            "aero": self.aero_view(),
             "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
@@ -2043,5 +2094,219 @@ impl Session {
             },
             "run": run, "snapshot": snap, "events": self.events,
         })
+    }
+}
+
+// ---------------------------------------------------------------- AeroFlock Arena
+impl Session {
+    fn aero_view(&self) -> Value {
+        json!({
+            "save": serde_json::to_value(&self.aero).unwrap_or(Value::Null),
+            "last": self.aero_last,
+            "doubleOk": self.aero_double_ok,
+            "cat": aeroflock::catalog_json(),
+            "dailyLeft": (aeroflock::DAILY_COIN_CAP - self.aero_paid_today()).max(0),
+            "runCap": aeroflock::RUN_COIN_CAP,
+            "running": self.aero_run.as_ref().map_or(false, |r| !r.over),
+        })
+    }
+
+    fn aero_paid_today(&self) -> i64 {
+        if self.aero.paid_date == self.date {
+            self.aero.paid_today
+        } else {
+            0
+        }
+    }
+
+    fn cmd_aero(&mut self, cmd: &str, args: &Value) {
+        match cmd {
+            "open" => {
+                self.screen = Screen::Aero;
+                self.run = None;
+                self.snapshot = None;
+                if self.profile.last_interstitial_at_ms == 0 {
+                    self.profile.last_interstitial_at_ms = self.now;
+                }
+            }
+            "start" => {
+                let seed = if i(args, "seed") != 0 {
+                    i(args, "seed") as u32
+                } else {
+                    (self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0xaef0
+                };
+                self.aero_run = Some(AeroRun::new(&self.aero, seed));
+                self.aero_last = None;
+                self.aero_double_ok = false;
+            }
+            "quit" => {
+                self.aero_run = None;
+            }
+            "finish" => self.aero_finish(),
+            "break" => {
+                if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+                    self.profile.last_interstitial_at_ms = self.now;
+                    self.ev(json!({"t":"interstitial","reason":"AeroFlock · results"}));
+                }
+            }
+            "buy" => self.aero_buy(s(args, "kind"), s(args, "id")),
+            "equip" => {
+                let id = s(args, "id").to_string();
+                match s(args, "kind") {
+                    "bird" if self.aero.birds.contains(&id) => self.aero.bird = id,
+                    "skin" if self.aero.skins.contains(&id) => self.aero.skin = id,
+                    _ => {}
+                }
+                self.sound("tap");
+            }
+            "loadout" => {
+                let slots: Vec<String> = args
+                    .get("slots")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .map(|x| x.as_str().unwrap_or("").to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let ch = s(args, "chirp").to_string();
+                match aeroflock::validate_loadout(&self.aero, &slots, &ch) {
+                    Ok(()) => {
+                        self.aero.slots = slots;
+                        self.aero.chirp = ch;
+                        self.sound("tap");
+                    }
+                    Err(m) => {
+                        self.sound("soft");
+                        self.notice(&m);
+                    }
+                }
+            }
+            "revive" => {
+                let ok = self
+                    .aero_run
+                    .as_ref()
+                    .map_or(false, |r| r.over && !r.revived);
+                if ok {
+                    self.request_nm_ad("af_revive");
+                }
+            }
+            "double" => {
+                if self.aero_double_ok {
+                    self.request_nm_ad("af_double");
+                }
+            }
+            "cancel_ad" => self.pending_ad = None,
+            _ => {}
+        }
+    }
+
+    fn aero_buy(&mut self, kind: &str, id: &str) {
+        let (c, d) = match aeroflock::price(kind, id) {
+            Some(p) => p,
+            None => return,
+        };
+        let owned = match kind {
+            "bird" => self.aero.birds.iter().any(|x| x == id),
+            "chirp" => self.aero.chirps.iter().any(|x| x == id),
+            _ => self.aero.skins.iter().any(|x| x == id),
+        };
+        if owned {
+            return;
+        }
+        // Legendary items carry only a diamond price; everything else only a coin price.
+        if d > 0 {
+            if self.profile.diamonds < d {
+                self.sound("soft");
+                self.notice("Not enough 💎");
+                return;
+            }
+            self.profile.diamonds -= d;
+        } else {
+            if c <= 0 || self.profile.coins < c {
+                self.sound("soft");
+                self.notice("Not enough 🪙");
+                return;
+            }
+            self.profile.coins -= c;
+        }
+        match kind {
+            "bird" => self.aero.birds.push(id.to_string()),
+            "chirp" => self.aero.chirps.push(id.to_string()),
+            _ => self.aero.skins.push(id.to_string()),
+        }
+        self.sound(if d > 0 { "diamonds" } else { "coins" });
+        self.notice("Unlocked!");
+    }
+
+    fn aero_finish(&mut self) {
+        if self.aero_last.is_some() {
+            return;
+        }
+        let (score, dist, coins, near, rushes, reward) = match self.aero_run.as_ref() {
+            Some(r) if r.over => (
+                r.score(),
+                r.dist as i64,
+                r.coins(),
+                r.near_misses,
+                r.rushes,
+                r.reward_coins(),
+            ),
+            _ => return,
+        };
+        let new_best = score > self.aero.best_score;
+        self.aero.best_score = self.aero.best_score.max(score);
+        self.aero.best_dist = self.aero.best_dist.max(dist);
+        self.aero.runs += 1;
+        if self.aero.paid_date != self.date {
+            self.aero.paid_date = self.date.clone();
+            self.aero.paid_today = 0;
+        }
+        let pay = reward.min((aeroflock::DAILY_COIN_CAP - self.aero.paid_today).max(0));
+        self.aero.paid_today += pay;
+        self.aero.total_coins += coins;
+        self.profile.coins += pay;
+        self.aero_double_ok = pay > 0;
+        self.aero_last = Some(json!({
+            "score": score, "dist": dist, "coins": coins, "near": near, "rushes": rushes,
+            "reward": pay, "newBest": new_best, "best": self.aero.best_score, "doubled": false,
+        }));
+        if pay > 0 {
+            self.sound("coins");
+        }
+    }
+
+    fn grant_aero(&mut self, what: &str) {
+        match what {
+            "revive" => {
+                if let Some(r) = self.aero_run.as_mut() {
+                    if r.revive() {
+                        self.sound("celebrate");
+                    }
+                }
+            }
+            "double" => {
+                if !self.aero_double_ok {
+                    return;
+                }
+                let pay = self
+                    .aero_last
+                    .as_ref()
+                    .and_then(|v| v.get("reward"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                // Doubling is bounded by the same daily cap.
+                let extra = pay.min((aeroflock::DAILY_COIN_CAP - self.aero.paid_today).max(0));
+                self.aero.paid_today += extra;
+                self.profile.coins += extra;
+                self.aero_double_ok = false;
+                if let Some(l) = self.aero_last.as_mut() {
+                    l["reward"] = json!(pay + extra);
+                    l["doubled"] = json!(true);
+                }
+                self.sound("coins");
+            }
+            _ => {}
+        }
     }
 }

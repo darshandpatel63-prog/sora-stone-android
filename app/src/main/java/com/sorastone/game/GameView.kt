@@ -125,6 +125,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val g2048 = G2048Ui()
     val nm = NmUi()
     val chs = ChessUi()
+    val aero = AeroUi()
     val room = RoomUi()
     var topInset = 0f
     var interDue = 0L
@@ -502,6 +503,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "g2048" -> drawG2048(c)
             "nm" -> drawNm(c)
             "chess" -> drawChess(c)
+            "aero" -> drawAero(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
@@ -509,7 +511,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -576,6 +578,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (ui == "g2048" && !g2048.blocking() && !overlayBlocking() && hits.none { it.r.contains(e.x, e.y) }) {
                     dragMode = 4; g2048.swipeFired = false
                 }
+                if (dragMode == 0 && ui == "aero" && aeroDown(e.x, e.y)) dragMode = 8
                 if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
@@ -588,6 +591,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     2 -> updateHover(e.x, e.y)
                     6 -> nmMove(e.x, e.y)
                     7 -> chessMove(e.x, e.y)
+                    8 -> aeroMove(e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -616,6 +620,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     4 -> {}
                     6 -> nmUp(e.x, e.y)
                     7 -> chessUp(e.x, e.y)
+                    8 -> {}
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -697,6 +702,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (ui == "g2048") g2048.paused = true
         nm.path.clear()
         chessOnPause()
+        aeroPause()
     }
 
     /** Android back button. Returns true when consumed. */
@@ -706,6 +712,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
         if (roomBack()) return true
         if (ui == "chess") return chessBack()
+        if (ui == "aero") return aeroBack()
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }
             if (nm.confirm != 0) { nm.confirm = 0; return true }

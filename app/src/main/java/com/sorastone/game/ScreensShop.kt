@@ -26,7 +26,8 @@ private fun JSONArray.strings(): List<String> = (0 until length()).map { getStri
 fun GameView.drawShop(c: Canvas) {
     val th = theme
     val top = drawHeader(c, "Shop")
-    tabs(c, top, listOf("Themes", "Frames", "Blocks"), shopTab) { shopTab = it }
+    tabs(c, top, listOf("Themes", "Frames", "Blocks", "🐦 Birds", "✨ Skins", "🐣 Chirps"), shopTab) { shopTab = it }
+    if (shopTab >= 3) { drawAeroShop(c, top + 44f * u); return }
     val cat = game.catalog
     val category = when (shopTab) { 0 -> "theme"; 1 -> "frame"; else -> "palette" }
     val items: List<ShopEntry> = when (shopTab) { 0 -> cat.themes; 1 -> cat.frames; else -> cat.palettes }

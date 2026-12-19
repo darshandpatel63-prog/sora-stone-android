@@ -24,6 +24,8 @@ fun adCopy(p: String): Pair<String, String> = when {
     p == "nm_shuffle" -> "Shuffle 🔀" to "Rearranges the tiles so new groups appear"
     p == "nm_remove" -> "Remove tool 🔨" to "Remove any single tile"
     p == "nm_bomb" -> "Bomb 💣" to "Blast a 3×3 area"
+    p == "af_revive" -> "Second Wind 🐦" to "Keep flying from where you crashed"
+    p == "af_double" -> "2× wallet reward" to "Doubles this run's coin reward (daily cap applies)"
     p == "2048_undo" -> "Extra Undo ↶" to "Take back your last 2048 move"
     p == "2048_hint" -> "Extra Hint 💡" to "Shows a good swipe direction"
     p == "2048_revive" -> "Extra Life ❤️" to "Clears the smallest tiles so you can keep going"

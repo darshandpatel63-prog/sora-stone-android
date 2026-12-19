@@ -98,3 +98,12 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - The stake is locked (taken out of the wallet into escrow, Rust `room_stake_*`) when you enter the room. **Winner takes the pot** (stake × players): highest score in score games, champion in the chess bracket.
 - Refund: leaving the lobby before the start, the host closing the room, or the host cancelling mid-game refunds the others. Leaving/disconnecting/closing the app after the start = stake lost. Playing again asks for a new stake.
 - Economy safety: settling is capped by what was staked × max players and only works with an open escrow; the escrow is not saved, so it cannot be duplicated. Remaining risk: no server — a modified app can lie about the winner (documented; treat bets as friendly).
+
+## 🐦 AeroFlock Arena (Stage A — solo)
+
+- Rust: `core/src/games/aeroflock/` (catalog = data tables, `sim.rs` = 60 Hz deterministic flight + Coin Rush state machine, loadout validator, save `sora_stone_aeroflock_v1`). Commands `af_*`; fast per-frame JNI `nativeAeroStep`.
+- Kotlin: `ScreenAero.kt` (menu, flying canvas, Loadout = Bird Skill Collection 3 slots + 1 Chirplet, results, revive/2× ads).
+- Shop: Birds / Skins / Chirps tabs. Legendary items = 💎 only; higher tiers cost more 💎.
+- Wallet reward is small: max 40 🪙 per run, 150 🪙 per day.
+- Chess menu: the separate "Two phones · Wi-Fi" card was removed; Friends → Create room → Chess is the one way.
+- Not yet: Wi-Fi multiplayer for AeroFlock (Stage B), sounds/voices per bird, transformations.

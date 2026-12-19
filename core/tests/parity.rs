@@ -2,7 +2,7 @@
 //! Parity tests: expected values were produced by running the ORIGINAL TypeScript engine
 //! (see tools/ref_values.md for how to regenerate them).
 
-use serde_json::json;
+use serde_json::{json, Value};
 use sora_core::engine::*;
 use sora_core::pieces::{shape_index, shapes};
 use sora_core::profile::{month_key, week_key, Profile};
@@ -895,4 +895,115 @@ fn room_stake_lock_refund_settle_forfeit() {
     let (c3, _, e3) = bal(&mut s, "room_stake_forfeit", json!({}));
     assert_eq!(c3, c - 20);
     assert_eq!(e3, json!([0, 0]));
+}
+
+#[test]
+fn aeroflock_buy_equip_run_finish_and_caps() {
+    let mut s = Session::new("", 1_000_000, "2026-12-19");
+    let call = |s: &mut Session, c: &str, a: Value, t: i64| -> Value {
+        serde_json::from_str(&s.call(c, &a, t, "2026-12-19")).unwrap()
+    };
+    call(&mut s, "af_open", json!({}), 1_000_000);
+    // cannot afford: nothing changes, wallet intact
+    let v = call(
+        &mut s,
+        "af_buy",
+        json!({"kind":"bird","id":"falcon"}),
+        1_000_001,
+    );
+    assert!(!v["aero"]["save"]["birds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b == "falcon"));
+    // legendary needs diamonds only (coins are never enough)
+    s.profile.coins = 1_000_000;
+    s.profile.diamonds = 0;
+    let v = call(
+        &mut s,
+        "af_buy",
+        json!({"kind":"bird","id":"phoenix"}),
+        1_000_002,
+    );
+    assert!(!v["aero"]["save"]["birds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b == "phoenix"));
+    s.profile.diamonds = 40;
+    let c0 = s.profile.coins;
+    let v = call(
+        &mut s,
+        "af_buy",
+        json!({"kind":"bird","id":"phoenix"}),
+        1_000_003,
+    );
+    assert!(v["aero"]["save"]["birds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b == "phoenix"));
+    assert_eq!(v["profile"]["diamonds"], 0);
+    assert_eq!(v["profile"]["coins"], c0);
+    // loadout: owned skills ok, two actives refused
+    s.profile.coins = 100_000;
+    for b in ["swallow", "falcon"] {
+        call(&mut s, "af_buy", json!({"kind":"bird","id":b}), 1_000_004);
+    }
+    let v = call(
+        &mut s,
+        "af_loadout",
+        json!({"slots":["dash","glide",""],"chirp":""}),
+        1_000_005,
+    );
+    assert_eq!(v["aero"]["save"]["slots"][1], "");
+    let v = call(
+        &mut s,
+        "af_loadout",
+        json!({"slots":["dash","lucky_coins","phoenix_flame"],"chirp":""}),
+        1_000_006,
+    );
+    assert_eq!(v["aero"]["save"]["slots"][0], "dash");
+    // a run: never flap -> dies; finish pays once, within the caps
+    call(&mut s, "af_start", json!({"seed": 9}), 1_000_010);
+    for _ in 0..400 {
+        s.aero_step(0.016, false, false, 50.0);
+    }
+    let w0 = s.profile.coins;
+    let v = call(&mut s, "af_finish", json!({}), 1_000_020);
+    let r1 = v["aero"]["last"]["reward"].as_i64().unwrap();
+    assert!(r1 <= 40);
+    let v = call(&mut s, "af_finish", json!({}), 1_000_021);
+    assert_eq!(
+        v["profile"]["coins"].as_i64().unwrap(),
+        w0 + r1,
+        "paid once"
+    );
+    assert_eq!(v["aero"]["save"]["runs"], 1);
+}
+
+#[test]
+fn aeroflock_revive_needs_pending_ad() {
+    let mut s = Session::new("", 2_000_000, "2026-12-19");
+    let call = |s: &mut Session, c: &str, a: Value| -> Value {
+        serde_json::from_str(&s.call(c, &a, 2_000_001, "2026-12-19")).unwrap()
+    };
+    call(&mut s, "af_start", json!({"seed": 4}));
+    for _ in 0..400 {
+        s.aero_step(0.016, false, false, 50.0);
+    }
+    // reward without a requested ad grants nothing
+    call(&mut s, "reward_complete", json!({"purpose":"af_revive"}));
+    assert!(
+        serde_json::from_str::<Value>(&s.aero_step(0.016, false, false, 50.0)).unwrap()["over"]
+            .as_bool()
+            .unwrap()
+    );
+    call(&mut s, "af_revive", json!({}));
+    call(&mut s, "reward_complete", json!({"purpose":"af_revive"}));
+    assert!(
+        !serde_json::from_str::<Value>(&s.aero_step(0.016, false, false, 50.0)).unwrap()["over"]
+            .as_bool()
+            .unwrap()
+    );
 }

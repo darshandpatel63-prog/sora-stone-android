@@ -15,6 +15,9 @@ object NativeCore {
     @JvmStatic external fun nativeSaveNm(handle: Long): String
     @JvmStatic external fun nativeLoadChess(handle: Long, saved: String, nowMs: Long)
     @JvmStatic external fun nativeSaveChess(handle: Long): String
+    @JvmStatic external fun nativeLoadAero(handle: Long, saved: String)
+    @JvmStatic external fun nativeSaveAero(handle: Long): String
+    @JvmStatic external fun nativeAeroStep(handle: Long, dtMs: Int, flap: Boolean, active: Boolean, target: Float): String
     @JvmStatic external fun nativeChessBot(fen: String, level: Int, seed: Long): String
     @JvmStatic external fun nativeDestroy(handle: Long)
     @JvmStatic external fun nativeCatalog(): String

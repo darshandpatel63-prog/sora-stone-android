@@ -66,17 +66,17 @@ fun GameView.drawTitle(c: Canvas) {
     val cx = w / 2f
     drawWalletAt(c, w - 12f * u, 26f * u)
 
-    textC(c, "SORA", cx, h * 0.12f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
-    textC(c, "STONE", cx, h * 0.12f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "block puzzle · 2048 · merge · chess", cx, h * 0.12f + 92f * u, 14f * u, th.muted)
+    textC(c, "SORA", cx, h * 0.085f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
+    textC(c, "STONE", cx, h * 0.085f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
+    textC(c, "block puzzle · 2048 · merge · chess · flight", cx, h * 0.085f + 92f * u, 14f * u, th.muted)
 
     val bw = min(w - 48f * u, 320f * u)
-    var y = h * 0.12f + 124f * u
-    val bh = 44f * u
+    var y = h * 0.085f + 108f * u
+    val bh = 40f * u
 
     val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, zen, "▶  ZEN MODE", th.accent, th.accentText, true, 18f * u) { cmd("new_run", args("mode" to "zen")) }
-    y += bh + 9f * u
+    y += bh + 8f * u
 
     val done = game.derived.getBoolean("dailyDone")
     val daily = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
@@ -84,22 +84,27 @@ fun GameView.drawTitle(c: Canvas) {
     val label = if (done) "🌸  DAILY CALM  ✓ done" else "🌸  DAILY CALM · streak $streak"
     button(c, daily, label, th.surfaceBg, th.text, true, 16f * u) { cmd("new_run", args("mode" to "daily")) }
     strokeRR(c, daily, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 9f * u
+    y += bh + 8f * u
 
     val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
     strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 9f * u
+    y += bh + 8f * u
 
     val gnm = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gnm, "🧩  Number Merge", th.surfaceBg, th.text, true, 16f * u) { cmd("nm_open"); ui = "nm" }
     strokeRR(c, gnm, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 9f * u
+    y += bh + 8f * u
 
     val gch = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gch, "♟  Chess", th.surfaceBg, th.text, true, 16f * u) { chessOpen() }
     strokeRR(c, gch, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 14f * u
+    y += bh + 8f * u
+
+    val gae = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, gae, "🐦  AeroFlock Arena", th.surfaceBg, th.text, true, 16f * u) { aeroOpen() }
+    strokeRR(c, gae, bh / 2.6f, th.surfaceBorder, 2f * u)
+    y += bh + 12f * u
 
     // icon row
     val names = arrayOf("🛍", "🎯", "👥", "⚙")
@@ -108,20 +113,20 @@ fun GameView.drawTitle(c: Canvas) {
     val gap = 8f * u
     val iw = (bw - 3f * gap) / 4f
     for (i in 0 until 4) {
-        val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + 66f * u)
+        val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + 58f * u)
         fillRR(c, r, 16f * u, th.surfaceBg)
         strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
-        textC(c, names[i], r.centerX(), r.top + 26f * u, 26f * u, th.text)
-        textC(c, labels[i], r.centerX(), r.bottom - 14f * u, fit(labels[i], 10.5f * u, iw - 6f * u, true), th.muted, true)
+        textC(c, names[i], r.centerX(), r.top + 22f * u, 24f * u, th.text)
+        textC(c, labels[i], r.centerX(), r.bottom - 12f * u, fit(labels[i], 10.5f * u, iw - 6f * u, true), th.muted, true)
         val tgt = targets[i]
         addHit(r) { if (tgt == "room") roomOpen() else ui = tgt }
         if (i == 1) badge(c, r.right - 8f * u, r.top + 8f * u, claimableCount())
     }
-    y += 66f * u + 14f * u
+    y += 58f * u + 12f * u
 
     // rewarded diamond ladder strip
     val lad = game.derived.getJSONObject("ladder")
-    val strip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 46f * u)
+    val strip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 42f * u)
     if (lad.getBoolean("canWatch")) {
         button(c, strip, "▶ Watch ad  +${lad.getInt("nextReward")} 💎   (${lad.getInt("step") + 1}/3)", al(th.accent, 0.16f), th.text, true, 14f * u) {
             cmd("request_ad", args("purpose" to "watch_diamonds"))
@@ -130,13 +135,13 @@ fun GameView.drawTitle(c: Canvas) {
         fillRR(c, strip, strip.height() / 2.6f, al(th.divider, 0.18f))
         textC(c, "💎 ladder resets in ${minutesText(lad.getLong("cooldownMs"))}", strip.centerX(), strip.centerY(), 13f * u, th.muted, true)
     }
-    y += 56f * u
-    val coinStrip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u)
+    y += 50f * u
+    val coinStrip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 36f * u)
     button(c, coinStrip, "▶ Watch ad  +40 🪙", al(th.accent, 0.10f), th.text, true, 13f * u) {
         cmd("request_ad", args("purpose" to "watch_coins"))
     }
 
-    textC(c, "BEST  " + fmt(prof.getLong("bestZenScore")), cx, h - 26f * u, 13f * u, th.muted, true)
+    if (y + 36f * u < h - 24f * u) textC(c, "BEST  " + fmt(prof.getLong("bestZenScore")), cx, h - 12f * u, 12f * u, th.muted, true)
 }
 
 // ============================================================================ settings
