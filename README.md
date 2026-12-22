@@ -131,3 +131,19 @@ Host picks in Friends → Create room → AeroFlock race:
 - **Rounds 1 / 3 / 5**: more than 1 = Wi-Fi tournament. Placement points per round (10,7,5,3,2,1), cumulative table in results, champion after the last round. Revives are OFF in tournaments (host denies "Ask friends for a life").
 - Hub ranks by one reported number; each phone reports the metric of the chosen mode. Bets still pay the top individual of the final round.
 - Not tested on real phones; tournament logic lives in RoomHub (sockets) and has no automated test.
+
+## 🎲 નવી 6 games + missions + room ફિક્સ (v1.1)
+
+| Game | Rust | Kotlin | Room (Friends → Create room) |
+|---|---|---|---|
+| Ludo / ISTO / Snakes & Ladders / UNO | `core/src/games/table/` (`Engine` trait, host authoritative) | `ScreenTable*.kt` | Host ફોન રેફરી; ખેલાડીઓ `tact` મોકલે, `tview` મળે; spectator ને public view |
+| Bottle Flip | `core/src/games/bottle/` | `ScreenBottle.kt` | સરખા seed પર score race (`ranked`) |
+| Gravity Flip | `core/src/games/gravity/` | `ScreenGravity.kt` | સરખા seed પર score race (`ranked`) |
+
+- Commands: `tb_*` (table), `bf_*` (bottle), `gf_*` (gravity), `gm_claim`, `x_catalog` → `core/src/session/ext.rs`. JNI: `nativeLoadX/nativeSaveX/nativeSim`.
+- Saves (નવા namespace): `sora_stone_x_v1` (keys `table`, `bottle`, `gravity`). જૂના save બદલાયા નથી; `Profile.gm` serde default.
+- Missions: `core/src/gmissions.rs` — દરેક game ના 6 missions (3 daily · 2 weekly · 1 monthly) + "Collect all". UI: Missions → 🎮 Games. Daily Calm ની જગ્યાએ **Daily Challenges** picker (દરેક game નો પોતાનો daily, +12 🪙).
+- Economy: table games AI સામે જીત 4/8/12 🪙 (level 1/2/3), હાર 1 🪙, દૈનિક cap 100; Bottle 20/run, 100/day; Gravity 30/run, 120/day. Rooms માં coins નહીં (ફક્ત bet). Legendary = ફક્ત 💎.
+- Room fix: peek-client ની stale "lost" event હવે અવગણાય છે (`RoomClient` identity + peek પછી internal close), roster `ep` (epoch) થી જૂનો roster start પછી lobby માં પાછો નથી ધકેલતો. Spectator: Friends → 👀 Watch a room, "Room already started" પર "Watch instead".
+- Performance: `Sfx` હવે અલગ HandlerThread પર (AeroFlock touch lag), `Game.call` ની save debounce (800 ms) + `onPause` માં save.
+- ISTO: Ashta-Chamma જેવો profile; અસલ ગુજરાતી ISTO નિયમો user પાસે confirm કરવાના બાકી (`custom` mode માં toggles).

@@ -127,6 +127,12 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val chs = ChessUi()
     val aero = AeroUi()
     val room = RoomUi()
+    val tbl = TableUi()
+    val bf = BottleUi()
+    val gf = GravityUi()
+    var hubTab = 0
+    var dailyPick = false
+    var gmSel = 0
     var topInset = 0f
     var interDue = 0L
     var interReason = ""
@@ -405,7 +411,19 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         invalidate()
     }
 
-    private fun handleEvents(evs: JSONArray?, now: Long) {
+    /** Extension command (tb_/bf_/gf_/gm_): applies sounds/notices/ads, refreshes the mirrored state. */
+    fun xcmd(name: String, a: JSONObject = JSONObject()): JSONObject {
+        val out = game.x(name, a)
+        val now = SystemClock.uptimeMillis()
+        val ev = out.optJSONArray("events") ?: out.optJSONObject("view")?.optJSONArray("events")
+        refresh()
+        handleEvents(ev, now)
+        applySettings()
+        invalidate()
+        return out
+    }
+
+    fun handleEvents(evs: JSONArray?, now: Long) {
         if (evs == null) return
         for (i in 0 until evs.length()) {
             val e = evs.getJSONObject(i)
@@ -504,6 +522,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "nm" -> drawNm(c)
             "chess" -> drawChess(c)
             "aero" -> drawAero(c)
+            "hub" -> drawHub(c)
+            "table" -> drawTable(c)
+            "bottle" -> drawBottle(c)
+            "gravity" -> drawGravity(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
@@ -511,7 +533,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -579,6 +601,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     dragMode = 4; g2048.swipeFired = false
                 }
                 if (dragMode == 0 && ui == "aero" && aeroDown(e.x, e.y)) dragMode = 8
+                if (dragMode == 0 && ui == "bottle" && !overlayBlocking() && bottleDown(e.x, e.y)) dragMode = 9
+                if (dragMode == 0 && ui == "gravity" && !overlayBlocking() && gravDown(e.x, e.y)) dragMode = 10
                 if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
@@ -592,6 +616,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     6 -> nmMove(e.x, e.y)
                     7 -> chessMove(e.x, e.y)
                     8 -> aeroMove(e.y)
+                    9 -> bottleMove(e.x, e.y)
+                    10 -> gravMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -621,6 +647,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     6 -> nmUp(e.x, e.y)
                     7 -> chessUp(e.x, e.y)
                     8 -> {}
+                    9 -> bottleUp(e.x, e.y)
+                    10 -> gravUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -631,7 +659,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel()
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel()
                 invalidate()
             }
         }
@@ -703,16 +731,23 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         nm.path.clear()
         chessOnPause()
         aeroPause()
+        bottlePause()
+        gravPause()
     }
 
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
+        if (dailyPick) { dailyPick = false; return true }
         if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
         if (celeb != null) { celeb = null; return true }
         if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
         if (roomBack()) return true
         if (ui == "chess") return chessBack()
         if (ui == "aero") return aeroBack()
+        if (ui == "table") return tableBack()
+        if (ui == "bottle") return bottleBack()
+        if (ui == "gravity") return gravBack()
+        if (ui == "hub") { ui = "title"; return true }
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }
             if (nm.confirm != 0) { nm.confirm = 0; return true }

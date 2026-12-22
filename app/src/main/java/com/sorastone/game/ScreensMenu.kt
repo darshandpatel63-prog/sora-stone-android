@@ -27,6 +27,7 @@ fun GameView.claimableCount(): Int {
         if (x.getLong("lifetimeProgress") >= x.getLong("nextMilestone")) n++
     }
     if (game.derived.getBoolean("loginCanClaim")) n++
+    n += gmClaimable()
     return n
 }
 
@@ -68,43 +69,49 @@ fun GameView.drawTitle(c: Canvas) {
 
     textC(c, "SORA", cx, h * 0.085f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
     textC(c, "STONE", cx, h * 0.085f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "block puzzle · 2048 · merge · chess · flight", cx, h * 0.085f + 92f * u, 14f * u, th.muted)
+    textC(c, "block · 2048 · merge · chess · flight · board games", cx, h * 0.085f + 92f * u, 14f * u, th.muted)
 
     val bw = min(w - 48f * u, 320f * u)
     var y = h * 0.085f + 108f * u
-    val bh = 40f * u
+    val bh = 35f * u
 
     val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, zen, "▶  ZEN MODE", th.accent, th.accentText, true, 18f * u) { cmd("new_run", args("mode" to "zen")) }
-    y += bh + 8f * u
+    y += bh + 6f * u
 
-    val done = game.derived.getBoolean("dailyDone")
+    val gmDaily = game.state.optJSONObject("x")?.optJSONObject("gm")?.optJSONArray("daily")
+    var dn = if (game.derived.getBoolean("dailyDone")) 1 else 0
+    var dt = 1
+    if (gmDaily != null) for (i in 0 until gmDaily.length()) { dt++; if (gmDaily.getJSONObject(i).optBoolean("done")) dn++ }
     val daily = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    val streak = prof.getInt("dailyStreak")
-    val label = if (done) "🌸  DAILY CALM  ✓ done" else "🌸  DAILY CALM · streak $streak"
-    button(c, daily, label, th.surfaceBg, th.text, true, 16f * u) { cmd("new_run", args("mode" to "daily")) }
+    button(c, daily, "🎯  DAILY CHALLENGES  $dn/$dt", th.surfaceBg, th.text, true, 15f * u) { dailyPick = true }
     strokeRR(c, daily, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 8f * u
+    y += bh + 6f * u
 
     val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
     strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 8f * u
+    y += bh + 6f * u
 
     val gnm = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gnm, "🧩  Number Merge", th.surfaceBg, th.text, true, 16f * u) { cmd("nm_open"); ui = "nm" }
     strokeRR(c, gnm, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 8f * u
+    y += bh + 6f * u
 
     val gch = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gch, "♟  Chess", th.surfaceBg, th.text, true, 16f * u) { chessOpen() }
     strokeRR(c, gch, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 8f * u
+    y += bh + 6f * u
 
     val gae = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, gae, "🐦  AeroFlock Arena", th.surfaceBg, th.text, true, 16f * u) { aeroOpen() }
     strokeRR(c, gae, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 12f * u
+    y += bh + 6f * u
+
+    val ghub = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, ghub, "🎲  More games · Ludo · UNO · Flip", th.surfaceBg, th.text, true, 15f * u) { ui = "hub" }
+    strokeRR(c, ghub, bh / 2.6f, th.surfaceBorder, 2f * u)
+    y += bh + 8f * u
 
     // icon row
     val names = arrayOf("🛍", "🎯", "👥", "⚙")
@@ -142,6 +149,7 @@ fun GameView.drawTitle(c: Canvas) {
     }
 
     if (y + 36f * u < h - 24f * u) textC(c, "BEST  " + fmt(prof.getLong("bestZenScore")), cx, h - 12f * u, 12f * u, th.muted, true)
+    if (dailyPick) drawDailyPicker(c)
 }
 
 // ============================================================================ settings

@@ -144,7 +144,7 @@ fun GameView.drawTaskRow(c: Canvas, y: Float, t0: JSONObject, claimId: String, r
 fun GameView.drawMissions(c: Canvas) {
     val th = theme
     val top = drawHeader(c, "Missions")
-    tabs(c, top, listOf("Login", "Goals", "Daily", "Weekly", "Monthly"), missionTab) { missionTab = it }
+    tabs(c, top, listOf("Login", "Goals", "Daily", "Weekly", "Monthly", "🎮 Games"), missionTab) { missionTab = it }
     val viewport = RectF(0f, top + 44f * u, w, h)
     when (missionTab) {
         0 -> drawLogin(c, viewport)
@@ -167,11 +167,18 @@ fun GameView.drawMissions(c: Canvas) {
             }
             endScroll(c)
         }
+        5 -> drawGameMissions(c, viewport)
         else -> {
             val key = when (missionTab) { 2 -> "tasks"; 3 -> "weeklyTasks"; else -> "monthlyTasks" }
             val a = prof.getJSONArray(key)
-            beginScroll(c, "m$missionTab", viewport, a.length() * 120f * u + 10f * u)
-            var y = viewport.top
+            val ready = (0 until a.length()).map { a.getJSONObject(it) }.filter { !it.getBoolean("claimed") && it.getLong("progress") >= it.getLong("target") }
+            val cb = RectF(12f * u, viewport.top, w - 12f * u, viewport.top + 38f * u)
+            button(c, cb, "Collect all" + if (ready.isNotEmpty()) " (${ready.size})" else "", th.accent, th.accentText, ready.isNotEmpty(), 13f * u) {
+                for (tk in ready) cmd("claim_task", args("id" to tk.getString("id")))
+            }
+            val vp2 = RectF(0f, viewport.top + 44f * u, w, viewport.bottom)
+            beginScroll(c, "m$missionTab", vp2, a.length() * 120f * u + 10f * u)
+            var y = vp2.top
             for (i in 0 until a.length()) {
                 val tk = a.getJSONObject(i)
                 y += drawTaskRow(c, y, tk, tk.getString("id"), "+${tk.getInt("rewardCoins")} 🪙 +${tk.getInt("rewardDiamonds")} 💎", true)

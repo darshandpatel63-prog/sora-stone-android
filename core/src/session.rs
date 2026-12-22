@@ -15,6 +15,8 @@ use crate::profile::Profile;
 use crate::rng::{date_seed, Rng};
 use serde_json::{json, Map, Value};
 
+mod ext;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
     Title,
@@ -127,6 +129,8 @@ pub struct Session {
     /// Result of the last finished AeroFlock run (paid once).
     aero_last: Option<Value>,
     aero_double_ok: bool,
+    ext: ext::Ext,
+    gm_last_merges: i64,
 }
 
 /// App-wide interstitial cadence: at most one every 15 minutes (record-block interstitials of Number Merge are the only exception).
@@ -177,6 +181,8 @@ impl Session {
             aero_run: None,
             aero_last: None,
             aero_double_ok: false,
+            ext: ext::Ext::default(),
+            gm_last_merges: 0,
             nm: NumberMerge::from_json("", (now_ms as u64 ^ (now_ms as u64 >> 32)) as u32 ^ 0x4e4d)
                 .0,
         }
@@ -292,6 +298,29 @@ impl Session {
         self.profile.prune_expired_trials(now_ms);
         self.events.clear();
 
+        if cmd == "x_catalog"
+            || cmd == "gm_claim"
+            || cmd.starts_with("tb_")
+            || cmd.starts_with("bf_")
+            || cmd.starts_with("gf_")
+        {
+            let out = self.cmd_ext(cmd, args);
+            // Commands that change wallet/missions also return the fresh view so the UI can refresh.
+            if cmd == "gm_claim"
+                || cmd.ends_with("_buy")
+                || cmd.ends_with("_done")
+                || cmd == "bf_finish"
+                || cmd == "gf_finish"
+            {
+                let mut o = out;
+                o["view"] = self.view();
+                return o.to_string();
+            }
+            let mut o = out;
+            o["events"] = json!(self.events);
+            return o.to_string();
+        }
+        let before = self.snap();
         if cmd == "preview" {
             return self.preview(args).to_string();
         }
@@ -359,6 +388,7 @@ impl Session {
             }
             _ => self.notice("Unknown command"),
         }
+        self.gm_hooks(&before, cmd);
         self.view().to_string()
     }
 
@@ -956,6 +986,16 @@ impl Session {
     }
 
     fn reward_complete(&mut self, purpose: &str) {
+        if let Some(what) = purpose.strip_prefix("gf_") {
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_gravity(what);
+            return;
+        }
         if let Some(what) = purpose.strip_prefix("af_") {
             if self.pending_ad.as_deref() != Some(purpose) {
                 return;
@@ -2081,6 +2121,7 @@ impl Session {
             "g2048": g2048_view,
             "profile": profile,
             "roomEscrow": [self.escrow.0, self.escrow.1],
+            "x": self.ext_view(),
             "derived": {
                 "ladder": {"canWatch":can_watch,"step":step,"nextReward":next_reward,"cooldownMs":cd},
                 "loginCanClaim": self.profile.can_claim_login(self.now, &self.date),

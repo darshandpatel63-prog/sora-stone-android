@@ -4,7 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.pow
@@ -19,7 +19,6 @@ class Sfx {
     var volume = 0.8f
     private val rate = 22050
     private val cache = HashMap<String, ShortArray>()
-    private val handler = Handler(Looper.getMainLooper())
     private var seed = 12345
 
     private fun noise(): Float {
@@ -101,6 +100,14 @@ class Sfx {
             "g_undo" -> { add(buf, 500f * semi(a), 0, 90, 0.25f, 0, 9f); add(buf, 380f * semi(a), 70, 130, 0.25f, 0, 9f) }
             "g_win" -> { val seq = floatArrayOf(523f, 659f, 784f, 1047f, 1319f, 1568f); for (i in seq.indices) add(buf, seq[i] * semi(a), i * 120, 380, 0.25f, 2, 4f) }
             "g_over" -> { add(buf, 330f * semi(a), 0, 220, 0.3f, 0, 5f); add(buf, 247f * semi(a), 200, 260, 0.3f, 0, 5f); add(buf, 165f * semi(a), 420, 420, 0.3f, 0, 4f) }
+            "tb_dice" -> { add(buf, 0f, 0, 60, 0.3f, 1, 12f); add(buf, 0f, 90, 60, 0.3f, 1, 12f); add(buf, 260f, 170, 90, 0.3f, 0, 9f) }
+            "tb_move" -> add(buf, 300f + a * 25f, 0, 70, 0.3f, 0, 10f)
+            "tb_capture" -> { add(buf, 200f, 0, 110, 0.45f, 0, 9f); add(buf, 0f, 0, 40, 0.3f, 1, 12f) }
+            "tb_card" -> add(buf, 0f, 0, 70, 0.25f, 1, 14f)
+            "bf_flip" -> { add(buf, 400f, 0, 120, 0.2f, 0, 8f); add(buf, 600f, 60, 120, 0.2f, 0, 8f) }
+            "bf_land" -> { add(buf, 140f, 0, 120, 0.5f, 0, 8f); add(buf, 0f, 0, 30, 0.2f, 1, 12f) }
+            "gf_flip" -> add(buf, 480f, 0, 70, 0.2f, 2, 9f)
+            "gf_hit" -> { add(buf, 0f, 0, 250, 0.5f, 1, 6f); add(buf, 90f, 0, 300, 0.5f, 0, 6f) }
             "celebrate" -> {
                 val seq = floatArrayOf(523f, 659f, 784f, 1047f, 784f, 1047f, 1319f)
                 for (i in seq.indices) add(buf, seq[i], i * 130, 360, 0.25f, 2, 4f)
@@ -112,8 +119,20 @@ class Sfx {
         return out
     }
 
+    // All synthesis + AudioTrack work runs on this worker thread, so a flap or coin never blocks
+    // the UI thread (this was the AeroFlock touch lag). The cache is touched only from here.
+    private val worker = HandlerThread("sfx").apply { start() }
+    private val bg = Handler(worker.looper)
+    private var active = 0
+
     fun play(name: String, a: Int = 0, b: Int = 0) {
         if (!enabled || volume <= 0.01f) return
+        val vol = volume
+        bg.post { playNow(name, a, b, vol) }
+    }
+
+    private fun playNow(name: String, a: Int, b: Int, vol: Float) {
+        if (active >= 6) return
         try {
             val key = "$name:$a:$b"
             val data = cache.getOrPut(key) { build(name, a, b) }
@@ -135,9 +154,13 @@ class Sfx {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
             track.write(data, 0, data.size)
-            track.setVolume(volume)
+            track.setVolume(vol)
             track.play()
-            handler.postDelayed({ try { track.release() } catch (e: Exception) { } }, (data.size * 1000L / rate) + 250L)
+            active++
+            bg.postDelayed({
+                try { track.release() } catch (e: Exception) { }
+                active--
+            }, (data.size * 1000L / rate) + 250L)
         } catch (e: Exception) {
             // Audio is optional – never crash the game because of it.
         }

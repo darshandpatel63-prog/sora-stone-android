@@ -17,6 +17,7 @@
 pub mod catalog;
 pub mod engine;
 pub mod games;
+pub mod gmissions;
 pub mod pieces;
 pub mod profile;
 pub mod rng;
@@ -289,6 +290,71 @@ mod android {
         .flatten()
         .unwrap_or_default();
         make(&mut env, &mv)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeLoadX(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        name: JString,
+        saved: JString,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let name = get_string(&mut env, &name);
+        let saved = get_string(&mut env, &saved);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => {
+                s.load_x(&name, &saved);
+            }
+            Err(p) => {
+                p.into_inner().load_x(&name, &saved);
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSaveX(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        name: JString,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "");
+        }
+        let name = get_string(&mut env, &name);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let out = m.lock().map(|s| s.save_x(&name)).unwrap_or_default();
+        make(&mut env, &out)
+    }
+
+    /// Light per-frame step for Bottle Flip / Gravity Flip.
+    #[no_mangle]
+    pub extern "system" fn Java_com_sorastone_game_NativeCore_nativeSim(
+        mut env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        game: JString,
+        dt_ms: jni::sys::jint,
+        arg: JString,
+    ) -> jstring {
+        if handle == 0 {
+            return make(&mut env, "{}");
+        }
+        let game = get_string(&mut env, &game);
+        let arg = get_string(&mut env, &arg);
+        let m = unsafe { &*(handle as *const Mutex<Session>) };
+        let dt = dt_ms as f64 / 1000.0;
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.lock() {
+            Ok(mut s) => s.sim_step(&game, dt, &arg),
+            Err(p) => p.into_inner().sim_step(&game, dt, &arg),
+        }))
+        .unwrap_or_else(|_| "{}".to_string());
+        make(&mut env, &out)
     }
 
     #[no_mangle]

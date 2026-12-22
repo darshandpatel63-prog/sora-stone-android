@@ -80,6 +80,7 @@ pub struct Profile {
     pub diamond_ad_ladder: DiamondLadder,
 
     pub last_interstitial_at_ms: i64,
+    pub gm: crate::gmissions::GameMissions,
     pub last_rewarded_at_ms: i64,
     pub coin_ad_at_ms: i64,
     pub sound_enabled: bool,
@@ -118,6 +119,7 @@ impl Default for Profile {
             },
             diamond_ad_ladder: DiamondLadder::default(),
             last_interstitial_at_ms: 0,
+            gm: Default::default(),
             last_rewarded_at_ms: 0,
             coin_ad_at_ms: 0,
             sound_enabled: true,
@@ -283,6 +285,7 @@ impl Profile {
     /// Reset daily/weekly/monthly missions when the calendar rolls over.
     pub fn rollover(&mut self, date_key: &str) {
         let cat = catalog();
+        self.gm.rollover(date_key);
         if self.tasks_date_key != date_key {
             self.tasks = cat.daily.clone();
             self.tasks_date_key = date_key.into();

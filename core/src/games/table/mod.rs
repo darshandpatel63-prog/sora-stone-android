@@ -1,0 +1,197 @@
+//! Shared-board / shared-table turn games (Ludo, ISTO, Snakes & Ladders, UNO).
+//!
+//! Every game is a pure, deterministic rules engine behind the `Engine` trait. The host phone owns the
+//! one authoritative engine; other phones only send actions and render `view(seat)`.
+//! The Android UI never contains rules.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub mod isto;
+pub mod ludo;
+pub mod snl;
+pub mod uno;
+
+pub trait Engine: Send {
+    /// "ludo" | "isto" | "snl" | "uno"
+    fn id(&self) -> &'static str;
+    fn seats(&self) -> usize;
+    /// Seat that must act now; None when the game is over.
+    fn current(&self) -> Option<usize>;
+    /// Apply one action of `seat`. Err(msg) when illegal / out of turn (state MUST stay unchanged).
+    /// Ok(events) = ordered list of small JSON events the UI animates / plays sounds for.
+    fn act(&mut self, seat: usize, action: &Value) -> Result<Vec<Value>, String>;
+    /// JSON view for a seat. `seat < 0` = public / spectator view (never leaks hidden info such as UNO hands).
+    fn view(&self, seat: i32) -> Value;
+    /// The AI picks ONE action for the seat returned by `current()`. level 1 easy · 2 normal · 3 expert.
+    /// Must always return a LEGAL action when the game is not over (so the host can loop `ai` → `act`).
+    fn ai(&mut self, level: u8) -> Option<Value>;
+    fn winner(&self) -> Option<usize>;
+    /// Static drawing data (board cells, snakes, ladders ...). Cached by the UI. Must not depend on game state.
+    fn geometry(&self) -> Value;
+    /// Human readable rule lines shown BEFORE the match (profile summary). English, short, <= 60 chars each.
+    fn rules(&self) -> Vec<String>;
+    /// Per-seat counters for missions after the game ends, e.g. {"captures":2,"sixes":5,"won":1}.
+    fn stats(&self, seat: usize) -> Value;
+}
+
+pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
+    match game {
+        "ludo" => Ok(Box::new(ludo::Ludo::new(cfg)?)),
+        "isto" => Ok(Box::new(isto::Isto::new(cfg)?)),
+        "snl" => Ok(Box::new(snl::Snl::new(cfg)?)),
+        "uno" => Ok(Box::new(uno::Uno::new(cfg)?)),
+        _ => Err("unknown game".into()),
+    }
+}
+
+// ------------------------------------------------------------------ cosmetics + save (shared by the 4 table games)
+
+pub const GAMES: &[&str] = &["ludo", "isto", "snl", "uno"];
+/// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
+pub const DAILY_COIN_CAP: i64 = 100;
+
+const CAT_NAMES: [[&str; 3]; 4] = [
+    ["Tokens", "Boards", "Dice"],
+    ["Tokens", "Boards", "Cowries"],
+    ["Tokens", "Boards", "Dice"],
+    ["Card backs", "Tables", "Avatars"],
+];
+const ITEM_NAMES: [[&str; 5]; 3] = [
+    ["Classic", "Jungle", "Neon", "Royal", "Dragon"],
+    ["Plain", "Wood", "Ocean", "Space", "Festival"],
+    ["Bone", "Candy", "Ruby", "Gold", "Galaxy"],
+];
+const ITEM_COLORS: [[(&str, &str); 5]; 3] = [
+    [
+        ("#e8b04a", "#b8801e"),
+        ("#58b368", "#2f7a43"),
+        ("#33e0ff", "#a24dff"),
+        ("#b5389b", "#ffcf4a"),
+        ("#ff5d3a", "#ffb03a"),
+    ],
+    [
+        ("#f1e6cc", "#d7c59a"),
+        ("#b98a58", "#8a5f33"),
+        ("#3aa7d6", "#1b6f99"),
+        ("#241b4d", "#6c4bd8"),
+        ("#ff8a3d", "#e0457b"),
+    ],
+    [
+        ("#f4ecd8", "#cdbf9b"),
+        ("#ff8fb3", "#ffd1e1"),
+        ("#d6264b", "#ff7a93"),
+        ("#e8b923", "#fff0a8"),
+        ("#5a3fd6", "#35e0d0"),
+    ],
+];
+
+pub struct Item {
+    pub id: String,
+    pub game: &'static str,
+    pub cat: usize,
+    pub idx: usize,
+    pub name: String,
+    pub rarity: u8,
+    pub coins: i64,
+    pub diamonds: i64,
+    pub c1: &'static str,
+    pub c2: &'static str,
+}
+
+pub fn items() -> Vec<Item> {
+    let mut v = vec![];
+    for (gi, g) in GAMES.iter().enumerate() {
+        for cat in 0..3 {
+            for idx in 0..5 {
+                let (coins, diamonds) = match idx {
+                    0 => (0, 0),
+                    1 => (120, 0),
+                    2 => (300, 0),
+                    3 => (700, 0),
+                    _ => (0, 40 + 10 * cat as i64),
+                };
+                v.push(Item {
+                    id: format!("{}.{}.{}", g, cat, idx),
+                    game: g,
+                    cat,
+                    idx,
+                    name: format!("{} {}", ITEM_NAMES[cat][idx], CAT_NAMES[gi][cat]),
+                    rarity: [0, 0, 1, 2, 3][idx],
+                    coins,
+                    diamonds,
+                    c1: ITEM_COLORS[cat][idx].0,
+                    c2: ITEM_COLORS[cat][idx].1,
+                });
+            }
+        }
+    }
+    v
+}
+
+pub fn price(id: &str) -> Option<(i64, i64)> {
+    items()
+        .into_iter()
+        .find(|i| i.id == id)
+        .map(|i| (i.coins, i.diamonds))
+}
+
+pub fn catalog_json() -> Value {
+    json!({
+        "games": GAMES.iter().enumerate().map(|(gi, g)| json!({"id": g, "cats": CAT_NAMES[gi]})).collect::<Vec<_>>(),
+        "items": items().iter().map(|i| json!({"id":i.id,"game":i.game,"cat":i.cat,"idx":i.idx,"name":i.name,
+            "rarity":i.rarity,"coins":i.coins,"diamonds":i.diamonds,"c1":i.c1,"c2":i.c2})).collect::<Vec<_>>(),
+    })
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TableSave {
+    pub owned: BTreeSet<String>,
+    /// "ludo.0" -> equipped item index
+    pub equipped: BTreeMap<String, usize>,
+    /// game -> [played, won]
+    pub stats: BTreeMap<String, [u32; 2]>,
+    pub paid_date: String,
+    pub paid_today: i64,
+}
+
+impl TableSave {
+    pub fn from_json(s: &str) -> (TableSave, bool) {
+        if s.trim().is_empty() {
+            return (TableSave::default(), false);
+        }
+        match serde_json::from_str::<TableSave>(s) {
+            Ok(t) => (t, false),
+            Err(_) => (TableSave::default(), true),
+        }
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+    pub fn owns(&self, id: &str) -> bool {
+        id.ends_with(".0") || self.owned.contains(id)
+    }
+}
+
+#[cfg(test)]
+mod cosmetic_tests {
+    use super::*;
+    #[test]
+    fn legendary_is_diamonds_only_and_ids_unique() {
+        let it = items();
+        assert_eq!(it.len(), 60);
+        let mut ids: Vec<_> = it.iter().map(|i| i.id.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 60);
+        for i in &it {
+            if i.rarity == 3 {
+                assert!(i.diamonds > 0 && i.coins == 0);
+            } else {
+                assert!(i.diamonds == 0);
+            }
+        }
+        assert!(TableSave::default().owns("ludo.1.0"));
+    }
+}

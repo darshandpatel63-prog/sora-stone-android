@@ -1,6 +1,8 @@
 package com.sorastone.game
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
@@ -17,9 +19,16 @@ class Game(ctx: Context) {
     private val prefsChess = ctx.getSharedPreferences("sora_stone_chess_v1", Context.MODE_PRIVATE)
     private val prefs2048 = ctx.getSharedPreferences("sora_stone_2048_v1", Context.MODE_PRIVATE)
     private val prefsAero = ctx.getSharedPreferences("sora_stone_aeroflock_v1", Context.MODE_PRIVATE)
+    private val prefsX = ctx.getSharedPreferences("sora_stone_x_v1", Context.MODE_PRIVATE)
     private var handle: Long
     val catalog: Catalog
     var state: JSONObject
+    /** Cosmetic catalogs of the 6 newer games (loaded once via x_catalog). */
+    val xcat: JSONObject by lazy {
+        try { JSONObject(NativeCore.nativeCall(handle, "x_catalog", "{}", now(), dateKey())).getJSONObject("xcat") } catch (e: Exception) { JSONObject() }
+    }
+    private val saveHandler = Handler(Looper.getMainLooper())
+    private var savePending = false
 
     init {
         handle = NativeCore.nativeCreate(prefs.getString(KEY, "") ?: "", now(), dateKey())
@@ -27,6 +36,7 @@ class Game(ctx: Context) {
         NativeCore.nativeLoadNm(handle, prefsNm.getString(KEY_2048, "") ?: "", now())
         NativeCore.nativeLoadChess(handle, prefsChess.getString(KEY_2048, "") ?: "", now())
         NativeCore.nativeLoadAero(handle, prefsAero.getString(KEY_2048, "") ?: "")
+        for (n in X_NAMES) NativeCore.nativeLoadX(handle, n, prefsX.getString(n, "") ?: "")
         catalog = Catalog(JSONObject(NativeCore.nativeCatalog()))
         state = JSONObject(NativeCore.nativeCall(handle, "state", "{}", now(), dateKey()))
     }
@@ -38,14 +48,36 @@ class Game(ctx: Context) {
         return String.format(Locale.US, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
-    /** Runs a command, stores + returns the new view model. */
+    /** Runs a command, stores + returns the new view model. Saves are debounced (no disk work per tap). */
     fun call(cmd: String, args: JSONObject = JSONObject()): JSONObject {
         val out = JSONObject(NativeCore.nativeCall(handle, cmd, args.toString(), now(), dateKey()))
         if (out.has("screen")) {
             state = out
-            save()
+            scheduleSave()
         }
         return state
+    }
+
+    /**
+     * Extension command (tb_*, bf_*, gf_*, gm_claim, x_catalog). Returns the RAW result; when it carries a
+     * nested full "view" (buy / claim / finish ...), that view becomes the current state.
+     */
+    fun x(cmd: String, args: JSONObject = JSONObject()): JSONObject {
+        val out = try { JSONObject(NativeCore.nativeCall(handle, cmd, args.toString(), now(), dateKey())) } catch (e: Exception) { JSONObject() }
+        val v = out.optJSONObject("view")
+        if (v != null && v.has("screen")) state = v else if (out.has("screen")) state = out
+        scheduleSave()
+        return out
+    }
+
+    /** Per-frame light simulation step for Bottle Flip / Gravity Flip ("bottle" | "gravity"). */
+    fun sim(game: String, dtMs: Int, arg: String): JSONObject =
+        try { JSONObject(NativeCore.nativeSim(handle, game, dtMs, arg)) } catch (e: Exception) { JSONObject() }
+
+    private fun scheduleSave() {
+        if (savePending) return
+        savePending = true
+        saveHandler.postDelayed({ savePending = false; save() }, 800L)
     }
 
     /** Per-frame AeroFlock flight step (light JNI path: small JSON, no profile). */
@@ -62,9 +94,13 @@ class Game(ctx: Context) {
         prefs2048.edit().putString(KEY_2048, NativeCore.nativeSave2048(handle)).apply()
         prefsChess.edit().putString(KEY_2048, NativeCore.nativeSaveChess(handle)).apply()
         prefsAero.edit().putString(KEY_2048, NativeCore.nativeSaveAero(handle)).apply()
+        val e = prefsX.edit()
+        for (n in X_NAMES) e.putString(n, NativeCore.nativeSaveX(handle, n))
+        e.apply()
     }
 
     fun destroy() {
+        savePending = false
         save()
         NativeCore.nativeDestroy(handle)
         handle = 0
@@ -78,6 +114,7 @@ class Game(ctx: Context) {
     companion object {
         private const val KEY = "profile_v4"
         private const val KEY_2048 = "game"
+        private val X_NAMES = arrayOf("table", "bottle", "gravity")
     }
 }
 
