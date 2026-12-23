@@ -274,7 +274,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val p = players[from]
         val who = p?.name ?: specs[from] ?: return
         when (m.optString("t")) {
-            "ap" -> if (p != null && state == "playing" && settings.game == "aero") aps[from] = doubleArrayOf(m.optDouble("d"), m.optDouble("y"), if (m.optBoolean("o")) 1.0 else 0.0)
+            "ap" -> if (p != null && state == "playing" && (settings.game == "aero" || settings.game == "runner")) aps[from] = doubleArrayOf(m.optDouble("d"), m.optDouble("y"), if (m.optBoolean("o")) 1.0 else 0.0)
             "tact" -> if (p != null && state == "playing" && tableGame) onLocal(JSONObject().put("t", "tact").put("from", from).put("a", m.optJSONObject("a") ?: JSONObject()))
             "score" -> if (p != null && state == "playing") { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
             "snap" -> if (p != null) {
@@ -537,7 +537,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     private fun apLoop() {
         while (!closed) {
             try { Thread.sleep(250) } catch (e: InterruptedException) { break }
-            if (state != "playing" || settings.game != "aero" || aps.isEmpty()) continue
+            if (state != "playing" || (settings.game != "aero" && settings.game != "runner") || aps.isEmpty()) continue
             val arr = org.json.JSONArray()
             for ((id, v) in aps.entries.sortedByDescending { it.value[0] }.take(60)) arr.put(org.json.JSONArray().put(id).put(v[0]).put(v[1]).put(v[2]))
             val m = JSONObject().put("t", "aps").put("p", arr)

@@ -18,7 +18,8 @@ val AERO_MODES = listOf("score" to "🏆 Score race", "distance" to "📏 Distan
 fun aeroModeLabel(m: String): String = AERO_MODES.firstOrNull { it.first == m }?.second?.drop(2)?.trim()?.substringBefore(" (") ?: "Score race"
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
-    "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 UNO", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race")
+    "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 UNO", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
+    "runner" to "🏃 Runner 3D race")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -113,10 +114,10 @@ class RoomUi {
 
 private fun GameView.rm(): RoomUi = room
 
-fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; "aero" -> "aero"; "ludo", "isto", "snl", "uno" -> "table"; "bottle" -> "bottle"; "gravity" -> "gravity"; else -> "play" }
+fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; "aero" -> "aero"; "ludo", "isto", "snl", "uno" -> "table"; "bottle" -> "bottle"; "gravity" -> "gravity"; "runner" -> "runner"; else -> "play" }
 
 /** Height of the live-ranking strip (drawn above every game screen while a room game is running). */
-fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm" || ui == "aero" || ui == "bottle" || ui == "gravity")) 34f * u else 0f
+fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm" || ui == "aero" || ui == "bottle" || ui == "gravity" || ui == "runner")) 34f * u else 0f
 
 fun GameView.roomBlocking(): Boolean = (room.playing || room.spectator || room.chessActive()) && (room.asks.isNotEmpty() || room.dash || room.confirmLeave || room.picker || room.deadPrompt || (room.state == "ended" && room.game != "chess" && !isTableGame(room.game)))
 
@@ -270,7 +271,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "life_no" -> { r.life = 3; r.lifeMsg = "Not this time: " + m.optString("why"); r.deadPrompt = true }
         "life_ask" -> if (r.playing && !r.spectator && r.asks.none { it.first == m.optInt("rid") }) r.asks.add(m.optInt("rid") to m.optString("n"))
         "life_done" -> r.asks.removeAll { it.first == m.optInt("rid") }
-        "aps" -> aeroGhosts(m)
+        "aps" -> if (r.game == "runner") runnerGhosts(m) else aeroGhosts(m)
         "snap" -> { val b = m.optJSONObject("b"); if (b != null) r.snaps[m.optInt("id")] = b }
         "roster" -> if (m.optInt("ep") >= r.startEp) {
             val a = m.getJSONArray("players")
@@ -320,6 +321,7 @@ private fun GameView.roomBeginGame() {
         "aero" -> { r_leaving { aeroStartRoom(r.seed) }; ui = "aero" }
         "bottle" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { bottleRoomStart(r.seed.toLong()) }; ui = "bottle" }
         "gravity" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { gravRoomStart(r.seed.toLong()) }; ui = "gravity" }
+        "runner" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { runnerRoomStart(r.seed.toLong()) }; ui = "runner" }
         else -> { r_leaving { cmd("new_run", args("mode" to "zen")) }; ui = "play" }
     }
     roomReport(true)
@@ -329,7 +331,7 @@ private fun GameView.roomLocal(): Pair<Long, Boolean> = when (room.game) {
     "2048" -> game.state.getJSONObject("g2048").let { it.getLong("score") to it.getBoolean("over") }
     "nm" -> game.state.getJSONObject("nm").let { it.getLong("score") to it.getBoolean("over") }
     "aero" -> aeroRoomLocal()
-    "bottle", "gravity" -> room.bgScore to room.bgOver
+    "bottle", "gravity", "runner" -> room.bgScore to room.bgOver
     else -> (run?.score ?: 0L) to (uiScreen == "gameover" || run?.reviveOffer == true)
 }
 
@@ -344,7 +346,7 @@ fun GameView.roomReport(force: Boolean) {
     r.lastScore = score; r.lastOver = over; r.lastReport = now
     val m = JSONObject().put("t", "score").put("score", score).put("over", over)
     r.hub?.handle(0, m) ?: r.client?.send(m)
-    if (over) { r.myOver = true; r.deadPrompt = r.game != "bottle" && r.game != "gravity" }
+    if (over) { r.myOver = true; r.deadPrompt = r.game != "bottle" && r.game != "gravity" && r.game != "runner" }
     if (over || now - r.lastSnapAt > 700L) { r.lastSnapAt = now; val sn = JSONObject().put("t", "snap").put("b", roomSnap()); r.hub?.handle(0, sn) ?: r.client?.send(sn) }
 }
 
@@ -362,6 +364,7 @@ private fun GameView.roomSnap(): JSONObject {
             for (i in 0 until a.length()) { arr.put(a.getLong(i)); lab.put(l.getString(i)) }
             o.put("c", arr).put("l", lab).put("score", st.getString("scoreLabel")).put("w", st.getInt("cols"))
         }
+        "runner" -> { o.put("c", org.json.JSONArray()).put("score", r.bgScore).put("d", rn.v?.optInt("d") ?: 0) }
         "aero" -> { o.put("c", org.json.JSONArray()).put("score", aeroRoomLocal().first).put("y", aero.v?.optDouble("y") ?: 50.0).put("d", aero.v?.optInt("dist") ?: 0) }
         else -> {
             val arr = org.json.JSONArray(); val b = run?.board; if (b != null) for (v in b) arr.put(v)
@@ -1008,6 +1011,12 @@ private fun GameView.drawNativeStrip(c: Canvas, th: ThemeData) {
 private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeData) {
     val g = sn.optString("g")
     if (g == "aero") { aeroSnapDraw(c, sn, box); return }
+    if (g == "runner") {
+        fillRR(c, box, 14f * u, th.surfaceBg)
+        textC(c, "🏃 ${sn.optInt("d")} m", box.centerX(), box.centerY() - 14f * u, 24f * u, th.text, true)
+        textC(c, "Score ${sn.optLong("score")}", box.centerX(), box.centerY() + 18f * u, 15f * u, th.muted, true)
+        return
+    }
     val cells = sn.getJSONArray("c")
     if (g == "chess") {
         val cth = CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)]

@@ -6,4 +6,5 @@ pub mod chess;
 pub mod game_2048;
 pub mod gravity;
 pub mod number_merge;
+pub mod runner;
 pub mod table;

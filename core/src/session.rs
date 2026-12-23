@@ -303,6 +303,7 @@ impl Session {
             || cmd.starts_with("tb_")
             || cmd.starts_with("bf_")
             || cmd.starts_with("gf_")
+            || cmd.starts_with("rn_")
         {
             let out = self.cmd_ext(cmd, args);
             // Commands that change wallet/missions also return the fresh view so the UI can refresh.
@@ -311,6 +312,9 @@ impl Session {
                 || cmd.ends_with("_done")
                 || cmd == "bf_finish"
                 || cmd == "gf_finish"
+                || cmd == "rn_finish"
+                || cmd == "rn_equip"
+                || cmd == "rn_settings"
             {
                 let mut o = out;
                 o["view"] = self.view();
@@ -986,6 +990,16 @@ impl Session {
     }
 
     fn reward_complete(&mut self, purpose: &str) {
+        if let Some(what) = purpose.strip_prefix("rn_") {
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_runner(what);
+            return;
+        }
         if let Some(what) = purpose.strip_prefix("gf_") {
             if self.pending_ad.as_deref() != Some(purpose) {
                 return;

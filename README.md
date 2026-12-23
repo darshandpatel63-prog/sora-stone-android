@@ -44,7 +44,7 @@ Zen + Daily Calm, 9×9 board, drag&drop, combos/perfect clear, Undo/Hint/Refresh
 Interactive town map (village હવે નથી), materials/stickers/effect packs/live skins/sound packs/presets, voice callouts, Blueprint/business-plan screen, real AdMob SDK.
 
 ## Security / Privacy
-- App ને **કોઈ permission નથી**, internet નથી, tracking નથી. ડેટા ફક્ત phone માં (`allowBackup=false`).
+- App ની એક જ permission **INTERNET** છે (ફક્ત Wi-Fi rooms માટે). Tracking નથી. ડેટા ફક્ત phone માં (`allowBackup=false`).
 - Ads **simulated** છે (5 સેકન્ડ countdown, early close = reward નહીં). Real AdMob માટે `Ads.kt` માં steps લખ્યા છે; ત્યારે privacy policy + consent (UMP) જરૂરી.
 - Wallet/progress local છે, એટલે rooted phone પર edit થઈ શકે – online/PvP કે real-money ફીચર ઉમેરતા પહેલાં server-side validation જરૂરી.
 - Release signing key સુરક્ષિત રાખો; GitHub Secrets જ વાપરો.
@@ -147,3 +147,38 @@ Host picks in Friends → Create room → AeroFlock race:
 - Room fix: peek-client ની stale "lost" event હવે અવગણાય છે (`RoomClient` identity + peek પછી internal close), roster `ep` (epoch) થી જૂનો roster start પછી lobby માં પાછો નથી ધકેલતો. Spectator: Friends → 👀 Watch a room, "Room already started" પર "Watch instead".
 - Performance: `Sfx` હવે અલગ HandlerThread પર (AeroFlock touch lag), `Game.call` ની save debounce (800 ms) + `onPause` માં save.
 - ISTO: Ashta-Chamma જેવો profile; અસલ ગુજરાતી ISTO નિયમો user પાસે confirm કરવાના બાકી (`custom` mode માં toggles).
+
+## 🏃 Sora Runner 3D (v1.2)
+
+કોડથી જ બનેલો 3D endless runner (OpenGL ES 2.0; કોઈ image/model/audio ફાઇલ નથી, કોઈ નવી library નથી).
+
+| વિભાગ | વિગત |
+|---|---|
+| Hero | માનવ અને વાનર |
+| પીછો કરનાર | શિકારી, ચુડેલ |
+| Biomes | જંગલ, રસ્તો, રણ, બરફ, નદી, ચંદ્ર |
+| ખાસ | ડાબે/જમણે વળાંક, ડાળી પર લટકીને/ઝૂલીને ખીણ પાર કરવી |
+| Power-ups | Magnet, Shield, Board, Double |
+| Modes | Endless, Daily, Time (90 સેકન્ડ), Move Lab |
+| Multiplayer | ફક્ત Friends → Create room (score race + ghost) |
+
+### કોડ ક્યાં છે
+| ભાગ | ફાઇલ |
+|---|---|
+| Rules, economy, save | `core/src/games/runner/` |
+| Commands (`rn_*`) | `core/src/session/ext.rs` |
+| 3D mesh, shaders | `R3Mesh.kt` |
+| Scene | `R3Scene.kt` |
+| GL surface | `R3Gl.kt` |
+| Menu, HUD, input | `ScreenRunner.kt` |
+
+### Economy અને ads
+- Run દીઠ વધુમાં વધુ 40 🪙, દિવસમાં 150 🪙.
+- `h_surya` (25 💎) અને `v_suvarna` (40 💎) skins ફક્ત diamonds થી.
+- Run દીઠ 1 revive (rewarded ad). Revive વાળો run rank માં ગણાતો નથી.
+- Interstitial 15 મિનિટના નિયમે. Ads **simulated** છે; અસલી AdMob માટે UMP consent અને SDK જોઈએ.
+
+### મર્યાદા
+- Room score દરેક ફોન પોતે મોકલે છે, host ચકાસતો નથી. તેથી **cheating શક્ય છે**; મોટી bet ન રાખવી.
+- Save `sora_stone_x_v1` માં નવી key `runner`; જૂના save બદલાયા નથી.
+- Real phone પર FPS, swipe feel અને 3D/Canvas layering હજી test થયા નથી.

@@ -130,6 +130,9 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val tbl = TableUi()
     val bf = BottleUi()
     val gf = GravityUi()
+    val rn = RunnerUi()
+    /** The 3D layer under this Canvas (only Sora Runner uses it). */
+    var r3: R3Host? = null
     var hubTab = 0
     var dailyPick = false
     var gmSel = 0
@@ -502,6 +505,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         t = now
         hits.clear()
         scrollAreas.clear()
+        if (ui != "runner") r3?.hide()
         for (s in scrolls.values) {
             if (abs(s.vel) > 30f) {
                 s.offset = (s.offset - s.vel * dt / 1000f).coerceIn(0f, s.max)
@@ -526,6 +530,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "table" -> drawTable(c)
             "bottle" -> drawBottle(c)
             "gravity" -> drawGravity(c)
+            "runner" -> drawRunner(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
@@ -533,7 +538,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -603,6 +608,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (dragMode == 0 && ui == "aero" && aeroDown(e.x, e.y)) dragMode = 8
                 if (dragMode == 0 && ui == "bottle" && !overlayBlocking() && bottleDown(e.x, e.y)) dragMode = 9
                 if (dragMode == 0 && ui == "gravity" && !overlayBlocking() && gravDown(e.x, e.y)) dragMode = 10
+                if (dragMode == 0 && ui == "runner" && !overlayBlocking() && runnerDown(e.x, e.y)) dragMode = 11
                 if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
@@ -618,6 +624,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     8 -> aeroMove(e.y)
                     9 -> bottleMove(e.x, e.y)
                     10 -> gravMove(e.x, e.y)
+                    11 -> runnerMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -649,6 +656,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     8 -> {}
                     9 -> bottleUp(e.x, e.y)
                     10 -> gravUp(e.x, e.y)
+                    11 -> runnerUp()
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -733,6 +741,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         aeroPause()
         bottlePause()
         gravPause()
+        runnerPause()
     }
 
     /** Android back button. Returns true when consumed. */
@@ -747,6 +756,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (ui == "table") return tableBack()
         if (ui == "bottle") return bottleBack()
         if (ui == "gravity") return gravBack()
+        if (ui == "runner") return runnerBack()
         if (ui == "hub") { ui = "title"; return true }
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }

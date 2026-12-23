@@ -74,7 +74,7 @@ fn missions_claim_all_and_daily() {
     let again = call(&mut s, "gm_claim", json!({"game":"all"}));
     assert_eq!(again["gm"]["claimed"], 0);
     let st = call(&mut s, "state", json!({}));
-    assert_eq!(st["x"]["gm"]["daily"].as_array().unwrap().len(), 10);
+    assert_eq!(st["x"]["gm"]["daily"].as_array().unwrap().len(), 11);
 }
 
 #[test]
@@ -102,4 +102,45 @@ fn bottle_and_gravity_runs() {
     // saves round trip
     let t = s.save_x("table");
     assert!(!s.load_x("table", &t));
+}
+
+#[test]
+fn runner_run_shop_and_revive_ad() {
+    let mut s = Session::new("", 1_000_000, "2026-12-23");
+    let call = |s: &mut Session, c: &str, a: Value| -> Value {
+        serde_json::from_str(&s.call(c, &a, 1_000_000, "2026-12-23")).unwrap()
+    };
+    let out = call(&mut s, "rn_new", json!({"mode": "endless"}));
+    assert_eq!(out["rn"]["ok"], true);
+    let mut over = false;
+    for _ in 0..6000 {
+        let v: Value = serde_json::from_str(&s.sim_step("runner", 0.05, "{}")).unwrap();
+        if v["over"] == true {
+            over = true;
+            break;
+        }
+    }
+    assert!(over, "standing still must end the run");
+    // no reward without a requested ad
+    call(&mut s, "reward_complete", json!({"purpose": "rn_revive"}));
+    let v: Value = serde_json::from_str(&s.sim_step("runner", 0.0, "{}")).unwrap();
+    assert_eq!(v["over"], true);
+    call(&mut s, "rn_revive", json!({}));
+    call(&mut s, "reward_complete", json!({"purpose": "rn_revive"}));
+    let v: Value = serde_json::from_str(&s.sim_step("runner", 0.0, "{}")).unwrap();
+    assert_eq!(v["over"], false);
+    let fin = call(&mut s, "rn_finish", json!({}));
+    assert!(fin["rn"]["last"]["dist"].as_i64().unwrap() > 0);
+    assert_eq!(fin["view"]["x"]["rsave"]["runs"], 1);
+    // buying without money fails, legendary never sells for coins
+    let buy = call(&mut s, "rn_buy", json!({"kind": "skin", "id": "v_suvarna"}));
+    assert_eq!(buy["rn"]["ok"], false);
+    s.profile.coins = 1_000;
+    let buy = call(&mut s, "rn_buy", json!({"kind": "skill", "id": "grip"}));
+    assert_eq!(buy["rn"]["ok"], true);
+    assert_eq!(s.profile.coins, 700);
+    let saved = s.save_x("runner");
+    let mut again = Session::new("", 1_000_000, "2026-12-23");
+    again.load_x("runner", &saved);
+    assert_eq!(again.save_x("runner"), saved);
 }

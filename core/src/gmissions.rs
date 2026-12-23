@@ -18,6 +18,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("uno", "UNO"),
     ("bottle", "Bottle Flip"),
     ("gravity", "Gravity Flip"),
+    ("runner", "Sora Runner 3D"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -122,6 +123,36 @@ const DEFS: &[Def] = &[
         90,
         1
     ),
+    d!("runner", 0, "Run 3 times", "games", 3, 6, 0),
+    d!("runner", 0, "Run 500 m in one go", "max_dist", 500, 8, 0),
+    d!(
+        "runner",
+        0,
+        "Make 6 branch transfers",
+        "transfers",
+        6,
+        10,
+        0
+    ),
+    d!("runner", 1, "Run 15 times", "games", 15, 25, 0),
+    d!(
+        "runner",
+        1,
+        "Run 1,500 m in one go",
+        "max_dist",
+        1500,
+        35,
+        0
+    ),
+    d!(
+        "runner",
+        2,
+        "Run 3,500 m in one go",
+        "max_dist",
+        3500,
+        80,
+        1
+    ),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -136,6 +167,7 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
     ("uno", "Win {} round", "wins", 1, 0),
     ("bottle", "Get a streak of {}", "max_streak", 3, 1),
     ("gravity", "Run {} m in one go", "max_dist", 300, 100),
+    ("runner", "Run {} m in one go", "max_dist", 400, 100),
 ];
 pub const DAILY_COINS: i64 = 12;
 

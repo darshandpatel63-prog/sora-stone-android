@@ -108,6 +108,11 @@ fun GameView.drawTitle(c: Canvas) {
     strokeRR(c, gae, bh / 2.6f, th.surfaceBorder, 2f * u)
     y += bh + 6f * u
 
+    val grun = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    button(c, grun, "🏃  Sora Runner 3D", th.surfaceBg, th.text, true, 16f * u) { runnerOpen() }
+    strokeRR(c, grun, bh / 2.6f, th.accent, 2f * u)
+    y += bh + 6f * u
+
     val ghub = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
     button(c, ghub, "🎲  More games · Ludo · UNO · Flip", th.surfaceBg, th.text, true, 15f * u) { ui = "hub" }
     strokeRR(c, ghub, bh / 2.6f, th.surfaceBorder, 2f * u)

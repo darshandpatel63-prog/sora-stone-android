@@ -7,6 +7,11 @@ use crate::games::gravity::{
     sim::{Input as GInput, Run as GRun},
     GravitySave,
 };
+use crate::games::runner::{
+    self,
+    sim::{Act as RAct, Config as RConfig, Mode as RMode, Run as RRun},
+    RunnerSave,
+};
 use crate::games::table::{self, Engine, TableSave};
 use crate::gmissions;
 
@@ -22,6 +27,9 @@ pub struct Ext {
     pub gsave: GravitySave,
     pub grun: Option<GRun>,
     pub glast: Option<Value>,
+    pub rsave: RunnerSave,
+    pub rrun: Option<RRun>,
+    pub rlast: Option<Value>,
 }
 
 /// Values of the older games used to detect "a game just ended" after any command.
@@ -56,6 +64,11 @@ impl Session {
                 self.ext.gsave = t;
                 r
             }
+            "runner" => {
+                let (t, r) = RunnerSave::from_json(saved);
+                self.ext.rsave = t;
+                r
+            }
             _ => false,
         }
     }
@@ -65,6 +78,7 @@ impl Session {
             "table" => self.ext.tsave.to_json(),
             "bottle" => self.ext.bsave.to_json(),
             "gravity" => self.ext.gsave.to_json(),
+            "runner" => self.ext.rsave.to_json(),
             _ => String::new(),
         }
     }
@@ -92,6 +106,29 @@ impl Session {
                     None => "{}".into(),
                 }
             }
+            "runner" => match self.ext.rrun.as_mut() {
+                Some(r) => {
+                    // arg: {"a":["left","up",...]} = gestures since the last frame.
+                    if let Ok(v) = serde_json::from_str::<Value>(arg) {
+                        if let Some(list) = v.get("a").and_then(|x| x.as_array()) {
+                            for a in list.iter().take(8).filter_map(|x| x.as_str()) {
+                                if let Some(a) = RAct::parse(a) {
+                                    r.act(a);
+                                }
+                            }
+                        }
+                    }
+                    // Events raised by the gestures must survive the step (which clears them).
+                    let before = r.take_events();
+                    r.step(dt);
+                    let mut view = r.view();
+                    if let Some(ev) = view["ev"].as_array_mut() {
+                        ev.extend(before.iter().map(|e| json!(e)));
+                    }
+                    view.to_string()
+                }
+                None => "{}".into(),
+            },
             _ => "{}".into(),
         }
     }
@@ -182,6 +219,7 @@ impl Session {
                 "table": table::catalog_json(),
                 "bottle": bottle::catalog_json(),
                 "gravity": gravity::catalog_json(),
+                "runner": runner::catalog_json(),
             }}),
             "gm_claim" => {
                 let game = s(args, "game");
@@ -203,6 +241,7 @@ impl Session {
             c if c.starts_with("tb_") => self.cmd_tb(&c[3..], args),
             c if c.starts_with("bf_") => self.cmd_bf(&c[3..], args),
             c if c.starts_with("gf_") => self.cmd_gf(&c[3..], args),
+            c if c.starts_with("rn_") => self.cmd_rn(&c[3..], args),
             _ => json!({"error": "unknown"}),
         }
     }
@@ -590,6 +629,138 @@ impl Session {
         }
     }
 
+    fn rn_pack(&self, ok: bool) -> Value {
+        json!({"rn": {
+            "ok": ok,
+            "view": self.ext.rrun.as_ref().map(|r| r.view()),
+            "last": self.ext.rlast,
+        }})
+    }
+
+    fn cmd_rn(&mut self, cmd: &str, args: &Value) -> Value {
+        match cmd {
+            "new" => {
+                let mode = RMode::parse(s(args, "mode"));
+                let ranked = args
+                    .get("ranked")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                let seed = if mode == RMode::Daily {
+                    date_seed(&self.date) | 1
+                } else {
+                    match args.get("seed").and_then(|x| x.as_i64()).unwrap_or(0) {
+                        0 => ((self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0x5275) | 1,
+                        v => v as u32,
+                    }
+                };
+                let cfg = RConfig { mode, seed, ranked };
+                self.ext.rrun = Some(RRun::new(&self.ext.rsave, &cfg));
+                self.ext.rlast = None;
+                self.rn_pack(true)
+            }
+            "revive" => {
+                let can = self
+                    .ext
+                    .rrun
+                    .as_ref()
+                    .is_some_and(|r| r.over && !r.revived && !r.ranked);
+                if can {
+                    self.request_nm_ad("rn_revive");
+                }
+                self.rn_pack(can)
+            }
+            "finish" => {
+                if self.ext.rlast.is_none() {
+                    if let Some(r) = self.ext.rrun.as_mut() {
+                        r.over = true;
+                        let date = self.date.clone();
+                        let best = self.ext.rsave.best_score;
+                        let pay = self.ext.rsave.finish_run(r, &date);
+                        let lab = r.mode == RMode::Lab;
+                        let (dist, got, transfers) =
+                            (r.d as i64, r.coins_got as i64, r.transfers as i64);
+                        self.ext.rlast = Some(json!({
+                            "coins": pay, "score": r.score(), "dist": dist, "got": got,
+                            "transfers": transfers, "dodges": r.dodges, "turns": r.turns,
+                            "combo": r.best_combo, "newBest": !lab && r.score() > best,
+                        }));
+                        self.profile.coins += pay;
+                        if pay > 0 {
+                            self.sound("coins");
+                        }
+                        if !lab {
+                            self.profile.gm.event("runner", "games", 1);
+                            self.profile.gm.event("runner", "max_dist", dist);
+                            self.profile.gm.event("runner", "transfers", transfers);
+                            self.gm_after();
+                        }
+                    }
+                }
+                self.rn_pack(true)
+            }
+            "buy" => {
+                let id = s(args, "id").to_string();
+                let ok = match s(args, "kind") {
+                    "skin" => match runner::skin_price(&id) {
+                        Some((c, d)) if !self.ext.rsave.owns(&id) && self.pay(c, d) => {
+                            self.ext.rsave.owned.insert(id);
+                            true
+                        }
+                        _ => false,
+                    },
+                    "skill" => match self.ext.rsave.skill_price(&id) {
+                        Some(c) if self.pay(c, 0) => {
+                            *self.ext.rsave.skills.entry(id).or_insert(0) += 1;
+                            true
+                        }
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                self.rn_pack(ok)
+            }
+            "equip" => {
+                let ok = self.ext.rsave.equip(s(args, "kind"), s(args, "id"));
+                self.rn_pack(ok)
+            }
+            "settings" => {
+                let st = &mut self.ext.rsave;
+                if let Some(v) = args.get("quality").and_then(|x| x.as_u64()) {
+                    st.quality = v.min(2) as u8;
+                }
+                if let Some(v) = args.get("sensitivity").and_then(|x| x.as_u64()) {
+                    st.sensitivity = v.min(2) as u8;
+                }
+                if let Some(v) = args.get("buttons").and_then(|x| x.as_bool()) {
+                    st.buttons = v;
+                }
+                if let Some(v) = args.get("shake").and_then(|x| x.as_bool()) {
+                    st.shake = v;
+                }
+                self.rn_pack(true)
+            }
+            // Leaving the result screen: same app-wide 15 minute interstitial cadence as everywhere else.
+            "break" => {
+                if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+                    self.profile.last_interstitial_at_ms = self.now;
+                    self.ev(json!({"t":"interstitial","reason":"Sora Runner · results"}));
+                }
+                self.rn_pack(true)
+            }
+            _ => self.rn_pack(false),
+        }
+    }
+
+    pub(super) fn grant_runner(&mut self, what: &str) {
+        if what == "revive" {
+            if let Some(r) = self.ext.rrun.as_mut() {
+                if r.revive() {
+                    self.sound("celebrate");
+                }
+            }
+        }
+    }
+
     pub(super) fn ext_view(&self) -> Value {
         json!({
             "gm": self.profile.gm.view(&self.date),
@@ -597,6 +768,7 @@ impl Session {
             "tPaidLeft": (table::DAILY_COIN_CAP - if self.ext.tsave.paid_date == self.date { self.ext.tsave.paid_today } else { 0 }).max(0),
             "bsave": serde_json::to_value(&self.ext.bsave).unwrap_or(Value::Null),
             "gsave": serde_json::to_value(&self.ext.gsave).unwrap_or(Value::Null),
+            "rsave": serde_json::to_value(&self.ext.rsave).unwrap_or(Value::Null),
         })
     }
 }

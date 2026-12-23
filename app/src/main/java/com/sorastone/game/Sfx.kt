@@ -106,6 +106,12 @@ class Sfx {
             "tb_card" -> add(buf, 0f, 0, 70, 0.25f, 1, 14f)
             "bf_flip" -> { add(buf, 400f, 0, 120, 0.2f, 0, 8f); add(buf, 600f, 60, 120, 0.2f, 0, 8f) }
             "bf_land" -> { add(buf, 140f, 0, 120, 0.5f, 0, 8f); add(buf, 0f, 0, 30, 0.2f, 1, 12f) }
+            "rn_jump" -> { add(buf, 330f, 0, 90, 0.2f, 0, 9f); add(buf, 495f, 50, 100, 0.2f, 0, 9f) }
+            "rn_slide" -> add(buf, 0f, 0, 180, 0.18f, 1, 9f)
+            "rn_lane" -> add(buf, 420f, 0, 50, 0.12f, 0, 14f)
+            "rn_grab" -> { add(buf, 150f, 0, 90, 0.4f, 0, 10f); add(buf, 0f, 0, 60, 0.2f, 1, 14f) }
+            "rn_turn" -> { add(buf, 523f, 0, 110, 0.22f, 2, 7f); add(buf, 784f, 80, 180, 0.22f, 2, 6f) }
+            "rn_power" -> { add(buf, 660f, 0, 100, 0.25f, 2, 7f); add(buf, 880f, 70, 100, 0.25f, 2, 7f); add(buf, 1320f, 140, 220, 0.22f, 2, 6f) }
             "gf_flip" -> add(buf, 480f, 0, 70, 0.2f, 2, 9f)
             "gf_hit" -> { add(buf, 0f, 0, 250, 0.5f, 1, 6f); add(buf, 90f, 0, 300, 0.5f, 0, 6f) }
             "celebrate" -> {
