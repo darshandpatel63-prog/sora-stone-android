@@ -19,6 +19,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("bottle", "Bottle Flip"),
     ("gravity", "Gravity Flip"),
     ("runner", "Sora Runner 3D"),
+    ("combat", "Combat Arena"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -153,6 +154,20 @@ const DEFS: &[Def] = &[
         80,
         1
     ),
+    d!("combat", 0, "Play 2 matches", "games", 2, 6, 0),
+    d!("combat", 0, "Defeat 10 fighters", "kills", 10, 8, 0),
+    d!("combat", 0, "Win 1 match", "wins", 1, 10, 0),
+    d!("combat", 1, "Defeat 80 fighters", "kills", 80, 30, 0),
+    d!("combat", 1, "Win 6 matches", "wins", 6, 35, 0),
+    d!(
+        "combat",
+        2,
+        "Defeat 20 in one match",
+        "max_kills",
+        20,
+        80,
+        1
+    ),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -168,6 +183,13 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
     ("bottle", "Get a streak of {}", "max_streak", 3, 1),
     ("gravity", "Run {} m in one go", "max_dist", 300, 100),
     ("runner", "Run {} m in one go", "max_dist", 400, 100),
+    (
+        "combat",
+        "Defeat {} fighters in one match",
+        "max_kills",
+        4,
+        1,
+    ),
 ];
 pub const DAILY_COINS: i64 = 12;
 

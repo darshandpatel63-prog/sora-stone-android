@@ -2,6 +2,11 @@
 //! per-game missions / daily challenges (`gm_*`) and the game-end mission hooks of the older games.
 use super::*;
 use crate::games::bottle::{self, sim::Run as BRun, BottleSave};
+use crate::games::combat_arena::{
+    self as combat,
+    sim::{Config as CConfig, Input as CInput, Mode as CMode, Run as CRun},
+    CombatSave,
+};
 use crate::games::gravity::{
     self,
     sim::{Input as GInput, Run as GRun},
@@ -30,6 +35,9 @@ pub struct Ext {
     pub rsave: RunnerSave,
     pub rrun: Option<RRun>,
     pub rlast: Option<Value>,
+    pub csave: CombatSave,
+    pub crun: Option<CRun>,
+    pub clast: Option<Value>,
 }
 
 /// Values of the older games used to detect "a game just ended" after any command.
@@ -69,6 +77,11 @@ impl Session {
                 self.ext.rsave = t;
                 r
             }
+            "combat" => {
+                let (t, r) = CombatSave::from_json(saved);
+                self.ext.csave = t;
+                r
+            }
             _ => false,
         }
     }
@@ -79,6 +92,7 @@ impl Session {
             "bottle" => self.ext.bsave.to_json(),
             "gravity" => self.ext.gsave.to_json(),
             "runner" => self.ext.rsave.to_json(),
+            "combat" => self.ext.csave.to_json(),
             _ => String::new(),
         }
     }
@@ -127,6 +141,14 @@ impl Session {
                         ev.extend(before.iter().map(|e| json!(e)));
                     }
                     view.to_string()
+                }
+                None => "{}".into(),
+            },
+            "combat" => match self.ext.crun.as_mut() {
+                Some(r) => {
+                    let v = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
+                    r.step(dt, &CInput::from_json(&v));
+                    r.view().to_string()
                 }
                 None => "{}".into(),
             },
@@ -221,6 +243,7 @@ impl Session {
                 "bottle": bottle::catalog_json(),
                 "gravity": gravity::catalog_json(),
                 "runner": runner::catalog_json(),
+                "combat": combat::catalog_json(),
             }}),
             "gm_claim" => {
                 let game = s(args, "game");
@@ -243,6 +266,7 @@ impl Session {
             c if c.starts_with("bf_") => self.cmd_bf(&c[3..], args),
             c if c.starts_with("gf_") => self.cmd_gf(&c[3..], args),
             c if c.starts_with("rn_") => self.cmd_rn(&c[3..], args),
+            c if c.starts_with("cb_") => self.cmd_cb(&c[3..], args),
             _ => json!({"error": "unknown"}),
         }
     }
@@ -630,6 +654,122 @@ impl Session {
         }
     }
 
+    // ------------------------------------------------------------------ Combat Arena
+    fn cb_pack(&self, ok: bool) -> Value {
+        json!({"cb": {"ok": ok, "last": self.ext.clast}})
+    }
+
+    fn cmd_cb(&mut self, cmd: &str, args: &Value) -> Value {
+        match cmd {
+            "new" => {
+                let st = &self.ext.csave;
+                let seed = match args.get("seed").and_then(|x| x.as_i64()).unwrap_or(0) {
+                    0 => ((self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0xc0b7) | 1,
+                    v => v as u32,
+                };
+                let cfg = CConfig {
+                    mode: CMode::parse(&st.mode),
+                    map: st.map.clone(),
+                    seed,
+                    team_size: st.team_size as usize,
+                    difficulty: st.difficulty,
+                    assist: st.assist,
+                    loadout: st.loadout(),
+                };
+                let run = CRun::new(&cfg);
+                let out = json!({"cb": {
+                    "ok": true, "map": run.map_json(), "names": run.names(), "view": run.view(),
+                }});
+                self.ext.crun = Some(run);
+                self.ext.clast = None;
+                out
+            }
+            "finish" => {
+                if let Some(run) = self.ext.crun.take() {
+                    // Leaving before the end pays nothing. In Battle Royale a fallen
+                    // player may leave at once: the placement is already decided.
+                    let done = run.over || (run.mode == CMode::Br && !run.f[0].alive);
+                    if done && run.mode != CMode::Training {
+                        let date = self.date.clone();
+                        let pay = self.ext.csave.finish(&run, &date);
+                        let mut res = run.result();
+                        res["coins"] = json!(pay);
+                        self.profile.coins += pay;
+                        if pay > 0 {
+                            self.sound("coins");
+                        }
+                        if run.time >= 30.0 {
+                            let kills = run.f[0].kills as i64;
+                            self.profile.gm.event("combat", "games", 1);
+                            self.profile.gm.event("combat", "kills", kills);
+                            self.profile.gm.event("combat", "max_kills", kills);
+                            if res["win"].as_bool() == Some(true) {
+                                self.profile.gm.event("combat", "wins", 1);
+                            }
+                            self.gm_after();
+                        }
+                        self.ext.clast = Some(res);
+                    }
+                }
+                self.cb_pack(true)
+            }
+            "buy" => {
+                let id = s(args, "id").to_string();
+                let kind = s(args, "kind").to_string();
+                let ok = match combat::skin_price(&kind, &id) {
+                    Some((c, d)) if !self.ext.csave.owns(&kind, &id) && self.pay(c, d) => {
+                        self.ext.csave.owned.insert(id);
+                        true
+                    }
+                    _ => false,
+                };
+                self.cb_pack(ok)
+            }
+            "equip" => {
+                let ok = self.ext.csave.equip(s(args, "kind"), s(args, "id"));
+                self.cb_pack(ok)
+            }
+            "settings" => {
+                let st = &mut self.ext.csave;
+                if let Some(v) = args.get("mode").and_then(|x| x.as_str()) {
+                    if ["tdm", "ffa", "br", "training"].contains(&v) {
+                        st.mode = v.into();
+                    }
+                }
+                if let Some(v) = args.get("map").and_then(|x| x.as_str()) {
+                    if combat::map::MAPS.iter().any(|m| m.0 == v) {
+                        st.map = v.into();
+                    }
+                }
+                if let Some(v) = args.get("team_size").and_then(|x| x.as_u64()) {
+                    st.team_size = v.clamp(2, 5) as u8;
+                }
+                if let Some(v) = args.get("difficulty").and_then(|x| x.as_u64()) {
+                    st.difficulty = v.min(2) as u8;
+                }
+                if let Some(v) = args.get("assist").and_then(|x| x.as_bool()) {
+                    st.assist = v;
+                }
+                if let Some(v) = args.get("left").and_then(|x| x.as_bool()) {
+                    st.left_hand = v;
+                }
+                if let Some(v) = args.get("shake").and_then(|x| x.as_bool()) {
+                    st.shake = v;
+                }
+                self.cb_pack(true)
+            }
+            // Leaving the result screen: the app-wide 15 minute interstitial cadence.
+            "break" => {
+                if self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+                    self.profile.last_interstitial_at_ms = self.now;
+                    self.ev(json!({"t":"interstitial","reason":"Combat Arena · results"}));
+                }
+                self.cb_pack(true)
+            }
+            _ => self.cb_pack(false),
+        }
+    }
+
     fn rn_pack(&self, ok: bool) -> Value {
         json!({"rn": {
             "ok": ok,
@@ -786,6 +926,7 @@ impl Session {
             "bsave": serde_json::to_value(&self.ext.bsave).unwrap_or(Value::Null),
             "gsave": serde_json::to_value(&self.ext.gsave).unwrap_or(Value::Null),
             "rsave": serde_json::to_value(&self.ext.rsave).unwrap_or(Value::Null),
+            "csave": serde_json::to_value(&self.ext.csave).unwrap_or(Value::Null),
         })
     }
 }

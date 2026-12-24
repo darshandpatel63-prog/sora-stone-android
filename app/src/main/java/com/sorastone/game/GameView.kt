@@ -131,6 +131,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val bf = BottleUi()
     val gf = GravityUi()
     val rn = RunnerUi()
+    val cbt = CombatUi()
     /** The 3D layer under this Canvas (only Sora Runner uses it). */
     var r3: R3Host? = null
     var hubTab = 0
@@ -506,6 +507,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         hits.clear()
         scrollAreas.clear()
         if (ui != "runner") r3?.hide()
+        combatOrientation()
         for (s in scrolls.values) {
             if (abs(s.vel) > 30f) {
                 s.offset = (s.offset - s.vel * dt / 1000f).coerceIn(0f, s.max)
@@ -531,6 +533,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "bottle" -> drawBottle(c)
             "gravity" -> drawGravity(c)
             "runner" -> drawRunner(c)
+            "combat" -> drawCombat(c)
             "settings" -> drawSettings(c)
         }
         drawOverlays(c)
@@ -538,7 +541,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -574,6 +577,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // Combat Arena needs several fingers at once (move, aim, buttons).
+        if (ui == "combat" && cbt.screen == "play" &&
+            ((e.actionMasked == MotionEvent.ACTION_DOWN && !combatOverlay()) || (e.actionMasked != MotionEvent.ACTION_DOWN && cbt.swallow))
+        ) return combatTouch(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) cbt.swallow = false
         if (topInset > 0f) {
             if (e.y < topInset) { if (e.actionMasked == MotionEvent.ACTION_UP) roomStripTap(); invalidate(); return true }
             e.offsetLocation(0f, -topInset)
@@ -742,6 +750,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         bottlePause()
         gravPause()
         runnerPause()
+        combatPause()
     }
 
     /** Android back button. Returns true when consumed. */
@@ -757,6 +766,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (ui == "bottle") return bottleBack()
         if (ui == "gravity") return gravBack()
         if (ui == "runner") return runnerBack()
+        if (ui == "combat") return combatBack()
         if (ui == "hub") { ui = "title"; return true }
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }

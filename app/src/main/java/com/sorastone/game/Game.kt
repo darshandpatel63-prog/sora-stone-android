@@ -114,7 +114,7 @@ class Game(ctx: Context) {
     companion object {
         private const val KEY = "profile_v4"
         private const val KEY_2048 = "game"
-        private val X_NAMES = arrayOf("table", "bottle", "gravity", "runner")
+        private val X_NAMES = arrayOf("table", "bottle", "gravity", "runner", "combat")
     }
 }
 

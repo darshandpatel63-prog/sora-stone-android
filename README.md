@@ -199,3 +199,7 @@ Host picks in Friends → Create room → AeroFlock race:
 - Lessons: `sim.rs` (`build_tutorial`, `wait`), લખાણ `ScreenRunner.kt` (`RN_LESSONS`).
 - Room host અશક્ય score નકારે છે (`RoomLogic.runnerPlausible`); માની શકાય તેવો ખોટો score હજી પકડાતો નથી.
 - હજી બાકી: chase/tag, relay, spectator 3D camera, wall-run, tilt control.
+
+## ⚔ Combat Arena (નવું)
+Code થી જ બનેલી 2D action game: Team Deathmatch, Free For All, Battle Royale (offline, bots) અને Training.
+Plan અને કેટલું બન્યું છે તે: `docs/COMBAT_ARENA_SPEC.md`. LAN multiplayer હજી બન્યું નથી.

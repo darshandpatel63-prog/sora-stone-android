@@ -114,6 +114,22 @@ class Sfx {
             "rn_power" -> { add(buf, 660f, 0, 100, 0.25f, 2, 7f); add(buf, 880f, 70, 100, 0.25f, 2, 7f); add(buf, 1320f, 140, 220, 0.22f, 2, 6f) }
             "gf_flip" -> add(buf, 480f, 0, 70, 0.2f, 2, 9f)
             "gf_hit" -> { add(buf, 0f, 0, 250, 0.5f, 1, 6f); add(buf, 90f, 0, 300, 0.5f, 0, 6f) }
+            // Combat Arena: a = weapon index, b = 1 for the player's own shot
+            "cb_shot" -> {
+                val loud = if (b == 1) 1f else 0.5f
+                val base = floatArrayOf(520f, 640f, 300f, 150f, 110f, 230f, 90f)[a.coerceIn(0, 6)]
+                val dur = intArrayOf(80, 55, 90, 190, 300, 80, 280)[a.coerceIn(0, 6)]
+                add(buf, 0f, 0, dur, 0.34f * loud, 1, 11f); add(buf, base, 0, dur, 0.3f * loud, 0, 10f); add(buf, base * 0.5f, 8, dur, 0.18f * loud, 2, 9f)
+            }
+            "cb_boom" -> { add(buf, 58f, 0, 390, 0.75f, 0, 4f); add(buf, 0f, 0, 340, 0.55f, 1, 5f); add(buf, 130f, 30, 200, 0.3f, 2, 8f) }
+            "cb_thud" -> { add(buf, 130f, 0, 110, 0.55f, 0, 9f); add(buf, 0f, 0, 45, 0.3f, 1, 14f) }
+            "cb_swing" -> add(buf, 0f, 0, 90, 0.1f, 1, 8f)
+            "cb_block" -> { add(buf, 420f, 0, 90, 0.3f, 2, 12f); add(buf, 0f, 0, 30, 0.25f, 1, 16f) }
+            "cb_reload" -> { add(buf, 0f, 0, 35, 0.3f, 1, 14f); add(buf, 320f, 130, 50, 0.3f, 2, 14f) }
+            "cb_hit" -> add(buf, 980f, 0, 45, 0.22f, 2, 12f)
+            "cb_head" -> { add(buf, 1500f, 0, 90, 0.28f, 2, 8f); add(buf, 2100f, 40, 120, 0.18f, 0, 8f) }
+            "cb_kill" -> { add(buf, 523f, 0, 100, 0.28f, 2, 7f); add(buf, 784f, 80, 100, 0.28f, 2, 7f); add(buf, 1047f, 160, 220, 0.26f, 2, 6f) }
+            "cb_zone" -> { add(buf, 440f, 0, 160, 0.3f, 2, 4f); add(buf, 330f, 200, 180, 0.3f, 2, 4f) }
             "celebrate" -> {
                 val seq = floatArrayOf(523f, 659f, 784f, 1047f, 784f, 1047f, 1319f)
                 for (i in seq.indices) add(buf, seq[i], i * 130, 360, 0.25f, 2, 4f)

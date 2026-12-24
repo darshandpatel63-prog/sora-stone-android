@@ -10,7 +10,7 @@ import kotlin.math.min
 
 private val GM_ICON = mapOf(
     "2048" to "🔢", "nm" to "🧩", "chess" to "♟", "aero" to "🐦", "ludo" to "🎲",
-    "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "bottle" to "🍼", "gravity" to "🌀", "runner" to "🏃"
+    "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "bottle" to "🍼", "gravity" to "🌀", "runner" to "🏃", "combat" to "⚔"
 )
 
 private fun GameView.gmView(): JSONObject? = game.state.optJSONObject("x")?.optJSONObject("gm")
@@ -31,6 +31,7 @@ fun GameView.launchGame(id: String) {
         "bottle" -> bottleOpen()
         "gravity" -> gravOpen()
         "runner" -> runnerOpen()
+        "combat" -> combatOpen()
     }
 }
 

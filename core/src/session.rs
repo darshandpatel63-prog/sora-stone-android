@@ -304,6 +304,7 @@ impl Session {
             || cmd.starts_with("bf_")
             || cmd.starts_with("gf_")
             || cmd.starts_with("rn_")
+            || cmd.starts_with("cb_")
         {
             let out = self.cmd_ext(cmd, args);
             // Commands that change wallet/missions also return the fresh view so the UI can refresh.
@@ -315,6 +316,9 @@ impl Session {
                 || cmd == "rn_finish"
                 || cmd == "rn_equip"
                 || cmd == "rn_settings"
+                || cmd == "cb_finish"
+                || cmd == "cb_equip"
+                || cmd == "cb_settings"
             {
                 let mut o = out;
                 o["view"] = self.view();

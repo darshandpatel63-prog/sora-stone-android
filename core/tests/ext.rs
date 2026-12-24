@@ -74,7 +74,7 @@ fn missions_claim_all_and_daily() {
     let again = call(&mut s, "gm_claim", json!({"game":"all"}));
     assert_eq!(again["gm"]["claimed"], 0);
     let st = call(&mut s, "state", json!({}));
-    assert_eq!(st["x"]["gm"]["daily"].as_array().unwrap().len(), 11);
+    assert_eq!(st["x"]["gm"]["daily"].as_array().unwrap().len(), 12);
 }
 
 #[test]
@@ -159,4 +159,46 @@ fn runner_events_are_sent_once_and_new_items_need_payment() {
     };
     assert!(jumped(s.sim_step("runner", 0.02, r#"{"a":["up"]}"#)));
     assert!(!jumped(s.sim_step("runner", 0.02, "{}")));
+}
+
+#[test]
+fn combat_arena_flow_save_and_rewards() {
+    let mut s = Session::new("", 1_000, "2026-12-24");
+    let call = |s: &mut Session, c: &str, a: serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(&s.call(c, &a, 2_000, "2026-12-24")).unwrap()
+    };
+    let cat = call(&mut s, "x_catalog", serde_json::json!({}));
+    assert!(cat["xcat"]["combat"]["weapons"].as_array().unwrap().len() >= 7);
+    let out = call(&mut s, "cb_new", serde_json::json!({}));
+    assert_eq!(out["cb"]["map"]["id"], "harbor");
+    let v: serde_json::Value =
+        serde_json::from_str(&s.sim_step("combat", 0.016, "{\"mx\":1,\"fire\":true}")).unwrap();
+    assert!(v["f"].as_array().unwrap().len() == 8);
+    // leaving early pays nothing and records nothing
+    let before = s.profile.coins;
+    let out = call(&mut s, "cb_finish", serde_json::json!({}));
+    assert!(out["cb"]["last"].is_null());
+    assert_eq!(s.profile.coins, before);
+    // cannot buy without money, can change loadout, and it survives a reload
+    let out = call(
+        &mut s,
+        "cb_buy",
+        serde_json::json!({"kind":"skin","id":"s_surya"}),
+    );
+    assert_eq!(out["cb"]["ok"], false);
+    call(
+        &mut s,
+        "cb_equip",
+        serde_json::json!({"kind":"primary","id":"sniper"}),
+    );
+    call(
+        &mut s,
+        "cb_settings",
+        serde_json::json!({"mode":"br","difficulty":9}),
+    );
+    let saved = s.save_x("combat");
+    let mut t = Session::new("", 1_000, "2026-12-24");
+    assert!(!t.load_x("combat", &saved));
+    assert_eq!(t.save_x("combat"), saved);
+    assert!(saved.contains("\"sniper\"") && saved.contains("\"difficulty\":2"));
 }
