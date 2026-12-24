@@ -37,6 +37,34 @@ pub const SKILLS: &[(&str, &str, &str, [i64; 3])] = &[
     ("focus", "Focus", "Power-ups last longer", [400, 1000, 2200]),
 ];
 
+/// Gear: (id, name, description, coins, diamonds). Not used in room races.
+pub const GEAR: &[(&str, &str, &str, i64, i64)] = &[
+    ("t_gloves", "Grip gloves", "Hang 0.6 s longer", 600, 0),
+    (
+        "t_boots",
+        "Ice boots",
+        "No slipping on snow and water",
+        800,
+        0,
+    ),
+    ("t_wings", "Wind cape", "Glide almost twice as long", 0, 15),
+];
+
+/// Pets only follow the hero; they change nothing in the rules.
+pub const PETS: &[(&str, &str, i64, i64)] = &[
+    ("pet_parrot", "Parrot", 900, 0),
+    ("pet_firefly", "Firefly", 1500, 0),
+    ("pet_garuda", "Golden Garuda", 0, 30),
+];
+
+pub fn item_price(kind: &str, id: &str) -> Option<(i64, i64)> {
+    match kind {
+        "gear" => GEAR.iter().find(|g| g.0 == id).map(|g| (g.3, g.4)),
+        "pet" => PETS.iter().find(|p| p.0 == id).map(|p| (p.2, p.3)),
+        _ => None,
+    }
+}
+
 pub const PURSUERS: &[(&str, &str)] = &[("hunter", "Hunter"), ("chudel", "Chudel")];
 
 pub fn skin_price(id: &str) -> Option<(i64, i64)> {
@@ -46,6 +74,8 @@ pub fn skin_price(id: &str) -> Option<(i64, i64)> {
 pub fn catalog_json() -> Value {
     json!({
         "skins": SKINS.iter().map(|s| json!({"id":s.0,"hero":s.1,"name":s.2,"coins":s.3,"dia":s.4})).collect::<Vec<_>>(),
+        "gear": GEAR.iter().map(|g| json!({"id":g.0,"name":g.1,"desc":g.2,"coins":g.3,"dia":g.4})).collect::<Vec<_>>(),
+        "pets": PETS.iter().map(|p| json!({"id":p.0,"name":p.1,"coins":p.2,"dia":p.3})).collect::<Vec<_>>(),
         "skills": SKILLS.iter().map(|s| json!({"id":s.0,"name":s.1,"desc":s.2,"prices":s.3})).collect::<Vec<_>>(),
         "pursuers": PURSUERS.iter().map(|p| json!({"id":p.0,"name":p.1})).collect::<Vec<_>>(),
         "biomes": sim::BIOMES.iter().map(|b| json!({"id":b.id,"name":b.name})).collect::<Vec<_>>(),
@@ -75,6 +105,11 @@ pub struct RunnerSave {
     pub paid_today: i64,
     pub daily_date: String,
     pub daily_best: i64,
+    pub tutorial_done: bool,
+    /// Lesson language: 0 = Gujarati, 1 = English.
+    pub lang: u8,
+    pub left_hand: bool,
+    pub pet: String,
 }
 
 impl Default for RunnerSave {
@@ -100,6 +135,10 @@ impl Default for RunnerSave {
             paid_today: 0,
             daily_date: String::new(),
             daily_best: 0,
+            tutorial_done: false,
+            lang: 0,
+            left_hand: false,
+            pet: String::new(),
         }
     }
 }
@@ -135,6 +174,10 @@ impl RunnerSave {
         }
         self.quality = self.quality.min(2);
         self.sensitivity = self.sensitivity.min(2);
+        self.lang = self.lang.min(1);
+        if !self.pet.is_empty() && !self.owned.contains(&self.pet) {
+            self.pet.clear();
+        }
         for v in self.skills.values_mut() {
             *v = (*v).min(SKILL_MAX);
         }
@@ -162,6 +205,12 @@ impl RunnerSave {
         match kind {
             "hero" if id == "human" || id == "vanara" => self.hero = id.into(),
             "pursuer" if PURSUERS.iter().any(|p| p.0 == id) => self.pursuer = id.into(),
+            "pet"
+                if id.is_empty()
+                    || (item_price("pet", id).is_some() && self.owned.contains(id)) =>
+            {
+                self.pet = id.into()
+            }
             "skin" if self.owns(id) => match SKINS.iter().find(|s| s.0 == id).map(|s| s.1) {
                 Some("human") => self.human_skin = id.into(),
                 Some(_) => self.vanara_skin = id.into(),
@@ -174,6 +223,10 @@ impl RunnerSave {
 
     /// Records a finished run and returns the coins to pay (daily cap applied).
     pub fn finish_run(&mut self, r: &sim::Run, date: &str) -> i64 {
+        if r.mode == sim::Mode::Tutorial {
+            self.tutorial_done = true;
+            return 0;
+        }
         if r.mode == sim::Mode::Lab {
             return 0;
         }

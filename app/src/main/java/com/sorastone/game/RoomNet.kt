@@ -37,6 +37,38 @@ object RoomLogic {
     fun bySpeed(ps: List<RPlayer>): List<RPlayer> =
         ps.sortedWith(compareByDescending<RPlayer> { rate(it) }.thenByDescending { it.score }.thenBy { it.id })
 
+    /** One number per runner race mode; higher is always better. */
+    fun runnerMetric(mode: String, dist: Double, score: Long, finished: Boolean, seconds: Double): Long = when (mode) {
+        "distance" -> dist.toLong()
+        "sprint" -> if (finished) SPRINT_DONE - Math.round(seconds * 10) else dist.toLong()
+        "survival" -> Math.round(seconds * 10)
+        else -> score
+    }
+
+    fun runnerValue(mode: String, v: Long): String = when {
+        mode == "distance" -> "$v m"
+        mode == "sprint" && v > SPRINT_DONE / 2 -> "${(SPRINT_DONE - v) / 10}.${(SPRINT_DONE - v) % 10} s"
+        mode == "sprint" -> "$v m"
+        mode == "survival" -> "${v / 10} s"
+        else -> "$v"
+    }
+
+    /**
+     * Host side sanity check of a reported runner number. It only rejects the impossible;
+     * a modified app can still report believable fake numbers.
+     */
+    fun runnerPlausible(mode: String, v: Long, elapsedMs: Long): Boolean {
+        val s = elapsedMs.coerceAtLeast(0L) / 1000.0 + 3.0
+        return v >= 0 && when (mode) {
+            "distance" -> v <= s * 32
+            "sprint" -> if (v > SPRINT_DONE / 2) (SPRINT_DONE - v) / 10.0 in 33.0..s else v <= 1100
+            "survival" -> v <= s * 10
+            else -> v <= s * 200 + 500
+        }
+    }
+
+    const val SPRINT_DONE = 1_000_000L
+
     fun rankOf(sorted: List<RPlayer>, id: Int): Int = sorted.indexOfFirst { it.id == id } + 1
 
     fun cleanName(raw: String): String {
@@ -276,7 +308,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         when (m.optString("t")) {
             "ap" -> if (p != null && state == "playing" && (settings.game == "aero" || settings.game == "runner")) aps[from] = doubleArrayOf(m.optDouble("d"), m.optDouble("y"), if (m.optBoolean("o")) 1.0 else 0.0)
             "tact" -> if (p != null && state == "playing" && tableGame) onLocal(JSONObject().put("t", "tact").put("from", from).put("a", m.optJSONObject("a") ?: JSONObject()))
-            "score" -> if (p != null && state == "playing") { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
+            "score" -> if (p != null && state == "playing" && (settings.game != "runner" || RoomLogic.runnerPlausible(settings.aeroMode, m.optLong("score"), System.currentTimeMillis() - startMs))) { RoomLogic.applyReport(p, m.optLong("score"), m.optBoolean("over"), System.currentTimeMillis(), startMs) }
             "snap" -> if (p != null) {
                 val b = m.optJSONObject("b") ?: return
                 val line = JSONObject().put("t", "snap").put("id", from).put("b", b).toString()

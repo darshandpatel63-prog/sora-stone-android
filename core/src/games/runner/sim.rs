@@ -14,6 +14,12 @@ pub const DESERT: u8 = 2;
 pub const SNOW: u8 = 3;
 pub const RIVER: u8 = 4;
 pub const MOON: u8 = 5;
+pub const MOUNTAIN: u8 = 6;
+pub const SEA: u8 = 7;
+pub const SPACE: u8 = 8;
+pub const DEEP: u8 = 9;
+/// Sprint race length.
+pub const SPRINT_M: f64 = 1000.0;
 
 /// Obstacle kinds: jump over, slide/dive under, change lane, hole (jump), moving.
 pub const LOW: u8 = 0;
@@ -34,6 +40,7 @@ const JUMP_V: f64 = 8.4;
 const SLIDE_T: f64 = 0.7;
 const STUMBLE_T: f64 = 6.0;
 const HANG_Y: f64 = 2.4;
+const TUT_END: f64 = 330.0;
 
 /// Per-biome resistance profile.
 pub struct Biome {
@@ -45,7 +52,7 @@ pub struct Biome {
     pub lanes: i32,
 }
 
-pub const BIOMES: [Biome; 6] = [
+pub const BIOMES: [Biome; 10] = [
     Biome {
         id: "jungle",
         name: "Jungle",
@@ -94,7 +101,43 @@ pub const BIOMES: [Biome; 6] = [
         gravity: 10.0,
         lanes: 5,
     },
+    Biome {
+        id: "mountain",
+        name: "Mountain",
+        speed: 0.95,
+        grip: 0.9,
+        gravity: 24.0,
+        lanes: 3,
+    },
+    Biome {
+        id: "sea",
+        name: "Sea",
+        speed: 0.85,
+        grip: 0.6,
+        gravity: 22.0,
+        lanes: 5,
+    },
+    Biome {
+        id: "space",
+        name: "Space station",
+        speed: 0.95,
+        grip: 0.85,
+        gravity: 12.0,
+        lanes: 3,
+    },
+    Biome {
+        id: "deep",
+        name: "Underwater",
+        speed: 0.78,
+        grip: 0.55,
+        gravity: 11.0,
+        lanes: 5,
+    },
 ];
+
+pub fn is_water(b: u8) -> bool {
+    b == RIVER || b == SEA || b == DEEP
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
@@ -102,6 +145,8 @@ pub enum Mode {
     Daily,
     Time,
     Lab,
+    Tutorial,
+    Sprint,
 }
 
 impl Mode {
@@ -110,6 +155,8 @@ impl Mode {
             "daily" => Mode::Daily,
             "time" => Mode::Time,
             "lab" => Mode::Lab,
+            "tutorial" => Mode::Tutorial,
+            "sprint" => Mode::Sprint,
             _ => Mode::Endless,
         }
     }
@@ -119,6 +166,8 @@ impl Mode {
             Mode::Daily => "daily",
             Mode::Time => "time",
             Mode::Lab => "lab",
+            Mode::Tutorial => "tutorial",
+            Mode::Sprint => "sprint",
         }
     }
 }
@@ -181,6 +230,8 @@ pub struct Ravine {
     pub from: f64,
     pub to: f64,
     pub anchors: Vec<Anchor>,
+    /// A zipline instead of branches, at this sideways position.
+    pub zip: Option<f64>,
 }
 
 /// Broad high branch / rooftop that can be landed on and run along.
@@ -230,6 +281,10 @@ pub enum State {
         from_d: f64,
         from_x: f64,
     },
+    /// Riding a zipline across ravine `r`.
+    Zip {
+        r: usize,
+    },
 }
 
 pub struct Config {
@@ -246,6 +301,12 @@ pub struct Run {
     agility: f64,
     grip_skill: f64,
     focus: f64,
+    gloves: bool,
+    boots: bool,
+    wings: bool,
+    glide: f64,
+    glided: bool,
+    vault: f64,
     pub time: f64,
     acc: f64,
     pub d: f64,
@@ -309,6 +370,12 @@ impl Run {
             agility: 1.0 + 0.1 * lvl("agility"),
             grip_skill: lvl("grip"),
             focus: lvl("focus"),
+            gloves: !neutral && save.owned.contains("t_gloves"),
+            boots: !neutral && save.owned.contains("t_boots"),
+            wings: !neutral && save.owned.contains("t_wings"),
+            glide: 0.0,
+            glided: false,
+            vault: 0.0,
             time: 0.0,
             acc: 0.0,
             d: 0.0,
@@ -346,8 +413,114 @@ impl Run {
             safe_lane: 0,
             ev: Vec::new(),
         };
-        r.add_segment(0, 0.0, JUNGLE, false);
+        if cfg.mode == Mode::Tutorial {
+            r.build_tutorial();
+        } else {
+            r.add_segment(0, 0.0, JUNGLE, false);
+        }
         r
+    }
+
+    /// Nothing ends the run while practising.
+    fn practice(&self) -> bool {
+        matches!(self.mode, Mode::Lab | Mode::Tutorial)
+    }
+
+    // ------------------------------------------------------------------ tutorial
+
+    fn build_tutorial(&mut self) {
+        let exit = |dir, biome| Exit {
+            dir,
+            biome,
+            risky: false,
+        };
+        self.push_segment(Segment {
+            index: 0,
+            start: 0.0,
+            end: TUT_END,
+            biome: JUNGLE,
+            weather: 0,
+            tod: 0,
+            risky: false,
+            turn: 0,
+            locked: false,
+            exits: [exit(-1, ROAD), exit(0, SNOW), exit(1, DESERT)],
+        });
+        let wall = |d, x, kind| Obstacle {
+            d,
+            x,
+            kind,
+            from: 0.0,
+            done: false,
+        };
+        self.obstacles.push(wall(30.0, 0.0, WALL));
+        for x in [-LANE, 0.0, LANE] {
+            self.obstacles.push(wall(65.0, x, LOW));
+            self.obstacles.push(wall(100.0, x, HIGH));
+            self.obstacles.push(wall(135.0, x, LOW));
+        }
+        let anchors = (0..3)
+            .map(|step| Anchor {
+                d: 173.0 + step as f64 * 6.5,
+                x: 0.0,
+                weak: false,
+                step,
+            })
+            .collect();
+        self.ravines.push(Ravine {
+            from: 170.0,
+            to: 192.5,
+            anchors,
+            zip: None,
+        });
+        self.powers.push((220.0, 0.0, P_SHIELD));
+        for k in 0..14 {
+            self.coins.push([228.0 + k as f64 * 2.0, 0.0, 0.6]);
+        }
+    }
+
+    /// The action the lesson is waiting for. The world stands still until it arrives.
+    pub fn wait(&self) -> Option<&'static str> {
+        if self.mode != Mode::Tutorial || self.over {
+            return None;
+        }
+        if matches!(self.state, State::Hang { .. }) {
+            return Some("tap");
+        }
+        if self.state != State::Run {
+            return None;
+        }
+        let d = self.d;
+        let ground = self.y < 0.05 && self.vy <= 0.0;
+        let at = |from: f64, to: f64| d >= from && d < to;
+        if at(23.0, 29.0) && self.lane == 0 {
+            Some("lr")
+        } else if (at(60.5, 64.0) || at(130.5, 134.0) || at(165.5, 169.0)) && ground {
+            Some("up")
+        } else if at(95.5, 99.0) && self.slide <= 0.0 {
+            Some("down")
+        } else if at(131.0, 150.0) && self.y > 1.0 && !self.glided {
+            Some("up")
+        } else if at(TUT_END - 18.0, TUT_END - LOCK) && !self.current().locked && self.pick == 0 {
+            Some("lr")
+        } else {
+            None
+        }
+    }
+
+    fn lesson(&self) -> (&'static str, usize) {
+        const L: [(&str, f64); 8] = [
+            ("lane", 48.0),
+            ("jump", 82.0),
+            ("slide", 115.0),
+            ("glide", 155.0),
+            ("branch", 198.0),
+            ("power", 262.0),
+            ("route", TUT_END),
+            ("chase", f64::MAX),
+        ];
+        let i = L.iter().position(|l| self.d < l.1).unwrap_or(L.len() - 1);
+        (L[i].0, i)
     }
 
     pub fn current(&self) -> &Segment {
@@ -368,12 +541,13 @@ impl Run {
         } else {
             0.0
         };
-        3.0 + hero + 0.4 * self.grip_skill
+        3.0 + hero + 0.4 * self.grip_skill + if self.gloves { 0.6 } else { 0.0 }
     }
 
     fn add_segment(&mut self, index: u32, start: f64, biome: u8, risky: bool) {
         let mut rng = Rng::new(mix(self.seed, index, (biome as u32) * 2 + risky as u32));
-        let len = 230.0 + rng.below(8) as f64 * 10.0;
+        // About a minute in one world before the next choice of route.
+        let len = 640.0 + rng.below(8) as f64 * 20.0;
         let end = start + len;
         let weather = if index == 0 { 0 } else { rng.below(3) as u8 };
         let tod = if index == 0 { 0 } else { rng.below(3) as u8 };
@@ -393,8 +567,7 @@ impl Run {
                 risky: dir == risky_dir,
             };
         }
-        self.seen |= 1 << biome;
-        self.segs.push(Segment {
+        self.push_segment(Segment {
             index,
             start,
             end,
@@ -406,10 +579,17 @@ impl Run {
             locked: false,
             exits,
         });
+        if self.mode != Mode::Tutorial {
+            self.fill(&mut rng, start, end, biome, risky, index);
+        }
+    }
+
+    fn push_segment(&mut self, s: Segment) {
+        self.seen |= 1 << s.biome;
+        self.segs.push(s);
         if self.segs.len() > 3 {
             self.segs.remove(0);
         }
-        self.fill(&mut rng, start, end, biome, risky, index);
     }
 
     /// Builds rows so that there is always at least one lane with a fair answer.
@@ -418,28 +598,27 @@ impl Run {
         let half = b.lanes / 2;
         let mut at = start + if index == 0 { 40.0 } else { 26.0 };
         let stop = end - WINDOW - 6.0;
-        let ravine_at = if biome == JUNGLE {
-            Some(
-                start
-                    + if index == 0 {
-                        90.0
-                    } else {
-                        70.0 + rng.below(50) as f64
-                    },
-            )
-        } else {
-            None
-        };
-        let mut ravine_done = false;
+        // Gaps come back every so often: branches in the jungle, ziplines in the mountains.
+        let gaps = biome == JUNGLE || biome == MOUNTAIN;
+        let mut next_gap = start
+            + if index == 0 {
+                90.0
+            } else {
+                70.0 + rng.below(50) as f64
+            };
         let mut row = 0;
         self.safe_lane = self.safe_lane.clamp(-half, half);
         while at < stop {
-            if let Some(g) = ravine_at {
-                if !ravine_done && at >= g - 14.0 {
-                    at = self.add_ravine(rng, g, half) + 16.0;
-                    ravine_done = true;
-                    continue;
-                }
+            if gaps && at >= next_gap - 14.0 && next_gap < stop - 50.0 {
+                let g = next_gap.max(at + 12.0);
+                let zip = biome == MOUNTAIN || rng.below(4) == 0;
+                at = if zip {
+                    self.add_zip(g)
+                } else {
+                    self.add_ravine(rng, g, half)
+                } + 16.0;
+                next_gap = at + 150.0 + rng.below(80) as f64;
+                continue;
             }
             // Safe lane moves at most one step per row.
             self.safe_lane = (self.safe_lane + rng.below(3) as i32 - 1).clamp(-half, half);
@@ -512,7 +691,8 @@ impl Run {
                     self.coins.push([at + 1.0 + k as f64 * 1.4, sx, y]);
                 }
             }
-            let gap = base_speed(at) * b.speed * if biome == MOON { 1.55 } else { 1.0 };
+            // Low gravity means long jumps, so rows are spread further apart.
+            let gap = base_speed(at) * b.speed * if b.gravity < 15.0 { 1.55 } else { 1.0 };
             // At least 0.95 s between rows, so a jump always lands before the next answer is due.
             let step = gap * (1.15 - 0.2 * level) + rng.below(6) as f64;
             if row % 9 == 6 {
@@ -555,7 +735,27 @@ impl Run {
         }
         let to = from + 3.0 + steps as f64 * 6.5;
         self.safe_lane = lane;
-        self.ravines.push(Ravine { from, to, anchors });
+        self.ravines.push(Ravine {
+            from,
+            to,
+            anchors,
+            zip: None,
+        });
+        to
+    }
+
+    fn add_zip(&mut self, from: f64) -> f64 {
+        let to = from + 30.0;
+        let x = self.safe_lane as f64 * LANE;
+        for k in 0..8 {
+            self.coins.push([from + 4.0 + k as f64 * 3.0, x, 2.2]);
+        }
+        self.ravines.push(Ravine {
+            from,
+            to,
+            anchors: Vec::new(),
+            zip: Some(x),
+        });
         to
     }
 
@@ -592,7 +792,7 @@ impl Run {
                 self.lane = (self.lane + dir).clamp(-half, half);
                 self.ev.push("lane");
             }
-            State::Swing { .. } => {}
+            State::Swing { .. } | State::Zip { .. } => {}
         }
     }
 
@@ -621,6 +821,17 @@ impl Run {
         if self.over {
             return;
         }
+        if let Some(need) = self.wait() {
+            let ok = match need {
+                "lr" => matches!(a, Act::Left | Act::Right),
+                "up" => a == Act::Up,
+                "down" => a == Act::Down,
+                _ => matches!(a, Act::Tap | Act::Up),
+            };
+            if !ok {
+                return;
+            }
+        }
         match a {
             Act::Left => self.steer(-1),
             Act::Right => self.steer(1),
@@ -630,7 +841,12 @@ impl Run {
                         .ravines
                         .iter()
                         .any(|r| self.d > r.from - 5.0 && self.d < r.from);
-                    if a == Act::Up || near_ravine {
+                    let air = self.y > self.floor() + 0.3;
+                    if a == Act::Up && air && !self.glided && !is_water(self.current().biome) {
+                        self.glided = true;
+                        self.glide = if self.wings { 1.7 } else { 0.9 };
+                        self.ev.push("glide");
+                    } else if a == Act::Up || near_ravine {
                         self.jump();
                     }
                 }
@@ -651,7 +867,7 @@ impl Run {
                     };
                     self.ev.push("swing");
                 }
-                State::Swing { .. } => {}
+                State::Swing { .. } | State::Zip { .. } => {}
             },
             Act::Down => {
                 if self.state == State::Run {
@@ -659,6 +875,7 @@ impl Run {
                         self.vy = -14.0;
                     }
                     self.slide = SLIDE_T;
+                    self.glide = 0.0;
                     self.ev.push("slide");
                 }
             }
@@ -670,6 +887,15 @@ impl Run {
             self.vy = JUMP_V * if self.board > 0.0 { 1.1 } else { 1.0 };
             self.slide = 0.0;
             self.ev.push("jump");
+            // Jumping right at a low obstacle is a vault: faster looking and worth style.
+            let (d, x) = (self.d, self.x);
+            if self.obstacles.iter().any(|o| {
+                !o.done && o.kind == LOW && o.d > d && o.d - d < 2.6 && (o.x - x).abs() < 0.95
+            }) {
+                self.vault = 0.5;
+                self.style(8.0);
+                self.ev.push("vault");
+            }
         }
     }
 
@@ -704,7 +930,7 @@ impl Run {
 
     /// Small wallet reward (the daily cap is applied by the save).
     pub fn reward(&self) -> i64 {
-        if self.mode == Mode::Lab || self.ranked {
+        if self.practice() || self.ranked {
             0
         } else {
             ((self.coins_got as i64) / 8 + (self.d as i64) / 300).min(super::RUN_COIN_CAP)
@@ -719,10 +945,17 @@ impl Run {
 
     pub fn step(&mut self, dt: f64) {
         self.ev.clear();
+        if self.wait().is_some() && !matches!(self.state, State::Hang { .. }) {
+            self.acc = 0.0;
+            return;
+        }
         self.acc += dt.clamp(0.0, 0.1);
         while self.acc >= DT && !self.over {
             self.acc -= DT;
             self.tick();
+            if self.wait().is_some() && !matches!(self.state, State::Hang { .. }) {
+                self.acc = 0.0;
+            }
         }
     }
 
@@ -732,10 +965,24 @@ impl Run {
         self.ev.push("die");
     }
 
+    fn finish(&mut self, cause: &'static str) {
+        self.over = true;
+        self.cause = cause;
+        self.ev.push("finish");
+    }
+
     fn tick(&mut self) {
         self.time += DT;
         if self.mode == Mode::Time && self.time >= 90.0 {
             self.fail("time");
+            return;
+        }
+        if self.mode == Mode::Sprint && self.d >= SPRINT_M {
+            self.finish("finish");
+            return;
+        }
+        if self.mode == Mode::Tutorial && self.d >= TUT_END + 70.0 {
+            self.finish("tutorial");
             return;
         }
         for t in [
@@ -747,6 +994,8 @@ impl Run {
             &mut self.stumble,
             &mut self.combo_t,
             &mut self.slide,
+            &mut self.glide,
+            &mut self.vault,
         ] {
             *t = (*t - DT).max(0.0);
         }
@@ -762,7 +1011,7 @@ impl Run {
                 self.x = a.x;
                 self.y = HANG_Y;
                 let max = if a.weak { 1.1 } else { self.hang_max() };
-                if t >= max && self.mode != Mode::Lab {
+                if t >= max && !self.practice() {
                     self.fell(r, "grip");
                 } else {
                     self.state = State::Hang {
@@ -817,13 +1066,33 @@ impl Run {
                     };
                 }
             }
+            State::Zip { r } => {
+                let x = self.ravines[r].zip.unwrap_or(0.0);
+                self.d += base_speed(self.d) * 1.2 * DT;
+                self.x += (x - self.x).clamp(-9.0 * DT, 9.0 * DT);
+                self.y = HANG_Y - 0.6;
+                if self.d >= self.ravines[r].to + 1.0 {
+                    self.transfers += 1;
+                    self.style(20.0);
+                    self.lane = (x / LANE).round() as i32;
+                    self.y = 0.0;
+                    self.vy = 0.0;
+                    self.safe = 0.8;
+                    self.state = State::Run;
+                    self.ev.push("land");
+                }
+            }
         }
         self.collect();
     }
 
     /// Fell into a ravine: a shield carries the hero across, Move Lab always does.
     fn fell(&mut self, r: usize, cause: &'static str) {
-        if self.mode == Mode::Lab || self.shield > 0.0 {
+        if self.practice() || self.mode == Mode::Sprint || self.shield > 0.0 {
+            if self.mode == Mode::Sprint {
+                self.stumble = STUMBLE_T;
+                self.time += 3.0; // penalty
+            }
             self.shield = 0.0;
             self.d = self.ravines[r].to + 1.0;
             self.y = 0.0;
@@ -839,7 +1108,10 @@ impl Run {
     fn tick_run(&mut self) {
         let b = self.biome();
         let weather = self.current().weather;
-        let grip = b.grip * if weather == 1 { 0.85 } else { 1.0 };
+        let mut grip = b.grip * if weather == 1 { 0.85 } else { 1.0 };
+        if self.boots {
+            grip = grip.max(0.8);
+        }
         let mut speed = base_speed(self.d) * b.speed;
         if self.board > 0.0 {
             speed *= 1.12;
@@ -860,15 +1132,21 @@ impl Run {
         let floor = self.floor();
         if self.y > floor || self.vy > 0.0 {
             self.vy -= b.gravity * DT;
+            if self.glide > 0.0 {
+                self.vy = self.vy.max(-1.6);
+            }
             self.y += self.vy * DT;
             if self.y <= floor && self.vy <= 0.0 {
                 self.y = floor;
                 self.vy = 0.0;
+                self.glide = 0.0;
+                self.glided = false;
                 self.ev.push("land");
             }
         } else {
             self.y = floor;
             self.vy = 0.0;
+            self.glided = false;
         }
 
         // route choice
@@ -907,7 +1185,14 @@ impl Run {
             .position(|r| prev < r.from && self.d >= r.from)
         {
             if self.y > 0.05 {
-                // Airborne at the edge: catch the first branch.
+                // Airborne at the edge: catch the cable or the first branch.
+                if self.ravines[r].zip.is_some() {
+                    self.state = State::Zip { r };
+                    self.slide = 0.0;
+                    self.glide = 0.0;
+                    self.ev.push("grab");
+                    return;
+                }
                 let first = self.ravines[r].anchors[0].clone();
                 let (from_d, from_x) = (self.d, self.x);
                 self.lane = (first.x / LANE).round() as i32;
@@ -985,10 +1270,15 @@ impl Run {
             self.board = 0.0;
             self.safe = 1.0;
             self.ev.push("board_break");
-        } else if self.mode == Mode::Lab {
+        } else if self.practice() || (self.mode == Mode::Sprint && self.stumble > 0.0) {
+            self.stumble = if self.mode == Mode::Sprint {
+                STUMBLE_T
+            } else {
+                self.stumble
+            };
             self.safe = 0.6;
             self.ev.push("hit");
-        } else if kind == HOLE {
+        } else if kind == HOLE && self.mode != Mode::Sprint {
             self.fail("fall");
         } else if self.stumble > 0.0 {
             self.fail("caught");
@@ -1045,7 +1335,8 @@ impl Run {
     }
 
     pub fn revive(&mut self) -> bool {
-        if !self.over || self.revived || self.ranked || self.cause == "time" {
+        let done = matches!(self.cause, "time" | "finish" | "tutorial");
+        if !self.over || self.revived || self.ranked || done {
             return false;
         }
         self.revived = true;
@@ -1078,19 +1369,26 @@ impl Run {
         let (pose, pose_t) = match &self.state {
             State::Hang { t, .. } => ("hang", *t),
             State::Swing { t, .. } => ("swing", *t),
+            State::Zip { .. } => ("zip", 0.0),
             State::Run => {
                 if self.over {
                     ("fall", 0.0)
                 } else if self.slide > 0.0 {
                     (
-                        if seg.biome == RIVER { "dive" } else { "slide" },
+                        if is_water(seg.biome) { "dive" } else { "slide" },
                         self.slide,
                     )
                 } else if self.y > self.floor() + 0.02 {
-                    ("jump", self.vy)
+                    if self.glide > 0.0 {
+                        ("glide", self.glide)
+                    } else if self.vault > 0.0 {
+                        ("vault", self.vault)
+                    } else {
+                        ("jump", self.vy)
+                    }
                 } else if self.board > 0.0 {
                     ("ride", 0.0)
-                } else if seg.biome == RIVER {
+                } else if is_water(seg.biome) {
                     ("swim", 0.0)
                 } else {
                     ("run", 0.0)
@@ -1115,7 +1413,14 @@ impl Run {
         } else {
             Value::Null
         };
+        let tut = if self.mode == Mode::Tutorial {
+            let (id, i) = self.lesson();
+            json!({"id": id, "i": i, "n": 8, "wait": self.wait()})
+        } else {
+            Value::Null
+        };
         json!({
+            "tut": tut,
             "over": self.over, "cause": self.cause, "revived": self.revived, "ranked": self.ranked,
             "mode": self.mode.as_str(), "vanara": self.vanara,
             "t": r2(self.time), "d": r2(d), "x": r2(self.x), "y": r2(self.y), "pose": pose, "poseT": r2(pose_t),
@@ -1129,7 +1434,7 @@ impl Run {
             "coins": self.coins.iter().filter(|c| near(c[0])).map(|c| json!([r2(c[0]), r2(c[1]), r2(c[2])])).collect::<Vec<_>>(),
             "pows": self.powers.iter().filter(|p| near(p.0)).map(|p| json!([r2(p.0), r2(p.1), p.2])).collect::<Vec<_>>(),
             "ravines": self.ravines.iter().filter(|r| r.to > d - 12.0 && r.from < d + 95.0).map(|r| json!({
-                "from": r2(r.from), "to": r2(r.to),
+                "from": r2(r.from), "to": r2(r.to), "zip": r.zip,
                 "a": r.anchors.iter().map(|a| json!([r2(a.d), r2(a.x), a.weak])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
             "plats": self.platforms.iter().filter(|p| p.to > d - 8.0 && p.from < d + 95.0).map(|p| json!([r2(p.from), r2(p.to), r2(p.x), p.h])).collect::<Vec<_>>(),
             "junction": junction,

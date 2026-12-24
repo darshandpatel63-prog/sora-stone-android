@@ -44,15 +44,44 @@ class RunnerUi {
     var perfectAt = 0L
     var seeded = 0
     val ghosts = HashMap<Int, DoubleArray>() // id -> distance, x, speed, updated at
+    var tipText: Pair<String, String>? = null
+    var tipAt = 0L
+    var knownWorlds = 0
+    val tipped = HashSet<String>()
 }
 
-private val RN_MODES = listOf("endless", "daily", "time", "lab")
-private val RN_MODE_NAMES = mapOf("endless" to "Endless Chase", "daily" to "Daily Route", "time" to "Time Trial", "lab" to "Move Lab")
+private val RN_MODES = listOf("endless", "daily", "time", "sprint", "tutorial", "lab")
+private val RN_MODE_NAMES = mapOf("endless" to "Endless Chase", "daily" to "Daily Route", "time" to "Time Trial", "sprint" to "Sprint 1000 m", "tutorial" to "🎓 Tutorial", "lab" to "Move Lab")
 private val RN_MODE_DESC = mapOf(
     "endless" to "Run as far as you can. The world keeps changing.",
     "daily" to "Everyone gets the same course today.",
     "time" to "90 seconds. Chain moves for a high score.",
+    "sprint" to "Reach 1000 m as fast as you can.",
+    "tutorial" to "Learn every move, one step at a time.",
     "lab" to "Practise safely: nothing ends the run, no coins."
+)
+/** Lesson texts: Gujarati first, English second (setting "lang"). */
+private val RN_LESSONS = mapOf(
+    "lane" to arrayOf("ડાબે કે જમણે સરકાવો", "સામે થડ છે, બાજુના રસ્તે જાઓ.", "Swipe left or right", "A trunk is ahead. Change lane."),
+    "jump" to arrayOf("ઉપર સરકાવો = કૂદકો", "લાકડા ઉપરથી કૂદી જાઓ.", "Swipe up to jump", "Jump over the logs."),
+    "slide" to arrayOf("નીચે સરકાવો = લસરો", "ડાળી નીચેથી નીકળી જાઓ.", "Swipe down to slide", "Slide under the branch."),
+    "glide" to arrayOf("કૂદો, હવામાં ફરી ઉપર સરકાવો", "બીજી વાર ઉપર = હવામાં તરવું.", "Jump, then swipe up again", "A second swipe up glides."),
+    "branch" to arrayOf("ખીણ! ડાળી પકડો", "ઉપર સરકાવો, પછી screen અડીને આગળની ડાળી પકડો. લીલી પટ્ટી ખાલી ન થવા દો.", "A gap! Catch the branch", "Swipe up, then tap for each next branch before the green bar empties."),
+    "power" to arrayOf("Power-up અને સિક્કા લો", "🛡 ટક્કર બચાવે · 🧲 સિક્કા ખેંચે · 🛹 પાટિયું · ✖2 બમણા point", "Collect power-ups", "🛡 saves a hit · 🧲 pulls coins · 🛹 board · ✖2 double points"),
+    "route" to arrayOf("રસ્તો પસંદ કરો", "ડાબે કે જમણે સરકાવો. 🔥 = અઘરો પણ વધુ સિક્કા.", "Choose your route", "Swipe left or right. 🔥 is harder but richer."),
+    "chase" to arrayOf("પીછો કરનારથી બચો", "ટક્કર થાય તો તે નજીક આવે. 6 સેકન્ડમાં બીજી ટક્કર = પકડાયા.", "Escape the pursuer", "One hit brings it close. A second hit within 6 s and you are caught."),
+)
+private val RN_WORLD_TIPS = arrayOf(
+    "જંગલ: ખીણ પર ડાળી પકડો" to "Jungle: catch branches over gaps",
+    "રસ્તો: થોડી વધુ ઝડપ" to "Road: a little faster",
+    "રણ: પાંચ lane, ધીમી રેતી" to "Desert: five lanes, slow sand",
+    "બરફ: લપસણો છે, વહેલા વળો" to "Ice: slippery, turn early",
+    "નદી: નીચે સરકાવો = ડૂબકી" to "River: swipe down to dive",
+    "ચંદ્ર: કૂદકો લાંબો થાય" to "Moon: long floating jumps",
+    "પર્વત: zipline પકડવા કૂદો" to "Mountain: jump to catch the zipline",
+    "દરિયો: તરો અને ડૂબકી મારો" to "Sea: swim and dive",
+    "અવકાશ મથક: ઓછું ગુરુત્વ" to "Space station: low gravity",
+    "પાણી નીચે: બધું ધીમું અને તરતું" to "Underwater: slow and floaty",
 )
 private val RN_GOLD = 0xFFFFD166.toInt()
 private val RN_CYAN = 0xFF63E6FF.toInt()
@@ -63,12 +92,18 @@ private fun GameView.rcat(): JSONObject? = game.xcat.optJSONObject("runner")
 private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 private fun GameView.biomeName(i: Int): String = rcat()?.optJSONArray("biomes")?.optJSONObject(i)?.optString("name").orEmpty()
 
+private fun GameView.gu(): Boolean = (rsave()?.optInt("lang") ?: 0) == 0
+private fun JSONObject?.ids(key: String): Set<String> {
+    val a = this?.optJSONArray(key) ?: return emptySet()
+    return (0 until a.length()).map { a.getString(it) }.toSet()
+}
+
 private fun GameView.look(): R3Look {
     val s = rsave()
     val vanara = if (rn.screen == "play") rn.v?.optBoolean("vanara") == true else s?.optString("hero") == "vanara"
     val id = s?.optString(if (vanara) "vanara_skin" else "human_skin").orEmpty()
     val c = R3_SKINS[id] ?: R3_SKINS[if (vanara) "v_forest" else "h_explorer"]!!
-    return R3Look(vanara, c[0], c[1], c[2], c[3], s?.optString("pursuer") == "chudel")
+    return R3Look(vanara, c[0], c[1], c[2], c[3], s?.optString("pursuer") == "chudel", s?.optString("pet").orEmpty())
 }
 
 // ============================================================================ entry points
@@ -87,7 +122,7 @@ fun GameView.runnerRoomStart(seed: Long) {
     ui = "runner"
     rn.room = true
     rn.seeded = seed.toInt()
-    runnerStart("endless", true)
+    runnerStart(if (room.aeroMode == "sprint") "sprint" else "endless", true)
 }
 
 private fun GameView.runnerStart(mode: String, ranked: Boolean) {
@@ -107,11 +142,18 @@ private fun GameView.runnerStart(mode: String, ranked: Boolean) {
     g.done = false; g.doneAt = 0L; g.offer = false; g.overAt = 0L
     g.paused = false; g.confirmLeave = false
     g.hold = !ranked
+    g.tipText = null; g.tipped.clear()
+    g.knownWorlds = rsave()?.optInt("biomes") ?: 0
     g.acts.clear(); g.ghosts.clear()
     g.reportAt = 0L; g.apAt = 0L; g.biomeShown = -1; g.perfectAt = 0L
     g.lastT = t
     g.screen = "play"
 }
+
+/** What this phone reports to the room, depending on the race mode. */
+private fun GameView.runnerMetric(v: JSONObject?): Long = RoomLogic.runnerMetric(
+    room.aeroMode, v?.optDouble("d") ?: 0.0, v?.optLong("score") ?: 0L, v?.optString("cause") == "finish", v?.optDouble("t") ?: 0.0
+)
 
 private fun GameView.runnerFinish() {
     val g = rn
@@ -121,7 +163,7 @@ private fun GameView.runnerFinish() {
     g.offer = false
     val out = xcmd("rn_finish")
     g.last = out.optJSONObject("rn")?.optJSONObject("last")
-    if (g.room) roomScoreReport(g.v?.optLong("score") ?: 0L, true)
+    if (g.room) roomScoreReport(runnerMetric(g.v), true)
 }
 
 private fun GameView.runnerToMenu() {
@@ -176,6 +218,12 @@ private fun GameView.runnerOverlay(): Boolean {
 private fun GameView.padRects(): List<Pair<String, RectF>> {
     val s = 62f * u
     val y = h - s - 12f * u
+    if (rsave()?.optBoolean("left_hand") == true) return listOf( // jump and slide under the left thumb
+        "down" to RectF(10f * u, y, 10f * u + s, y + s),
+        "up" to RectF(18f * u + s, y, 18f * u + 2 * s, y + s),
+        "left" to RectF(w - 18f * u - 2 * s, y, w - 18f * u - s, y + s),
+        "right" to RectF(w - 10f * u - s, y, w - 10f * u, y + s),
+    )
     return listOf(
         "left" to RectF(10f * u, y, 10f * u + s, y + s),
         "right" to RectF(18f * u + s, y, 18f * u + 2 * s, y + s),
@@ -229,7 +277,7 @@ private fun GameView.runnerStep() {
     g.v = nv
     if (!frozen) runnerEvents(nv.optJSONArray("ev"))
     if (g.room) {
-        if (t - g.reportAt >= 500L) { g.reportAt = t; roomScoreReport(nv.optLong("score"), false) }
+        if (t - g.reportAt >= 500L) { g.reportAt = t; roomScoreReport(runnerMetric(nv), false) }
         if (t - g.apAt >= 200L && !nv.optBoolean("over")) {
             g.apAt = t
             val m = JSONObject().put("t", "ap").put("d", nv.optDouble("d")).put("y", nv.optDouble("x")).put("o", false)
@@ -240,7 +288,7 @@ private fun GameView.runnerStep() {
         if (g.overAt == 0L) {
             g.overAt = t
             g.offer = !g.room && !nv.optBoolean("ranked") && !nv.optBoolean("revived") &&
-                nv.optString("cause") != "time" && nv.optString("mode") != "lab"
+                nv.optString("cause") !in listOf("time", "finish", "tutorial") && nv.optString("mode") !in listOf("lab", "tutorial")
         }
         if (!g.offer && t - g.overAt > 900L) runnerFinish()
     } else if (g.overAt != 0L) {
@@ -258,7 +306,8 @@ private fun GameView.runnerEvents(ev: JSONArray?) {
         "slide" -> snd = "rn_slide"
         "lane", "pick" -> if (snd == null) snd = "rn_lane"
         "grab" -> snd = "rn_grab"
-        "swing" -> snd = "rn_jump"
+        "swing", "vault" -> snd = "rn_jump"
+        "glide", "finish" -> snd = "rn_power"
         "perfect" -> g.perfectAt = t
         "turn" -> snd = "rn_turn"
         "power" -> snd = "rn_power"
@@ -319,15 +368,16 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
     glow(c, "3 D   C H A S E", w / 2f, 108f * u, 13f * u, RN_GOLD)
 
     val top = max(h * 0.46f, 250f * u)
-    val tabs = listOf("▶ Play", "Heroes", "Skills", "Settings")
-    val gap = 6f * u
-    val tw = (w - 24f * u - gap * 3) / 4f
-    for ((i, name) in tabs.withIndex()) chip(c, RectF(12f * u + i * (tw + gap), top, 12f * u + i * (tw + gap) + tw, top + 36f * u), name, g.tab == i) { g.tab = i }
+    val tabs = listOf("▶ Play", "Heroes", "Skills", "Settings", "Gear")
+    val order = intArrayOf(0, 1, 4, 2, 3) // Gear sits next to Heroes
+    val gap = 4f * u
+    val tw = (w - 24f * u - gap * 4) / 5f
+    for ((pos, i) in order.withIndex()) chip(c, RectF(12f * u + pos * (tw + gap), top, 12f * u + pos * (tw + gap) + tw, top + 36f * u), tabs[i], g.tab == i, 12f * u) { g.tab = i }
     val box = RectF(12f * u, top + 44f * u, w - 12f * u, h - 10f * u)
     panel(c, box)
     val vp = RectF(box.left, box.top + 6f * u, box.right, box.bottom - 6f * u)
     val s = rsave() ?: return
-    val heights = floatArrayOf(330f, 660f, 320f, 330f)
+    val heights = floatArrayOf(380f, 660f, 320f, 440f, 470f)
     beginScroll(c, "runner${g.tab}", vp, heights[g.tab] * u)
     var y = vp.top + 6f * u
     val l = box.left + 12f * u
@@ -340,7 +390,7 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
                 val cy = y + (i / 2) * 44f * u
                 chip(c, RectF(cx, cy, cx + half, cy + 38f * u), RN_MODE_NAMES[m]!!, g.mode == m) { g.mode = m }
             }
-            y += 94f * u
+            y += 138f * u
             textC(c, RN_MODE_DESC[g.mode]!!, w / 2f, y + 6f * u, fit(RN_MODE_DESC[g.mode]!!, 12.5f * u, r - l), al(Color.WHITE, 0.8f))
             y += 24f * u
             val go = RectF(l, y, r, y + 54f * u)
@@ -407,6 +457,30 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
             }
             textC(c, "Skills are not used in room races (everyone equal).", w / 2f, y + 6f * u, 11f * u, al(Color.WHITE, 0.6f))
         }
+        4 -> {
+            val owned = s.ids("owned")
+            fun row(kind: String, id: String, name: String, desc: String, coins: Int, dia: Int) {
+                val row = RectF(l, y, r, y + 54f * u)
+                val has = id in owned
+                val using = kind == "pet" && s.optString("pet") == id
+                fillRR(c, row, 12f * u, if (using) 0x4463E6FF else 0x22FFFFFF)
+                textL(c, name, row.left + 12f * u, row.top + 19f * u, 13.5f * u, Color.WHITE, true)
+                textL(c, ellipsize(desc, 10.5f * u, row.width() - 122f * u), row.left + 12f * u, row.top + 39f * u, 10.5f * u, al(Color.WHITE, 0.7f))
+                val label = if (using) "✔ Following" else if (has) (if (kind == "pet") "Use" else "✔ Owned") else if (dia > 0) "💎 $dia" else "🪙 $coins"
+                val b = RectF(row.right - 98f * u, row.top + 10f * u, row.right - 8f * u, row.bottom - 10f * u)
+                button(c, b, label, if (has) 0xFF2B3A5E.toInt() else RN_GOLD, if (has) Color.WHITE else 0xFF1A1206.toInt(), !has || kind == "pet", 12f * u) {
+                    if (!has) { xcmd("rn_buy", args("kind" to kind, "id" to id)); if (kind == "pet") xcmd("rn_equip", args("kind" to "pet", "id" to id)) }
+                    else xcmd("rn_equip", args("kind" to "pet", "id" to if (using) "" else id))
+                }
+                y += 60f * u
+            }
+            textC(c, "Gear (not used in room races)", w / 2f, y + 6f * u, 12.5f * u, RN_GOLD, true)
+            y += 18f * u
+            for (k in rcat()?.optJSONArray("gear").objs()) row("gear", k.optString("id"), k.optString("name"), k.optString("desc"), k.optInt("coins"), k.optInt("dia"))
+            textC(c, "Pets (looks only)", w / 2f, y + 6f * u, 12.5f * u, RN_GOLD, true)
+            y += 18f * u
+            for (k in rcat()?.optJSONArray("pets").objs()) row("pet", k.optString("id"), k.optString("name"), "Flies beside you", k.optInt("coins"), k.optInt("dia"))
+        }
         else -> {
             textC(c, "Graphics quality", w / 2f, y + 6f * u, 12.5f * u, RN_GOLD, true)
             y += 20f * u
@@ -422,9 +496,95 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
             y += 48f * u
             val sh = s.optBoolean("shake", true)
             chip(c, RectF(l, y, r, y + 40f * u), "Camera shake: " + if (sh) "ON" else "OFF", sh) { xcmd("rn_settings", args("shake" to !sh)) }
+            y += 48f * u
+            val lh = s.optBoolean("left_hand")
+            chip(c, RectF(l, y, r, y + 40f * u), "Left-handed buttons: " + if (lh) "ON" else "OFF", lh) { xcmd("rn_settings", args("left" to !lh)) }
+            y += 48f * u
+            chip(c, RectF(l, y, r, y + 40f * u), "Lesson language: " + if (gu()) "ગુજરાતી" else "English", false) { xcmd("rn_settings", args("lang" to if (gu()) 1 else 0)) }
         }
     }
     endScroll(c)
+    if (!s.optBoolean("tutorial_done")) runnerWelcome(c)
+}
+
+/** First visit: what is where, then the guided lesson. */
+private fun GameView.runnerWelcome(c: Canvas) {
+    hits.clear(); scrollAreas.clear()
+    fillP.shader = null
+    fillP.color = 0xB0000000.toInt()
+    c.drawRect(0f, 0f, w, h, fillP)
+    val cw = min(w - 28f * u, 330f * u)
+    val card = RectF(w / 2f - cw / 2f, h / 2f - 215f * u, w / 2f + cw / 2f, h / 2f + 215f * u)
+    panel(c, card, 24f * u, RN_GOLD)
+    val gu = gu()
+    var y = card.top + 34f * u
+    val title = if (gu) "Sora Runner માં સ્વાગત છે" else "Welcome to Sora Runner"
+    textC(c, title, w / 2f, y, fit(title, 19f * u, cw - 24f * u, true), Color.WHITE, true)
+    y += 40f * u
+    val rows = if (gu) listOf(
+        "▶ Play" to "રમવાના mode પસંદ કરો", "Heroes" to "માણસ કે વાનર, અને કપડાં", "Gear" to "સાધનો અને સાથી pet",
+        "Skills" to "તમારી શક્તિ વધારો", "Settings" to "ભાષા, બટન, graphics", "‹" to "ઉપર ડાબે: પાછા જાઓ",
+    ) else listOf(
+        "▶ Play" to "Pick a mode and start", "Heroes" to "Human or Vanara, and outfits", "Gear" to "Tools and a pet",
+        "Skills" to "Make your runner stronger", "Settings" to "Language, buttons, graphics", "‹" to "Top left: go back",
+    )
+    for ((k, value) in rows) {
+        textL(c, k, card.left + 18f * u, y, 13f * u, RN_CYAN, true)
+        textL(c, ellipsize(value, 12.5f * u, cw - 112f * u), card.left + 96f * u, y, 12.5f * u, Color.WHITE)
+        y += 30f * u
+    }
+    y += 6f * u
+    button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 50f * u), if (gu) "🎓 રમતાં શીખો" else "🎓 Learn to play", RN_GOLD, 0xFF1A1206.toInt(), true, 17f * u) { runnerStart("tutorial", false) }
+    y += 58f * u
+    button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 40f * u), if (gu) "હમણાં નહીં" else "Skip", 0xFF2B3A5E.toInt(), Color.WHITE, true, 13.5f * u) { xcmd("rn_settings", args("tutorial_done" to true)) }
+    y += 48f * u
+    chip(c, RectF(card.left + 60f * u, y, card.right - 60f * u, y + 30f * u), if (gu) "English" else "ગુજરાતી", false, 12f * u) { xcmd("rn_settings", args("lang" to if (gu) 1 else 0)) }
+}
+
+private fun GameView.wrapLines(text: String, size: Float, maxW: Float): List<String> {
+    val out = ArrayList<String>()
+    var line = ""
+    for (word in text.split(" ")) {
+        val next = if (line.isEmpty()) word else "$line $word"
+        if (line.isNotEmpty() && measure(next, size, false) > maxW) { out.add(line); line = word } else line = next
+    }
+    if (line.isNotEmpty()) out.add(line)
+    return out
+}
+
+/** A title and a short explanation in a glass card near the top. */
+private fun GameView.coachCard(c: Canvas, top: Float, title: String, body: String, step: String = "") {
+    val card = RectF(14f * u, top, w - 14f * u, top + 10f * u)
+    val lines = wrapLines(body, 13f * u, card.width() - 28f * u)
+    card.bottom = top + 46f * u + lines.size * 20f * u + (if (step.isEmpty()) 0f else 4f * u)
+    panel(c, card, 18f * u, RN_GOLD)
+    textC(c, title, w / 2f, top + 22f * u, fit(title, 17f * u, card.width() - 70f * u, true), RN_GOLD, true)
+    if (step.isNotEmpty()) textR(c, step, card.right - 12f * u, top + 22f * u, 11f * u, al(Color.WHITE, 0.6f), false)
+    var y = top + 46f * u
+    for (line in lines) { textC(c, line, w / 2f, y, 13f * u, Color.WHITE); y += 20f * u }
+}
+
+/** A moving fingertip that shows which way to swipe. */
+private fun GameView.swipeHint(c: Canvas, need: String) {
+    val p = (t % 900L) / 900f
+    val cx = w / 2f
+    val cy = h * 0.72f
+    var x = cx
+    var y = cy
+    val run = 90f * u
+    when (need) {
+        "up" -> y = cy + run / 2 - run * p
+        "down" -> y = cy - run / 2 + run * p
+        "lr" -> x = cx + (if (t % 1800L < 900L) -1f else 1f) * run * p
+        else -> {}
+    }
+    val a = 1f - p * 0.6f
+    if (need == "tap") circle(c, cx, cy, (18f + 30f * p) * u, al(Color.WHITE, 0.35f * (1f - p)))
+    else for (k in 1..4) circle(c, cx + (x - cx) * (1f - k * 0.18f), cy + (y - cy) * (1f - k * 0.18f), (9f - k) * u, al(RN_CYAN, 0.45f))
+    circle(c, x, y, 17f * u, al(Color.WHITE, a))
+    circle(c, x, y, 9f * u, al(RN_CYAN, a))
+    val glyph = mapOf("up" to "↑", "down" to "↓", "lr" to "← →", "tap" to "TAP")[need] ?: ""
+    glow(c, glyph, cx, cy + 78f * u, 26f * u, Color.WHITE)
 }
 
 private fun GameView.runnerPlay(c: Canvas, quality: Int) {
@@ -467,6 +627,7 @@ private fun GameView.runnerPlay(c: Canvas, quality: Int) {
         py += 34f * u
     }
     if (v.optString("mode") == "time") glow(c, "⏱ ${max(0, 90 - v.optInt("t"))}s", 34f * u, 74f * u, 14f * u, Color.WHITE)
+    if (v.optString("mode") == "sprint") glow(c, "🏁 ${max(0, 1000 - v.optInt("d"))} m", w - 46f * u, h * 0.16f, 14f * u, Color.WHITE)
     val combo = v.optInt("combo")
     if (combo >= 2) glow(c, "COMBO ×$combo", w / 2f, 80f * u, (14f + min(combo, 10)) * u, RN_CYAN)
     if (t - g.perfectAt < 700L) glow(c, "PERFECT!", w / 2f, h * 0.36f, 24f * u, RN_GOLD)
@@ -509,14 +670,42 @@ private fun GameView.runnerPlay(c: Canvas, quality: Int) {
         glow(c, msg, w / 2f, h * 0.2f + 54f * u + sin(t / 90.0).toFloat() * 2f * u, 17f * u, Color.WHITE)
     }
 
+    val tut = v.optJSONObject("tut")
+    val gu = gu()
+    if (tut != null && !g.done && !g.paused) {
+        val t4 = RN_LESSONS[tut.optString("id")]
+        if (t4 != null) coachCard(c, 96f * u, t4[if (gu) 0 else 2], t4[if (gu) 1 else 3], "${tut.optInt("i") + 1}/${tut.optInt("n")}")
+        if (!tut.isNull("wait") && !g.hold) swipeHint(c, tut.optString("wait"))
+        val skip = RectF(w - 108f * u, h - 46f * u, w - 10f * u, h - 10f * u)
+        chip(c, skip, if (gu) "છોડો ⏭" else "Skip ⏭", false, 12.5f * u) { xcmd("rn_settings", args("tutorial_done" to true)); rn.screen = "menu" }
+    }
+
+    // short explanations the first time something appears
+    if (tut == null && !g.hold && !g.done && !g.room) {
+        fun show(key: String, text: Pair<String, String>) {
+            if (key !in g.tipped && t - g.tipAt > 3600L) { g.tipped.add(key); g.tipText = text; g.tipAt = t }
+        }
+        val runs = rsave()?.optInt("runs") ?: 0
+        if (g.knownWorlds and (1 shl biome) == 0) show("world$biome", RN_WORLD_TIPS[biome.coerceIn(0, 9)])
+        if (runs < 4) {
+            if (v.optDouble("shield") > 0.0) show("shield", "🛡 ઢાલ: એક ટક્કર માફ" to "🛡 Shield: one hit is free")
+            if (v.optDouble("magnet") > 0.0) show("magnet", "🧲 સિક્કા તમારી તરફ ખેંચાશે" to "🧲 Coins come to you")
+            if (v.optDouble("board") > 0.0) show("board", "🛹 પાટિયું: ઝડપ અને એક બચાવ" to "🛹 Board: speed and one save")
+            if (v.optDouble("double") > 0.0) show("double", "✖2 બમણા point" to "✖2 Double points")
+            if (chase > 0.02f) show("chase", "નજીક આવી ગયો! હવે ટક્કર ન ખાઓ" to "It is close! Do not hit again")
+        }
+        val tip = g.tipText
+        if (tip != null && t - g.tipAt < 3400L) coachCard(c, h * 0.36f, if (gu) "જાણો" else "New", if (gu) tip.first else tip.second)
+    }
+
     // coaching: Move Lab always, first runs otherwise
-    if (!g.hold && !g.done && (v.optString("mode") == "lab" || (rsave()?.optInt("runs") ?: 0) < 2)) {
+    if (tut == null && !g.hold && !g.done && (v.optString("mode") == "lab" || (rsave()?.optInt("runs") ?: 0) < 4)) {
         val d = v.optDouble("d")
         var tip: String? = null
         val rav = v.optJSONArray("ravines")
         if (rav != null) for (i in 0 until rav.length()) {
             val gapTo = rav.getJSONObject(i).optDouble("from") - d
-            if (gapTo > 0 && gapTo < 14) tip = "Swipe ↑ now to catch the branch!"
+            if (gapTo > 0 && gapTo < 14) tip = if (rav.getJSONObject(i).isNull("zip")) "Swipe ↑ now to catch the branch!" else "Swipe ↑ now to catch the zipline!"
         }
         val obs = v.optJSONArray("obs")
         if (tip == null && obs != null) for (i in 0 until obs.length()) {
@@ -577,7 +766,18 @@ private fun GameView.runnerResult(c: Canvas, v: JSONObject) {
     val card = RectF(w / 2f - cw / 2f, h / 2f - 200f * u, w / 2f + cw / 2f, h / 2f + 200f * u)
     panel(c, card, 24f * u, RN_GOLD)
     var y = card.top + 34f * u
-    val title = when (v.optString("cause")) { "caught" -> "Caught!"; "fall" -> "You fell!"; "grip" -> "Grip slipped!"; "time" -> "Time's up!"; else -> "Run over" }
+    if (v.optString("cause") == "tutorial") {
+        val gu = gu()
+        textC(c, if (gu) "🎉 શીખી ગયા!" else "🎉 Well done!", w / 2f, card.top + 60f * u, 26f * u, Color.WHITE, true)
+        var ty = card.top + 110f * u
+        for (line in wrapLines(if (gu) "હવે ખરી દોડ શરૂ કરો. ફરી શીખવું હોય તો Play માં 🎓 Tutorial પસંદ કરો." else "Now try a real run. The 🎓 Tutorial stays under Play.", 14f * u, card.width() - 40f * u)) {
+            textC(c, line, w / 2f, ty, 14f * u, al(Color.WHITE, 0.85f)); ty += 22f * u
+        }
+        button(c, RectF(card.left + 18f * u, card.top + 210f * u, card.right - 18f * u, card.top + 262f * u), if (gu) "▶ દોડ શરૂ કરો" else "▶ Start run", RN_GOLD, 0xFF1A1206.toInt(), true, 17f * u) { rn.mode = "endless"; runnerStart("endless", false) }
+        button(c, RectF(card.left + 18f * u, card.top + 272f * u, card.right - 18f * u, card.top + 316f * u), "Menu", 0xFF2B3A5E.toInt(), Color.WHITE, true, 14f * u) { rn.mode = "endless"; runnerToMenu() }
+        return
+    }
+    val title = when (v.optString("cause")) { "finish" -> "Finished in ${"%.1f".format(v.optDouble("t"))} s"; "caught" -> "Caught!"; "fall" -> "You fell!"; "grip" -> "Grip slipped!"; "time" -> "Time's up!"; else -> "Run over" }
     textC(c, title, w / 2f, y, 24f * u, Color.WHITE, true)
     y += 46f * u
     glow(c, fmt(last?.optLong("score") ?: v.optLong("score")), w / 2f, y, 44f * u, RN_GOLD)

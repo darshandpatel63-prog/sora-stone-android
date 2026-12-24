@@ -144,3 +144,19 @@ fn runner_run_shop_and_revive_ad() {
     again.load_x("runner", &saved);
     assert_eq!(again.save_x("runner"), saved);
 }
+
+#[test]
+fn runner_events_are_sent_once_and_new_items_need_payment() {
+    let mut s = Session::new("", 1_000_000, "2026-12-24");
+    let buy = call(&mut s, "rn_buy", json!({"kind":"gear","id":"t_wings"}));
+    assert_eq!(buy["rn"]["ok"], false, "no diamonds, no cape");
+    let pet = call(&mut s, "rn_equip", json!({"kind":"pet","id":"pet_parrot"}));
+    assert_eq!(pet["rn"]["ok"], false, "unowned pet");
+    call(&mut s, "rn_new", json!({"mode":"endless"}));
+    let jumped = |v: String| {
+        let v: Value = serde_json::from_str(&v).unwrap();
+        v["ev"].as_array().unwrap().iter().any(|e| e == "jump")
+    };
+    assert!(jumped(s.sim_step("runner", 0.02, r#"{"a":["up"]}"#)));
+    assert!(!jumped(s.sim_step("runner", 0.02, "{}")));
+}

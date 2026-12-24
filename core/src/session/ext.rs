@@ -109,6 +109,7 @@ impl Session {
             "runner" => match self.ext.rrun.as_mut() {
                 Some(r) => {
                     // arg: {"a":["left","up",...]} = gestures since the last frame.
+                    r.take_events(); // already sent with the previous frame
                     if let Ok(v) = serde_json::from_str::<Value>(arg) {
                         if let Some(list) = v.get("a").and_then(|x| x.as_array()) {
                             for a in list.iter().take(8).filter_map(|x| x.as_str()) {
@@ -676,7 +677,7 @@ impl Session {
                         let date = self.date.clone();
                         let best = self.ext.rsave.best_score;
                         let pay = self.ext.rsave.finish_run(r, &date);
-                        let lab = r.mode == RMode::Lab;
+                        let lab = matches!(r.mode, RMode::Lab | RMode::Tutorial);
                         let (dist, got, transfers) =
                             (r.d as i64, r.coins_got as i64, r.transfers as i64);
                         self.ext.rlast = Some(json!({
@@ -703,6 +704,13 @@ impl Session {
                 let ok = match s(args, "kind") {
                     "skin" => match runner::skin_price(&id) {
                         Some((c, d)) if !self.ext.rsave.owns(&id) && self.pay(c, d) => {
+                            self.ext.rsave.owned.insert(id);
+                            true
+                        }
+                        _ => false,
+                    },
+                    kind @ ("gear" | "pet") => match runner::item_price(kind, &id) {
+                        Some((c, d)) if !self.ext.rsave.owned.contains(&id) && self.pay(c, d) => {
                             self.ext.rsave.owned.insert(id);
                             true
                         }
@@ -736,6 +744,15 @@ impl Session {
                 }
                 if let Some(v) = args.get("shake").and_then(|x| x.as_bool()) {
                     st.shake = v;
+                }
+                if let Some(v) = args.get("left").and_then(|x| x.as_bool()) {
+                    st.left_hand = v;
+                }
+                if let Some(v) = args.get("lang").and_then(|x| x.as_u64()) {
+                    st.lang = v.min(1) as u8;
+                }
+                if let Some(v) = args.get("tutorial_done").and_then(|x| x.as_bool()) {
+                    st.tutorial_done = v;
                 }
                 self.rn_pack(true)
             }

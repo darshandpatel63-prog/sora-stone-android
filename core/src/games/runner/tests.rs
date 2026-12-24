@@ -21,7 +21,7 @@ fn pilot(r: &mut Run) {
             }
             return;
         }
-        State::Swing { .. } => return,
+        State::Swing { .. } | State::Zip { .. } => return,
         State::Run => {}
     }
     let seg = r.current().clone();
@@ -75,7 +75,7 @@ fn pilot(r: &mut Run) {
             .map(|o| o.kind)
     };
     let cost = |l: i32| match at(l) {
-        None => (l - lane).abs(),
+        None => (l - lane).abs() * 4, // a far free lane is worse than a near jump
         Some(WALL) | Some(MOVER) => 100,
         Some(_) => 10 + (l - lane).abs(),
     };
@@ -83,7 +83,7 @@ fn pilot(r: &mut Run) {
     let dist = row - r.d;
     if needs_jump
         && r.y > 0.4
-        && seg.biome == MOON
+        && BIOMES[seg.biome as usize].gravity < 15.0
         && row - r.d < speed * 0.9
         && row - r.d > speed * 0.5
         && !r.obstacles.iter().any(|o| (o.d - r.d).abs() < 1.2)
@@ -115,7 +115,7 @@ fn every_seed_is_survivable() {
     let mut bad = Vec::new();
     for seed in 1..=120u32 {
         let mut r = run(seed, Mode::Endless);
-        drive(&mut r, 3000.0);
+        drive(&mut r, 6000.0);
         if r.over {
             bad.push((
                 seed,
@@ -244,4 +244,68 @@ fn rewards_are_capped_and_ranked_pays_nothing() {
     assert_eq!(total, DAILY_COIN_CAP);
     r.ranked = true;
     assert_eq!(r.reward(), 0);
+}
+
+#[test]
+fn tutorial_waits_for_each_lesson_and_finishes() {
+    let mut r = run(1, Mode::Tutorial);
+    let mut asked = Vec::new();
+    let mut lessons = std::collections::BTreeSet::new();
+    for _ in 0..60 * 120 {
+        if r.over {
+            break;
+        }
+        if let Some(w) = r.wait() {
+            // The world is frozen (except while hanging) and a wrong swipe is ignored.
+            if w != "tap" {
+                let d = r.d;
+                r.act(if w == "down" { Act::Up } else { Act::Down });
+                r.step(DT);
+                assert_eq!(r.d, d, "moved while waiting for {w}");
+            }
+            if asked.last() != Some(&w) {
+                asked.push(w);
+            }
+            r.act(match w {
+                "lr" => Act::Left,
+                "up" => Act::Up,
+                "down" => Act::Down,
+                _ => Act::Tap,
+            });
+        }
+        r.step(DT);
+        lessons.insert(r.view()["tut"]["id"].to_string());
+    }
+    assert!(r.over, "stuck at {} ({:?})", r.d, r.wait());
+    assert_eq!(r.view()["cause"], "tutorial");
+    assert_eq!(lessons.len(), 8);
+    assert!(r.transfers >= 1, "branch lesson done");
+    assert!(r.turns >= 1, "route lesson done");
+    for w in ["lr", "up", "down", "tap"] {
+        assert!(asked.contains(&w), "never asked {w}: {asked:?}");
+    }
+    let mut save = RunnerSave::default();
+    assert_eq!(save.finish_run(&r, "2026-12-23"), 0);
+    assert!(save.tutorial_done && save.runs == 0);
+}
+
+#[test]
+fn sprint_always_reaches_the_finish() {
+    let mut r = run(4, Mode::Sprint);
+    for _ in 0..60 * 300 {
+        r.step(DT);
+    }
+    assert_eq!(r.view()["cause"], "finish");
+    assert!(r.d >= SPRINT_M);
+    assert!(!r.revive());
+}
+
+#[test]
+fn one_world_lasts_and_old_saves_still_load() {
+    let r = run(2, Mode::Endless);
+    let first = r.current();
+    assert!(first.end - first.start >= 640.0);
+    let (s, bad) = RunnerSave::from_json("{\"runs\":2,\"best_score\":10642}");
+    assert!(!bad);
+    assert_eq!((s.runs, s.tutorial_done, s.lang), (2, false, 0));
 }

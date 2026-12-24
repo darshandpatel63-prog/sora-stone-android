@@ -182,3 +182,20 @@ Host picks in Friends → Create room → AeroFlock race:
 - Room score દરેક ફોન પોતે મોકલે છે, host ચકાસતો નથી. તેથી **cheating શક્ય છે**; મોટી bet ન રાખવી.
 - Save `sora_stone_x_v1` માં નવી key `runner`; જૂના save બદલાયા નથી.
 - Real phone પર FPS, swipe feel અને 3D/Canvas layering હજી test થયા નથી.
+
+## 🏃 Sora Runner 3D (v1.3)
+
+| ઉમેરો | વિગત |
+|---|---|
+| લાંબી દુનિયા | એક map લગભગ એક મિનિટ (640–780 m), પછી રસ્તાની પસંદગી |
+| Tutorial | પહેલી વાર welcome card અને 8 પાઠ; swipe ન થાય ત્યાં સુધી રમત થોભે (ગુજરાતી/English) |
+| પ્રથમ વખત સૂચના | નવી દુનિયા, power-up અને પીછા વખતે ટૂંકી સમજ |
+| Hero | smooth અને વધુ માણસ જેવો આકાર: ચહેરો, વાળ, હાથ, ઘૂંટણ |
+| નવી દુનિયા | પર્વત, દરિયો, અવકાશ મથક, પાણી નીચે (કુલ 10) |
+| નવી ચાલ | Vault, Glide, Zipline; ચંદ્ર/અવકાશમાં rover |
+| Gear અને pets | `t_gloves`, `t_boots`, `t_wings` (💎); 3 pets |
+| Mode | Sprint 1000 m; Room માં score, distance, sprint, survival, team |
+
+- Lessons: `sim.rs` (`build_tutorial`, `wait`), લખાણ `ScreenRunner.kt` (`RN_LESSONS`).
+- Room host અશક્ય score નકારે છે (`RoomLogic.runnerPlausible`); માની શકાય તેવો ખોટો score હજી પકડાતો નથી.
+- હજી બાકી: chase/tag, relay, spectator 3D camera, wall-run, tilt control.

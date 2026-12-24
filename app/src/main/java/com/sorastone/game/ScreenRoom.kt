@@ -17,6 +17,10 @@ import kotlin.math.min
 val AERO_MODES = listOf("score" to "🏆 Score race", "distance" to "📏 Distance race", "coins" to "🪙 Coin race", "survival" to "💀 Friend survival (last alive)", "team" to "🤝 Team: A vs B (by join order)")
 fun aeroModeLabel(m: String): String = AERO_MODES.firstOrNull { it.first == m }?.second?.drop(2)?.trim()?.substringBefore(" (") ?: "Score race"
 
+val RUNNER_MODES = listOf("score" to "🏆 Score race", "distance" to "📏 Distance race", "sprint" to "⚡ Sprint 1000 m", "survival" to "💀 Survival (longest alive)", "team" to "🤝 Team: A vs B (by join order)")
+private fun runnerModeName(m: String): String = RUNNER_MODES.firstOrNull { it.first == m }?.second?.substringAfter(' ')?.substringBefore(" (") ?: "Score race"
+private fun GameView.scoreText(score: Long): String = if (room.game == "runner") RoomLogic.runnerValue(room.aeroMode, score) else score.toString()
+
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 UNO", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
     "runner" to "🏃 Runner 3D race")
@@ -581,6 +585,11 @@ fun GameView.drawRoom(c: Canvas) {
                 for ((i, n) in intArrayOf(1, 3, 5).withIndex()) rChip(c, RectF(cx - bw / 2f + i * (rw3 + 8f * u), y, cx - bw / 2f + i * (rw3 + 8f * u) + rw3, y + 38f * u), if (n == 1) "1 round" else "$n rounds", r.aeroRounds == n) { r.aeroRounds = n }
                 y += 52f * u
             }
+            if (r.game == "runner") {
+                textL(c, "MODE", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                for ((i, mo) in RUNNER_MODES.withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
+                y += RUNNER_MODES.size * 44f * u + 8f * u
+            }
             rChip(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u), if (r.allowSpec) "👀 Spectators: allowed" else "👀 Spectators: not allowed", r.allowSpec) { r.allowSpec = !r.allowSpec }
             y += 54f * u
             textL(c, "BET — winner takes the pot", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
@@ -645,7 +654,7 @@ private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
     rHeader(c, "👥  Room")
     var y = 76f * u
     val gname = ROOM_GAMES.firstOrNull { it.first == r.game }?.second ?: r.game
-    val sub = if (r.game == "chess") (if (r.chBase == 0) "unlimited" else "${r.chBase}+${r.chInc}") else "${r.durMin} min" + (if (r.game == "aero") " · " + aeroModeLabel(r.aeroMode) + (if (r.aeroRounds > 1) " · ${r.aeroRounds}-round tournament" else "") else "")
+    val sub = if (r.game == "chess") (if (r.chBase == 0) "unlimited" else "${r.chBase}+${r.chInc}") else "${r.durMin} min" + (if (r.game == "aero") " · " + aeroModeLabel(r.aeroMode) + (if (r.aeroRounds > 1) " · ${r.aeroRounds}-round tournament" else "") else "") + (if (r.game == "runner") " · " + runnerModeName(r.aeroMode) else "")
     textC(c, "$gname  ·  $sub", cx, y + 8f * u, 14f * u, th.text, true); y += 22f * u
     if (r.stakeC > 0 || r.stakeD > 0) { val n = r.players.count { it.staked }; textC(c, "💰 Pot: " + stakeText(r.stakeC * n, r.stakeD * n) + "  ($n staked)", cx, y + 6f * u, 12.5f * u, th.accent, true); y += 20f * u }
     if (r.role == 1) {
@@ -709,7 +718,7 @@ fun GameView.drawRoomStrip(c: Canvas, inset: Float) {
         val x = 68f * u + i * slotW
         val mine = p.id == r.myId
         if (mine) fillRR(c, RectF(x - 2f * u, 5f * u, x + slotW - 4f * u, inset - 5f * u), 8f * u, al(th.accent, 0.35f))
-        val label = medals[i] + ellipsize(p.name, 10f * u, slotW - 52f * u) + " " + short(p.score)
+        val label = medals[i] + ellipsize(p.name, 10f * u, slotW - 52f * u) + " " + (if (room.game == "runner") scoreText(p.score) else short(p.score))
         textL(c, label, x, inset / 2f, fit(label, 10f * u, slotW - 6f * u, true), Color.WHITE, true)
     }
     val btn = RectF(w - 36f * u, 3f * u, w - 4f * u, inset - 3f * u)
@@ -778,7 +787,7 @@ private fun GameView.drawRanks(c: Canvas, th: ThemeData, body: RectF) {
         textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, th.text, true)
         val nm = p.name + (if (mine) " (you)" else "") + (if (p.over) " ☠" else "") + (if (!p.connected) " ✖" else "")
         textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 140f * u, true), th.text, true)
-        val v = if (r.tab == 0) p.score.toString() else RoomLogic.rate(p).toLong().toString()
+        val v = if (r.tab == 0) scoreText(p.score) else RoomLogic.rate(p).toLong().toString()
         textR(c, v, rr.right - 10f * u, rr.centerY(), 14f * u, th.accent, true)
         if (p.id != r.myId && p.connected) addHit(rr) { if (!r.targets.add(p.id)) r.targets.remove(p.id) }
     }
@@ -826,14 +835,15 @@ private fun GameView.drawResults(c: Canvas) {
     val th = theme
     val r = room
     rDim(c, 205)
-    val card = RectF(16f * u, 14f * u, w - 16f * u, min(h - 14f * u, 14f * u + (if (r.game == "aero" && (r.tourRounds > 1 || r.aeroMode == "team")) 560f else 440f) * u))
+    val tall = (r.game == "aero" && r.tourRounds > 1) || ((r.game == "aero" || r.game == "runner") && r.aeroMode == "team")
+    val card = RectF(16f * u, 14f * u, w - 16f * u, min(h - 14f * u, 14f * u + (if (tall) 560f else 440f) * u))
     fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.accent, 2.2f * u)
     val tourDone = r.game == "aero" && r.tourRounds > 1 && r.tourRound >= r.tourRounds
     textC(c, if (r.game == "aero" && r.tourRounds > 1) (if (tourDone) "🏆  Tournament over" else "🏁  Round ${r.tourRound}/${r.tourRounds}") else "🏁  Time's up!", card.centerX(), card.top + 36f * u, 26f * u, th.text, true)
     val byS = RoomLogic.byScore(r.players)
     val byR = RoomLogic.bySpeed(r.players)
     var y = card.top + 70f * u
-    if (r.game == "aero" && r.aeroMode == "team") {
+    if ((r.game == "aero" || r.game == "runner") && r.aeroMode == "team") {
         val ta = r.players.filter { it.id % 2 == 0 }.sumOf { it.score }; val tb = r.players.filter { it.id % 2 == 1 }.sumOf { it.score }
         val mine = if (r.myId % 2 == 0) "A" else "B"
         textC(c, "Team A $ta  vs  Team B $tb  —  " + (if (ta == tb) "draw" else if (ta > tb) "A wins" else "B wins") + "   (you: $mine)", card.centerX(), y - 6f * u, 13f * u, th.accent, true)
@@ -845,13 +855,14 @@ private fun GameView.drawResults(c: Canvas) {
         for (i in 0 until min(3, tl.size)) { val p = tl[i]; textL(c, listOf("🥇", "🥈", "🥉")[i] + " " + p.name, card.left + 24f * u, y + 8f * u, 14f * u, th.text, true); textR(c, "${r.tourPts[p.id] ?: 0} pts", card.right - 22f * u, y + 8f * u, 14f * u, th.text, true); y += 24f * u }
         y += 8f * u
     }
-    for (k in 0 until 2) {
+    // "points per minute" means nothing for distance or time races
+    for (k in 0 until (if (r.game == "runner" && r.aeroMode != "score") 1 else 2)) {
         val list = if (k == 0) byS else byR
-        textL(c, if (k == 0) (if (r.game == "aero") "🏆 " + aeroModeLabel(r.aeroMode).uppercase() else "🏆 HIGHEST SCORE") else "⚡ FASTEST (pts/min)", card.left + 18f * u, y, 12f * u, th.accent, true)
+        textL(c, if (k == 0) (if (r.game == "aero") "🏆 " + aeroModeLabel(r.aeroMode).uppercase() else if (r.game == "runner") "🏆 " + runnerModeName(r.aeroMode).uppercase() else "🏆 HIGHEST SCORE") else "⚡ FASTEST (pts/min)", card.left + 18f * u, y, 12f * u, th.accent, true)
         y += 18f * u
         for (i in 0 until min(3, list.size)) {
             val p = list[i]
-            val v = if (k == 0) (if (r.game == "aero" && r.aeroMode == "survival") "${p.score / 10}s" else p.score.toString()) else RoomLogic.rate(p).toLong().toString()
+            val v = if (k == 0) (if (r.game == "aero" && r.aeroMode == "survival") "${p.score / 10}s" else scoreText(p.score)) else RoomLogic.rate(p).toLong().toString()
             val line = listOf("🥇", "🥈", "🥉")[i] + " " + p.name + (if (p.id == r.myId) " (you)" else "")
             textL(c, line, card.left + 24f * u, y + 10f * u, fit(line, 14f * u, card.width() - 130f * u, true), th.text, true)
             textR(c, v, card.right - 22f * u, y + 10f * u, 14f * u, th.text, true)
@@ -877,7 +888,7 @@ private fun GameView.drawDeadPrompt(c: Canvas) {
     fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
     val me = r.players.firstOrNull { it.id == r.myId }
     textC(c, if (r.life == 2) "🙏 A friend allowed it!" else "Game over", card.centerX(), card.top + 36f * u, 22f * u, th.text, true)
-    textC(c, "Your score: " + (me?.score ?: 0L), card.centerX(), card.top + 66f * u, 15f * u, th.accent, true)
+    textC(c, "Your score: " + scoreText(me?.score ?: 0L), card.centerX(), card.top + 66f * u, 15f * u, th.accent, true)
     val sub = when (r.life) {
         1 -> r.lifeMsg
         2 -> "Watch one short ad and continue exactly where you ended."
@@ -941,7 +952,7 @@ private fun GameView.drawPicker(c: Canvas) {
         textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, th.text, true)
         val nm = p.name + (if (p.id == r.myId) " (you)" else "") + (if (p.over) " ☠" else "")
         textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 130f * u, true), th.text, true)
-        textR(c, p.score.toString(), rr.right - 10f * u, rr.centerY(), 14f * u, th.accent, true)
+        textR(c, scoreText(p.score), rr.right - 10f * u, rr.centerY(), 14f * u, th.accent, true)
         addHit(rr) { roomWatch(p.id); r.picker = false }
     }
     endScroll(c)
@@ -975,7 +986,7 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
     }
     val who = r.players.firstOrNull { it.id == r.watchId }
     val sn = r.snaps[r.watchId]
-    val hdr = if (sn != null && sn.has("n")) sn.getString("n") + "  ·  move " + sn.optInt("score", 1) else if (who == null) "Pick a player" else who.name + "  ·  " + who.score + (if (who.over) "  ☠ out" else "")
+    val hdr = if (sn != null && sn.has("n")) sn.getString("n") + "  ·  move " + sn.optInt("score", 1) else if (who == null) "Pick a player" else who.name + "  ·  " + scoreText(who.score) + (if (who.over) "  ☠ out" else "")
     textC(c, ellipsize(hdr, 16f * u, w - 30f * u), w / 2f, 72f * u, fit(hdr, 16f * u, w - 30f * u, true), th.text, true)
     val bs = min(w - 28f * u, h - 72f * u - 14f * u - 56f * u - 52f * u - 16f * u)
     val box = RectF((w - bs) / 2f, 86f * u, (w + bs) / 2f, 86f * u + bs)
@@ -1014,7 +1025,7 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
     if (g == "runner") {
         fillRR(c, box, 14f * u, th.surfaceBg)
         textC(c, "🏃 ${sn.optInt("d")} m", box.centerX(), box.centerY() - 14f * u, 24f * u, th.text, true)
-        textC(c, "Score ${sn.optLong("score")}", box.centerX(), box.centerY() + 18f * u, 15f * u, th.muted, true)
+        textC(c, scoreText(sn.optLong("score")), box.centerX(), box.centerY() + 18f * u, 15f * u, th.muted, true)
         return
     }
     val cells = sn.getJSONArray("c")
