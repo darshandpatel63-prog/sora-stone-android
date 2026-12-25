@@ -707,7 +707,7 @@ impl Engine for Uno {
             "uno" => {
                 let len = self.hands[seat].len();
                 if len == 0 || len > 2 {
-                    return Err("UNO only with 1 or 2 cards".into());
+                    return Err("Last Card only with 1 or 2 cards".into());
                 }
                 if self.called[seat] {
                     return Err("already called".into());
@@ -717,7 +717,7 @@ impl Engine for Uno {
                     self.catch = None;
                 }
                 self.st[seat].uno_calls += 1;
-                self.push_log(format!("P{} calls UNO", seat + 1));
+                self.push_log(format!("P{} calls Last Card", seat + 1));
                 return Ok(vec![json!({"e":"uno","seat":seat})]);
             }
             "catch" => {
@@ -976,7 +976,7 @@ impl Engine for Uno {
             "Match colour or value; Wilds always playable.".into(),
             "Wild Draw Four only with no card of the current colour.".into(),
             "Challenge a +4: if illegal they draw 4, else you draw 6.".into(),
-            "Say UNO at 1 card, or get caught: +2 cards.".into(),
+            "Say Last Card at 1 card, or get caught: +2 cards.".into(),
             "Two players: Reverse acts as Skip.".into(),
         ];
         if self.house {

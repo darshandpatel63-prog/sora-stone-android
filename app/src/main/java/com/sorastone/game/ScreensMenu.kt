@@ -119,7 +119,7 @@ fun GameView.drawTitle(c: Canvas) {
     y += bh + 6f * u
 
     val ghub = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, ghub, "🎲  More games · Ludo · UNO · Flip", th.surfaceBg, th.text, true, 15f * u) { ui = "hub" }
+    button(c, ghub, "🎲  More games · Ludo · Cards · Flip", th.surfaceBg, th.text, true, 15f * u) { ui = "hub" }
     strokeRR(c, ghub, bh / 2.6f, th.surfaceBorder, 2f * u)
     y += bh + 8f * u
 

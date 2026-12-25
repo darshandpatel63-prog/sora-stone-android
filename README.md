@@ -148,7 +148,7 @@ Host picks in Friends → Create room → AeroFlock race:
 
 | Game | Rust | Kotlin | Room (Friends → Create room) |
 |---|---|---|---|
-| Ludo / ISTO / Snakes & Ladders / UNO | `core/src/games/table/` (`Engine` trait, host authoritative) | `ScreenTable*.kt` | Host ફોન રેફરી; ખેલાડીઓ `tact` મોકલે, `tview` મળે; spectator ને public view |
+| Ludo / ISTO / Snakes & Ladders / Color Cards | `core/src/games/table/` (`Engine` trait, host authoritative) | `ScreenTable*.kt` | Host ફોન રેફરી; ખેલાડીઓ `tact` મોકલે, `tview` મળે; spectator ને public view |
 | Bottle Flip | `core/src/games/bottle/` | `ScreenBottle.kt` | સરખા seed પર score race (`ranked`) |
 | Gravity Flip | `core/src/games/gravity/` | `ScreenGravity.kt` | સરખા seed પર score race (`ranked`) |
 

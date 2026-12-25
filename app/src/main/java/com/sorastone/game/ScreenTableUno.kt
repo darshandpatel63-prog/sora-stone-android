@@ -8,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-// UNO table: draw pile + discard, own hand fan, action buttons, colour / swap pickers.
+// Color Cards table: draw pile + discard, own hand fan, action buttons, colour / swap pickers.
 
 fun tbUnoColor(ch: String): Int = when (ch) {
     "R" -> 0xFFD32F2F.toInt()
@@ -41,7 +41,7 @@ fun GameView.tbUnoCard(c: Canvas, r: RectF, card: JSONObject?, back: Boolean, gl
         fillP.color = cos[1]
         rect.set(inn.left + inn.width() * 0.12f, inn.centerY() - inn.height() * 0.22f, inn.right - inn.width() * 0.12f, inn.centerY() + inn.height() * 0.22f)
         c.drawOval(rect, fillP)
-        textC(c, "UNO", r.centerX(), r.centerY(), r.width() * 0.3f, if (tbLum(cos[1]) > 0.55f) 0xFF222222.toInt() else 0xFFFFFFFF.toInt(), true)
+        textC(c, "CARDS", r.centerX(), r.centerY(), r.width() * 0.22f, if (tbLum(cos[1]) > 0.55f) 0xFF222222.toInt() else 0xFFFFFFFF.toInt(), true)
         return
     }
     val col = tbUnoColor(card.optString("c"))
@@ -131,7 +131,7 @@ fun GameView.tbDrawUno(c: Canvas, top: Float) {
     if (myTurn && phase == "drawn" && tbHas(v, "legal", "pass")) acts.add(Act("Keep card", th.surfaceBg, th.text) { tbAct(JSONObject().put("t", "pass")) })
     if (canDraw) acts.add(Act(if (pend > 0) "Take +$pend" else "Draw", th.surfaceBg, th.text) { tbAct(JSONObject().put("t", "draw")) })
     val called = v.optJSONArray("called")
-    if (vs >= 0 && tbHas(v, "legal", "uno") && !tbAb(called, vs)) acts.add(Act("UNO!", 0xFFFB8C00.toInt(), 0xFFFFFFFF.toInt()) { tbAct(JSONObject().put("t", "uno")) })
+    if (vs >= 0 && tbHas(v, "legal", "uno") && !tbAb(called, vs)) acts.add(Act("LAST CARD!", 0xFFFB8C00.toInt(), 0xFFFFFFFF.toInt()) { tbAct(JSONObject().put("t", "uno")) })
     if (vs >= 0 && tbHas(v, "legal", "catch")) {
         for (target in tbInts(v.optJSONArray("catchable"))) if (target != vs) acts.add(Act("Catch ${tbName(target)}", 0xFF8E24AA.toInt(), 0xFFFFFFFF.toInt()) { tbAct(JSONObject().put("t", "catch").put("target", target)) })
     }

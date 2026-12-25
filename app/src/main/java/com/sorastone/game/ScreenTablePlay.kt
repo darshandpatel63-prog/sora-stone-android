@@ -98,7 +98,7 @@ fun GameView.tbPlayersRow(c: Canvas, y: Float, hh: Float, n: Int) {
                 "ludo" -> { val p = v.getJSONArray("pos").getJSONArray(s); var hm = 0; for (i in 0 until p.length()) if (p.getInt(i) >= 56) hm++; info = "🏠 $hm/${p.length()}" }
                 "isto" -> { val p = v.getJSONArray("pos").getJSONArray(s); var hm = 0; for (i in 0 until p.length()) if (p.getInt(i) >= 24) hm++; info = "🏠 $hm/${p.length()}" + (if (tbAb(v.optJSONArray("killed"), s)) " ⚔" else "") }
                 "snl" -> info = "Sq ${v.getJSONArray("pos").getInt(s)}"
-                else -> { info = "🃏 ${v.getJSONArray("counts").getInt(s)}"; if (tbAb(v.optJSONArray("called"), s) && v.getJSONArray("counts").getInt(s) <= 2) info += " UNO!" }
+                else -> { info = "🃏 ${v.getJSONArray("counts").getInt(s)}"; if (tbAb(v.optJSONArray("called"), s) && v.getJSONArray("counts").getInt(s) <= 2) info += " LAST!" }
             }
         } catch (e: Exception) {
         }

@@ -22,7 +22,7 @@ private fun runnerModeName(m: String): String = RUNNER_MODES.firstOrNull { it.fi
 private fun GameView.scoreText(score: Long): String = if (room.game == "runner") RoomLogic.runnerValue(room.aeroMode, score) else score.toString()
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
-    "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 UNO", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
+    "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
     "runner" to "🏃 Runner 3D race")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
