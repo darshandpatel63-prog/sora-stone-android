@@ -1,0 +1,189 @@
+name: Android Build
+
+# Runs only when you press "Run workflow" (Actions > Android Build).
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "શું બનાવવું? debug = test ads APK, release = real ads APK + AAB"
+        type: choice
+        options:
+          - debug
+          - release
+          - both
+        default: debug
+        required: true
+      version_name:
+        description: "Version (ઉદા. 1.0.0)"
+        type: string
+        default: "1.0.0"
+        required: true
+
+permissions:
+  contents: write   # to create the draft GitHub Release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ inputs.version_name }}
+      BUILD_TYPE: ${{ inputs.build_type }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version and (for release) secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
+          ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+          ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$VERSION_NAME" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || fail "Version must look like 1.0 or 1.0.0"
+          [ "$BUILD_TYPE" = "debug" ] && exit 0
+
+          for n in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD ADMOB_APP_ID ADMOB_BANNER_ID ADMOB_INTERSTITIAL_ID ADMOB_REWARDED_ID; do
+            [ -n "${!n}" ] || fail "Secret $n is missing (Settings > Secrets and variables > Actions)"
+          done
+
+          # spaces / new lines pasted from a phone are ignored
+          clean() { printf '%s' "$1" | tr -d '[:space:]'; }
+          app="$(clean "$ADMOB_APP_ID")"
+          [[ "$app" =~ ^ca-app-pub-[0-9]{16}~[0-9]{10}$ ]] || fail "ADMOB_APP_ID is not an App ID (it has a ~ sign)"
+          publisher="${app%%~*}"
+          [ "$publisher" != "ca-app-pub-3940256099942544" ] || fail "ADMOB_APP_ID is Google's TEST id, not yours"
+          for n in ADMOB_BANNER_ID ADMOB_INTERSTITIAL_ID ADMOB_REWARDED_ID; do
+            v="$(clean "${!n}")"
+            [[ "$v" =~ ^ca-app-pub-[0-9]{16}/[0-9]{10}$ ]] || fail "$n is not an Ad unit ID (it has a / sign)"
+            [ "${v%%/*}" = "$publisher" ] || fail "$n belongs to a different AdMob account than ADMOB_APP_ID"
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: cargo-${{ runner.os }}-16k-${{ hashFiles('core/Cargo.toml', 'core/src/**') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Rust tests (engine parity with the web game)
+        run: ./scripts/test_core.sh
+
+      - name: Dart tools (validate catalog, generate store icons)
+        uses: dart-lang/setup-dart@v1
+      - run: |
+          dart run tools/validate_catalog.dart
+          ./scripts/gen_icon.sh
+        continue-on-error: true   # tooling only – never blocks the APK
+
+      - name: Build Rust core for Android (cargo-ndk)
+        run: ./scripts/build_rust.sh
+
+      - name: Check 16 KB alignment
+        run: |
+          set -euo pipefail
+          for so in app/src/main/jniLibs/{arm64-v8a,x86_64}/libsora_core.so; do
+            readelf -lW "$so" | awk -v f="$so" '$1=="LOAD" { n++; if ($NF != "0x4000" && $NF != "0x10000") bad=1 } END { if (!n || bad) { print "::error::" f " is not 16 KB aligned"; exit 1 } }'
+          done
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build DEBUG APK (Google test ads)
+        if: inputs.build_type != 'release'
+        run: |
+          set -euo pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace
+          mkdir -p dist/debug
+          name="SoraStone-$VERSION_NAME-b$VERSION_CODE-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/debug/$name"
+          (cd dist/debug && sha256sum "$name" > SHA256SUMS.txt)
+
+      - name: Build RELEASE APK + AAB (your AdMob ids)
+        if: inputs.build_type != 'debug'
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
+          ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+          ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
+        run: |
+          set -euo pipefail
+          export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null \
+            || { echo "::error::Keystore, KEYSTORE_PASSWORD or KEY_ALIAS is wrong"; exit 1; }
+          for n in ADMOB_APP_ID ADMOB_BANNER_ID ADMOB_INTERSTITIAL_ID ADMOB_REWARDED_ID; do
+            export "$n=$(printf '%s' "${!n}" | tr -d '[:space:]')"
+          done
+
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+
+          mkdir -p dist/release
+          base="SoraStone-$VERSION_NAME-b$VERSION_CODE-release"
+          cp app/build/outputs/bundle/release/app-release.aab "dist/release/$base.aab"
+
+          # re-sign the APK with v4 enabled: this also writes the .apk.idsig file
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/apksigner" sign --ks "$KEYSTORE_FILE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled true --out "dist/release/$base.apk" app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify "dist/release/$base.apk"
+          test -s "dist/release/$base.apk.idsig"
+
+          # make sure the APK really carries your AdMob app id
+          manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "dist/release/$base.apk")"
+          grep -qF "$ADMOB_APP_ID" <<< "$manifest" \
+            || { echo "::error::Your AdMob App ID is not inside the release APK"; exit 1; }
+
+          (cd dist/release && sha256sum "$base.aab" "$base.apk" "$base.apk.idsig" > SHA256SUMS.txt)
+
+      - name: Draft release (RELEASE)
+        if: inputs.build_type != 'debug'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          tag_name: v${{ inputs.version_name }}-build${{ github.run_number }}-release
+          target_commitish: ${{ github.sha }}
+          name: SoraStone v${{ inputs.version_name }} (build ${{ github.run_number }}, RELEASE)
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/release/*
+
+      - name: Draft release (DEBUG test ads)
+        if: inputs.build_type != 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          tag_name: v${{ inputs.version_name }}-build${{ github.run_number }}-debug
+          target_commitish: ${{ github.sha }}
+          name: SoraStone v${{ inputs.version_name }} (build ${{ github.run_number }}, DEBUG test ads)
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/debug/*
