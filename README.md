@@ -1,6 +1,6 @@
 # Sora Stone – Android (Rust + Kotlin + Dart + Shell)
 
-Web game (`adpuzzle-planner`) નું native Android version. APK **GitHub Actions** (`.github/workflows/android.yml`) માં બને છે – PC ની જરૂર નથી.
+Web game (`adpuzzle-planner`) નું native Android version. APK **GitHub Actions** (`.github/workflows/android build.yml`) માં બને છે – PC ની જરૂર નથી.
 
 ## ભાષા મુજબ વિભાગ
 
@@ -11,13 +11,25 @@ Web game (`adpuzzle-planner`) નું native Android version. APK **GitHub Act
 | 🎯 Dart | `tools/` | `gen_icon.dart` (app icon PNG), `validate_catalog.dart` (data check) |
 | 🐚 Shell | `scripts/` | Rust build (cargo-ndk), tests, icon, catalog export |
 
-## APK કેવી રીતે બનાવવો (mobile થી)
-1. GitHub પર નવી repo બનાવો, આ ZIP ની બધી files (ફોલ્ડર સહિત, `.github` પણ) upload કરો.
-2. **Actions** tab → *Build Android APK* → ચાલવા દો (પહેલી વાર ~10–15 મિનિટ).
-3. Run પૂરો થાય એટલે નીચે **Artifacts → SoraStone-APK** download કરો → phone માં install.
-4. Tag `v1.0.0` push કરશો તો APK GitHub Release માં આપમેળે જોડાશે.
+## APK / AAB કેવી રીતે બનાવવા (mobile થી)
 
-Play Store માટે signed release: repo Secrets માં `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` મૂકો. Keystore ક્યારેય repo માં commit ન કરો.
+1. **Actions** → **Android Build** → **Run workflow**.
+2. `build_type` પસંદ કરો અને `version_name` લખો (default `1.0.0`).
+
+| build_type | શું બને | Ads |
+|---|---|---|
+| `debug` | APK | Google ની test IDs |
+| `release` | APK + AAB (+ `.idsig`) | તમારી AdMob IDs |
+| `both` | ઉપરનું બધું | બંને |
+
+3. Run પૂરો થાય એટલે **Releases** માં draft release માંથી download કરો. Build નંબર = workflow run નંબર.
+
+### Release માટે GitHub Secrets
+
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, `ADMOB_APP_ID`, `ADMOB_BANNER_ID`, `ADMOB_INTERSTITIAL_ID`, `ADMOB_REWARDED_ID`
+
+- અસલી IDs કોઈ file માં લખવી નહીં. Release APK ની પોતાની ads પર ક્યારેય click ન કરવું (AdMob account બંધ થઈ શકે).
+- Debug app અલગ id (`com.sorastone.game.debug`) થી install થાય છે.
 
 ## Web ➜ Native mapping
 - `engine.ts`, `pieces.ts` → `core/src/engine.rs`, `pieces.rs`, `rng.rs` (Mulberry32 + date seed બિલકુલ સમાન → Daily Calm puzzle web જેવો જ)
@@ -31,21 +43,21 @@ Play Store માટે signed release: repo Secrets માં `KEYSTORE_BASE64`
 ## શું શામેલ છે
 Zen + Daily Calm, 9×9 board, drag&drop, combos/perfect clear, Undo/Hint/Refresh, Bomb/Lightning/Prism/Hammer, Second Breath revive, 11 themes, 6 board frames, 8 block palettes (coins/diamonds/trial), Daily/Weekly/Monthly missions, milestone ladders, 7-day login, diamond ad-ladder, settings, offline save.
 
-**🔢 2048 (નવી game):** 4×4, 2 (90%) / 4 (10%) spawn, merge-once rule, કોઈ 2048 cap નથી (4096, 8192… board ભરાય અને merge ન બચે ત્યાં સુધી), 2048 પર Continue/New, Undo (3 free પછી rewarded ad), Hint (2 free પછી ad), **1 life = 1 rewarded ad** (Game Over પછી, મહત્તમ 3 revive), 6 themes (Classic/Dark/Neon/Ocean/Forest/Mono) + preview, theme મુજબ sounds, merge effects, 2048 confetti, haptics/sound/reduced-motion toggles, અલગ save (`sora_stone_2048_v1`). Interstitial ફક્ત Game Over પછી New Game વખતે (≥2 rounds, ≥15 મિનિટ cooldown) – simulated build માં બતાવાતી નથી.
+**🔢 2048 (નવી game):** 4×4, 2 (90%) / 4 (10%) spawn, merge-once rule, કોઈ 2048 cap નથી (4096, 8192… board ભરાય અને merge ન બચે ત્યાં સુધી), 2048 પર Continue/New, Undo (3 free પછી rewarded ad), Hint (2 free પછી ad), **1 life = 1 rewarded ad** (Game Over પછી, મહત્તમ 3 revive), 6 themes (Classic/Dark/Neon/Ocean/Forest/Mono) + preview, theme મુજબ sounds, merge effects, 2048 confetti, haptics/sound/reduced-motion toggles, અલગ save (`sora_stone_2048_v1`). Interstitial ફક્ત Game Over પછી New Game વખતે (≥2 rounds, ≥15 મિનિટ cooldown).
 
 **🧩 Number Merge (ત્રીજી game):** 5×8 board, શરૂઆતમાં ફક્ત `1` (80%) અને `2` (20%). આંગળીથી સરખા આંકડાવાળા પાડોશી tiles (આડા/ઊભા/ત્રાંસા) trace કરો → છોડો → એક tile બને (sum). પછી gravity + refill. **A–F stage નથી**: મોટી values ફક્ત merge થી બને, અને suffix (K=1,000 · L=1,00,000 · M · Cr · B …) `core/data/number_merge_suffixes.json` માં data-driven (એક જ formatter). Combo ×N, Target + Max 👑, score, best, 6 themes, 3 tile colour sets (colour-blind સહિત), 6 stickers, 4 merge effects (Burst/Stars/Shockwave/Confetti), reduced-motion/sound/haptics, tools: Undo, Hint, Shuffle, Remove 🔨, Bomb 💣 (થોડા free, પછી rewarded ad). Game અધૂરી હોય ને બંધ કરો તો **ત્યાંથી જ** ચાલુ થાય (અલગ save `sora_stone_numbermerge_v1`); settings માં "Restart game" અને "Reset ALL progress" છે.
-- **Interstitial (આ game):** દરેક વખતે *નવો સૌથી મોટો block ≥ 1000* બને ત્યારે 1 interstitial (merge animation પૂરી થયા પછી), અને દર **15 મિનિટે** (app-wide) એક; tracing દરમિયાન ક્યારેય નહીં. હાલ simulated "TEST INTERSTITIAL" screen (3 સેકન્ડ પછી close).
+- **Interstitial (આ game):** દરેક વખતે *નવો સૌથી મોટો block ≥ 1000* બને ત્યારે 1 interstitial (merge animation પૂરી થયા પછી), અને દર **15 મિનિટે** (app-wide) એક; tracing દરમિયાન ક્યારેય નહીં. AdMob interstitial (ad તૈયાર ન હોય તો તે break છોડી દેવાય).
 
-**📢 Bottom banner:** દરેક screen પર નીચે 50dp જગ્યા reserve (content ઉપર ક્યારેય overlap નહીં). હાલમાં "Test banner" placeholder; real AdMob banner `Ads.kt` માં ઉમેરવો (UMP consent પછી).
+**📢 Bottom banner:** દરેક screen પર નીચે જગ્યા reserve (content ઉપર ક્યારેય overlap નહીં). AdMob 320×50 banner.
 
 **💰 Economy (tight):** missions/ladders ના reward ખૂબ નાના અને ladders geometric (×1.7) વધે; run દીઠ diminishing returns; diamonds ખૂબ દુર્લભ; coin-ad 5 મિનિટ cooldown. જૂની inflated save આપમેળે migrate (coins ≤300, diamonds ≤10, best score સચવાય). Village **કાઢી નાખ્યું**.
 
 ## હજી શામેલ નથી (તમારી મંજૂરી પછી)
-Interactive town map (village હવે નથી), materials/stickers/effect packs/live skins/sound packs/presets, voice callouts, Blueprint/business-plan screen, real AdMob SDK.
+Interactive town map (village હવે નથી), materials/stickers/effect packs/live skins/sound packs/presets, voice callouts, Blueprint/business-plan screen.
 
 ## Security / Privacy
 - App ની એક જ permission **INTERNET** છે (ફક્ત Wi-Fi rooms માટે). Tracking નથી. ડેટા ફક્ત phone માં (`allowBackup=false`).
-- Ads **simulated** છે (5 સેકન્ડ countdown, early close = reward નહીં). Real AdMob માટે `Ads.kt` માં steps લખ્યા છે; ત્યારે privacy policy + consent (UMP) જરૂરી.
+- Ads હવે **Google AdMob SDK** થી આવે છે (UMP consent સાથે). Play Store પર મૂકતા પહેલા privacy policy અને Data safety form ભરવું જરૂરી.
 - Wallet/progress local છે, એટલે rooted phone પર edit થઈ શકે – online/PvP કે real-money ફીચર ઉમેરતા પહેલાં server-side validation જરૂરી.
 - Release signing key સુરક્ષિત રાખો; GitHub Secrets જ વાપરો.
 
@@ -78,7 +90,7 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Host option "Spectators: allowed / not allowed". Spectators join with the same code (choose **Spectator** on the join page), at any time, up to the room limit (~150 sockets). They never send moves.
 - Spectators see a live read-only picture of any player's board (Block 9×9, 2048, Number Merge), switch with ◀ ▶ or the Players list, and can use the dashboard + chat.
 - A player whose game is over gets "Watch the others live" (auto-spectate) and can switch between all remaining players the same way.
-- Spectators get an interstitial on the shared 15-minute cadence (checked every 30 s) and a slim simulated native-ad strip under the board; the banner stays on every page.
+- Spectators get an interstitial on the shared 15-minute cadence (checked every 30 s); the banner stays on every page.
 - Board pictures are sent ~1× per second (≤6 KB) and relayed only to the people watching that player.
 
 ## 🙏 Extra life in rooms (Stage 3)
@@ -90,7 +102,7 @@ Interactive town map (village હવે નથી), materials/stickers/effect pa
 - Room game "Chess bracket": single elimination. Host picks the clock (1+0 … 10+5), can **swap any two players** in the lobby to decide who plays whom (M1, M2 …), starts the bracket, then taps **Start next round** when it wants. All matches of a round run together; an odd player gets a bye.
 - Moves go phone → host hub → opponent; each phone validates every move with its own Rust chess engine. Draws (or disagreeing results) are replayed with colours swapped; the 3rd draw is decided by a seeded coin. A player who disconnects forfeits to the opponent ("Claim win").
 - Bracket screen shows all rounds live (✔ / ♟ live / ⏳), your status, **Watch** buttons for live matches (spectators and eliminated players), room chat, and the champion 🏆. Host can start a new bracket.
-- Spectators of the room see boards of live matches (read-only, ~1 snapshot/0.6 s) with the same 15-minute interstitial cadence + native strip. No rewarded ads in chess.
+- Spectators of the room see boards of live matches (read-only, ~1 snapshot/0.6 s) with the same 15-minute interstitial cadence. No rewarded ads in chess.
 - Pure bracket logic (`Bracket`) is unit-checked on the JVM; network flow is not yet tested on real phones.
 
 ## 💰 Bets (Stage 5)
@@ -176,7 +188,7 @@ Host picks in Friends → Create room → AeroFlock race:
 - Run દીઠ વધુમાં વધુ 40 🪙, દિવસમાં 150 🪙.
 - `h_surya` (25 💎) અને `v_suvarna` (40 💎) skins ફક્ત diamonds થી.
 - Run દીઠ 1 revive (rewarded ad). Revive વાળો run rank માં ગણાતો નથી.
-- Interstitial 15 મિનિટના નિયમે. Ads **simulated** છે; અસલી AdMob માટે UMP consent અને SDK જોઈએ.
+- Interstitial 15 મિનિટના નિયમે. Ads AdMob SDK થી (debug = test IDs, release = GitHub secrets).
 
 ### મર્યાદા
 - Room score દરેક ફોન પોતે મોકલે છે, host ચકાસતો નથી. તેથી **cheating શક્ય છે**; મોટી bet ન રાખવી.

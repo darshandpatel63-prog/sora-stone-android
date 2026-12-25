@@ -2,8 +2,11 @@ package com.sorastone.game
 
 import android.app.Activity
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.view.WindowManager
 
@@ -13,6 +16,7 @@ class MainActivity : Activity() {
     private val sfx = Sfx()
     private lateinit var root: FrameLayout
     private var gl: R3View? = null
+    private lateinit var ads: AdManager
 
     /** The 3D surface exists only while Sora Runner is on screen, so other games pay nothing for it. */
     private val r3Host = object : R3Host {
@@ -62,7 +66,25 @@ class MainActivity : Activity() {
         root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         view.r3 = r3Host
+        ads = AdManager(this, root)
+        view.ads = ads
         setContentView(root)
+        keepClearOfSystemBars()
+        ads.start()
+    }
+
+    /** Android 15+ draws apps behind the system bars when targetSdk >= 35, so pad the whole UI. */
+    private fun keepClearOfSystemBars() {
+        if (Build.VERSION.SDK_INT < 35) return
+        root.setBackgroundColor(Color.parseColor("#F4F1EA"))
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsets.CONSUMED
+        }
+        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(light, light)
+        root.requestApplyInsets()
     }
 
     @Deprecated("Deprecated in Java")
@@ -71,7 +93,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        view.onHostPause()
+        // a full-screen ad also pauses the activity; that must not count as leaving the game
+        if (!ads.showingFullScreen) view.onHostPause()
+        ads.onPause()
         gl?.onPause()
         game.save()
         super.onPause()
@@ -80,10 +104,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         gl?.onResume()
+        ads.onResume()
         view.invalidate()
     }
 
     override fun onDestroy() {
+        ads.onDestroy()
         game.destroy()
         super.onDestroy()
     }

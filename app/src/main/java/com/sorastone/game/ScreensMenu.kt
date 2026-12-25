@@ -215,13 +215,19 @@ fun GameView.drawSettings(c: Canvas) {
     button(c, plus, "+", th.accent, th.accentText, true, 20f * u) { patch("masterVolume", min(1.0, vol + 0.1)) }
     y += 70f * u
 
-    val note = "Ads in this build are SIMULATED test placeholders (no real ads, no tracking).\nProgress is stored only on this device."
+    if (ads?.privacyOptionsRequired == true) {
+        button(c, RectF(16f * u, y, w - 16f * u, y + 48f * u), "Ad privacy choices", al(th.divider, 0.25f), th.text, true, 14f * u) { ads?.showPrivacyOptions() }
+        y += 60f * u
+    }
+
+    val adNote = if (BuildConfig.DEBUG) "Debug build: Google TEST ads only." else "Ads by Google AdMob."
+    val note = "$adNote\nProgress is stored only on this device."
     var ly = y
     for (line in note.split("\n")) {
         textC(c, line, w / 2f, ly, fit(line, 11.5f * u, w - 32f * u), th.muted)
         ly += 18f * u
     }
-    textC(c, "Sora Stone 1.0 · Rust core · Kotlin UI", w / 2f, h - 22f * u, 11f * u, th.muted)
+    textC(c, "Sora Stone ${BuildConfig.VERSION_NAME} · Rust core · Kotlin UI", w / 2f, h - 22f * u, 11f * u, th.muted)
 }
 
 // ============================================================================ tile drawing (shared)

@@ -3,7 +3,6 @@ package com.sorastone.game
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
-import kotlin.math.min
 
 fun adCopy(p: String): Pair<String, String> = when {
     p == "revive" -> "Second Breath" to "Clears the centre 3×3 and deals a fresh playable tray"
@@ -36,7 +35,20 @@ fun adCopy(p: String): Pair<String, String> = when {
     else -> "Reward" to "Watch to earn your reward"
 }
 
-private const val AD_SECONDS = 5000L
+fun GameView.closeRewarded(message: String? = null) {
+    ads?.cancelRewarded()
+    adPurpose = null
+    adStage = 0
+    if (message != null) { notice = message; noticeAt = t }
+    invalidate()
+}
+
+fun GameView.claimReward() {
+    val p = adPurpose ?: return
+    adPurpose = null
+    adStage = 0
+    cmd("reward_complete", args("purpose" to p))
+}
 
 private fun GameView.dim(c: Canvas, a: Float) {
     fillRR(c, RectF(0f, 0f, w, h), 0f, Color.argb((255 * a).toInt(), 0, 0, 0))
@@ -79,28 +91,10 @@ fun GameView.drawOverlays(c: Canvas) {
             if (cb.amount.isNotEmpty()) textC(c, cb.amount, card.centerX(), card.top + 150f * u, fit(cb.amount, 22f * u, card.width() - 24f * u, true), al(th.accent, fade), true)
         }
     }
-    // ---------------------------------------------------------- simulated interstitial
+    // ---------------------------------------------------------- interstitial (AdMob draws its own full screen)
     if (interDue > 0L && t >= interDue && adPurpose == null && nm.path.isEmpty()) {
-        interDue = 0L; interOpen = true; interOpenAt = t
-    }
-    if (interOpen) {
-        hits.clear()
-        dim(c, 0.94f)
-        val card = RectF(24f * u, h * 0.2f, w - 24f * u, h * 0.2f + 340f * u)
-        fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.surfaceBorder, 1.5f * u)
-        textC(c, "TEST INTERSTITIAL · SIMULATED", card.centerX(), card.top + 26f * u, 11f * u, th.muted, true)
-        val ad = RectF(card.left + 20f * u, card.top + 44f * u, card.right - 20f * u, card.top + 210f * u)
-        fillRR(c, ad, 16f * u, al(th.accent, 0.18f))
-        textC(c, "Full-screen ad would play here", ad.centerX(), ad.centerY(), 13f * u, th.muted, true)
-        if (interReason.isNotEmpty()) textC(c, interReason, card.centerX(), card.top + 234f * u, fit(interReason, 12f * u, card.width() - 24f * u), th.muted)
-        val left = 3000L - (t - interOpenAt)
-        val b = RectF(card.left + 24f * u, card.top + 262f * u, card.right - 24f * u, card.top + 310f * u)
-        if (left <= 0L) {
-            button(c, b, "✕  Close & continue", th.accent, th.accentText, true, 16f * u) { interOpen = false }
-        } else {
-            fillRR(c, b, b.height() / 2.6f, al(th.divider, 0.25f))
-            textC(c, "You can close in ${left / 1000L + 1L}s", b.centerX(), b.centerY(), 14f * u, th.muted, true)
-        }
+        interDue = 0L
+        post { ads?.showInterstitial() }
     }
     // ---------------------------------------------------------- tool offer: rewarded ad OR diamonds
     val offerP = offer
@@ -116,7 +110,7 @@ fun GameView.drawOverlays(c: Canvas) {
         val dia = game.state.getJSONObject("profile").getLong("diamonds")
         textC(c, "💎 You have $dia", card.centerX(), card.top + 124f * u, 13f * u, th.text, true)
         button(c, RectF(card.left + 22f * u, card.top + 146f * u, card.right - 22f * u, card.top + 196f * u), "▶  Watch ad  ·  +1 use", th.accent, th.accentText, true, 16f * u) {
-            offer = null; adPurpose = offerP; adStart = t
+            offer = null; adPurpose = offerP; adStage = 0
         }
         val b1 = RectF(card.left + 22f * u, card.top + 204f * u, card.right - 22f * u, card.top + 248f * u)
         val b2 = RectF(card.left + 22f * u, card.top + 256f * u, card.right - 22f * u, card.top + 300f * u)
@@ -126,39 +120,38 @@ fun GameView.drawOverlays(c: Canvas) {
         button(c, no, "Not now", al(th.text, 0.0f), th.muted, true, 13f * u) { offer = null; cmd(if (offerP.startsWith("nm_")) "nm_cancel_ad" else "2048_cancel_ad") }
         return
     }
-    // ---------------------------------------------------------- simulated rewarded ad
+    // ---------------------------------------------------------- rewarded ad
     val p = adPurpose
     if (p != null) {
         hits.clear()
         dim(c, 0.82f)
         val (title, desc) = adCopy(p)
-        val card = RectF(24f * u, h * 0.22f, w - 24f * u, h * 0.22f + 330f * u)
+        val card = RectF(24f * u, h * 0.25f, w - 24f * u, h * 0.25f + 210f * u)
         fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.surfaceBorder, 1.5f * u)
-        textC(c, "TEST AD · SIMULATED", card.centerX(), card.top + 26f * u, 11f * u, th.muted, true)
-        val ad = RectF(card.left + 20f * u, card.top + 44f * u, card.right - 20f * u, card.top + 150f * u)
-        fillRR(c, ad, 16f * u, al(th.accent, 0.18f))
-        textC(c, "▶", ad.centerX(), ad.centerY() - 8f * u, 34f * u, th.accent, true)
-        textC(c, "Your ad would play here", ad.centerX(), ad.centerY() + 26f * u, 12f * u, th.muted)
-        textC(c, title, card.centerX(), card.top + 180f * u, fit(title, 18f * u, card.width() - 24f * u, true), th.text, true)
-        textC(c, desc, card.centerX(), card.top + 204f * u, fit(desc, 12f * u, card.width() - 24f * u), th.muted)
-        val elapsed = t - adStart
-        val done = elapsed >= AD_SECONDS
-        progressBar(c, RectF(card.left + 30f * u, card.top + 226f * u, card.right - 30f * u, card.top + 236f * u), min(1f, elapsed / AD_SECONDS.toFloat()), th.accent)
-        val b = RectF(card.left + 24f * u, card.top + 252f * u, card.right - 24f * u, card.top + 300f * u)
-        if (done) {
-            button(c, b, "🎁  Claim reward", th.accent, th.accentText, true, 16f * u) {
-                adPurpose = null
-                cmd("reward_complete", args("purpose" to p))
-            }
+        textC(c, title, card.centerX(), card.top + 42f * u, fit(title, 20f * u, card.width() - 24f * u, true), th.text, true)
+        textC(c, desc, card.centerX(), card.top + 72f * u, fit(desc, 12.5f * u, card.width() - 24f * u), th.muted)
+        val b = RectF(card.left + 24f * u, card.top + 132f * u, card.right - 24f * u, card.top + 180f * u)
+        if (adStage == 2) {
+            button(c, b, "🎁  Claim reward", th.accent, th.accentText, true, 16f * u) { claimReward() }
         } else {
-            val secs = ((AD_SECONDS - elapsed) / 1000L) + 1L
-            fillRR(c, b, b.height() / 2.6f, al(th.divider, 0.25f))
-            textC(c, "Reward in ${secs}s", b.centerX(), b.centerY(), 14f * u, th.muted, true)
+            textC(c, "Loading ad…", card.centerX(), card.top + 106f * u, 14f * u, th.accent, true)
+            button(c, b, "Cancel", al(th.divider, 0.25f), th.text, true, 14f * u) { closeRewarded() }
+            if (adStage == 0) {
+                adStage = 1
+                post { requestRewarded(p) }
+            }
         }
-        // closing early never grants a reward
-        val x = RectF(card.right - 44f * u, card.top + 6f * u, card.right - 6f * u, card.top + 44f * u)
-        textC(c, "✕", x.centerX(), x.centerY(), 18f * u, th.muted, true)
-        addHit(x) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t }
+    }
+}
+
+private fun GameView.requestRewarded(purpose: String) {
+    if (adPurpose != purpose) return
+    val host = ads ?: return closeRewarded("Ad not available")
+    host.showRewarded { earned ->
+        if (adPurpose == purpose) {
+            if (earned) { adStage = 2; invalidate() }
+            else closeRewarded("No ad reward. Check internet and try again")
+        }
     }
 }
 

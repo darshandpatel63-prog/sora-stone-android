@@ -981,7 +981,6 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
     if (r.state != "playing") {
         textC(c, if (r.state == "ended") "The game has finished." else "Waiting for the host to start…", w / 2f, h * 0.4f, 16f * u, th.text, true)
         textC(c, "${r.players.size} player${if (r.players.size == 1) "" else "s"} in the room", w / 2f, h * 0.4f + 28f * u, 12.5f * u, th.muted)
-        drawNativeStrip(c, th)
         return
     }
     val who = r.players.firstOrNull { it.id == r.watchId }
@@ -998,7 +997,6 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
     button(c, RectF(14f * u, by, 14f * u + sw, by + 46f * u), "◀  Prev", th.surfaceBg, th.text, true, 14f * u) { cycleWatch(-1) }
     button(c, RectF(22f * u + sw, by, 22f * u + 2 * sw, by + 46f * u), "👥 Players", th.accent, th.accentText, true, 14f * u) { r.picker = true }
     button(c, RectF(30f * u + 2 * sw, by, 30f * u + 3 * sw, by + 46f * u), "Next  ▶", th.surfaceBg, th.text, true, 14f * u) { cycleWatch(1) }
-    drawNativeStrip(c, th)
 }
 
 private fun GameView.cycleWatch(d: Int) {
@@ -1008,15 +1006,6 @@ private fun GameView.cycleWatch(d: Int) {
     if (list.isEmpty()) return
     val i = list.indexOfFirst { it.id == r.watchId }
     roomWatch(list[((if (i < 0) 0 else i) + d + list.size) % list.size].id)
-}
-
-/** Slim "native" ad slot for spectators (simulated like the banner; real AdMob native needs the SDK + consent). */
-private fun GameView.drawNativeStrip(c: Canvas, th: ThemeData) {
-    val rr = RectF(14f * u, h - 46f * u, w - 14f * u, h - 6f * u)
-    fillRR(c, rr, 12f * u, al(th.divider, 0.16f))
-    strokeRR(c, rr, 12f * u, al(th.divider, 0.4f), 1f * u)
-    textL(c, "Ad", rr.left + 10f * u, rr.centerY(), 10f * u, th.muted, true)
-    textL(c, "Sponsored · test native ad", rr.left + 34f * u, rr.centerY(), 12f * u, th.text, true)
 }
 
 private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeData) {

@@ -139,10 +139,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     var gmSel = 0
     var topInset = 0f
     var interDue = 0L
-    var interReason = ""
-    var interOpen = false
     var offer: String? = null
-    var interOpenAt = 0L
     private var ignoreGesture = false
 
     var run: RunV? = null
@@ -157,7 +154,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     var noticeAt = 0L
     var celeb: Celebration? = null
     var adPurpose: String? = null
-    var adStart = 0L
+    var adStage = 0 // rewarded ad: 0 not asked yet, 1 waiting for Google, 2 reward earned
+    var ads: AdHost? = null
 
     // geometry of the play screen (filled while drawing)
     var bx = 0f
@@ -438,7 +436,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     else sfx.play(n, e.optInt("v", 0), e.optInt("streak", 0))
                 }
                 "nm_fx", "nm_newmax", "nm_target", "nm_over" -> nmOnEvent(e, now)
-                "interstitial" -> if (!(room.playing && !room.watch && room.state == "playing")) { interDue = now + (if (ui == "nm") 1100L else 500L); interReason = e.optString("reason") }
+                "interstitial" -> if (!(room.playing && !room.watch && room.state == "playing")) interDue = now + (if (ui == "nm") 1100L else 500L)
                 "chess_move" -> chessOnMove(e, now)
                 "g2048_move" -> g2048.onMove(e, now)
                 "g2048_win" -> g2048.winAt = now
@@ -450,10 +448,9 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     val pu = e.getString("purpose")
                     if (room.playing && !room.lifeOk && (pu.contains("revive") || pu == "nm_life")) { notice = "Ask your friends for a life first"; noticeAt = now; continue }
                     if ((pu.startsWith("nm_") && pu != "nm_life") || pu == "2048_undo" || pu == "2048_hint") offer = pu
-                    else { adPurpose = pu; adStart = now }
+                    else { adPurpose = pu; adStage = 0 }
                 }
                 "clear" -> addBurst(e, now)
-                // "interstitial": simulated build shows none (see Ads.kt for the real AdMob hook)
             }
         }
     }
@@ -494,7 +491,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         w = nw.toFloat()
         fullH = nh.toFloat()
         val u0 = min(w / 360f, fullH / 700f).coerceAtLeast(0.6f)
-        bannerH = 50f * u0
+        bannerH = max(50f * u0, ads?.bannerHeightPx()?.toFloat() ?: 0f)
         h = fullH - bannerH
         u = min(w / 360f, h / 700f).coerceAtLeast(0.6f)
     }
@@ -541,14 +538,14 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || interOpen || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "title" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
 
     // ---------------------------------------------------------------- input
     fun overlayBlocking(): Boolean =
-        adPurpose != null || interOpen || offer != null || celeb != null || roomBlocking() || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
+        adPurpose != null || offer != null || celeb != null || roomBlocking() || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
@@ -557,7 +554,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         return ui == "play" && uiScreen == "playing" && !r.reviveOffer && !overlayBlocking()
     }
 
-    /** Persistent bottom banner (reserved space on every screen). Simulated: real AdMob needs consent + SDK, see Ads.kt. */
+    /** Background of the reserved bottom strip; the AdMob banner view sits on top of it (see Ads.kt). */
     private fun drawBanner(c: Canvas) {
         val th = theme
         val gThemeBg = when (ui) {
@@ -571,9 +568,6 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         c.drawRect(0f, h, w, fullH, fillP)
         fillP.color = al(th.divider, 0.5f)
         c.drawRect(0f, h, w, h + 1.2f * u, fillP)
-        val r = RectF(w / 2f - 160f * u, h + 4f * u, w / 2f + 160f * u, fullH - 4f * u)
-        fillRR(c, r, 8f * u, al(th.divider, 0.18f))
-        textC(c, "Ad  ·  Test banner 320×50", r.centerX(), r.centerY(), 12f * u, th.muted, true)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -756,9 +750,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
         if (dailyPick) { dailyPick = false; return true }
-        if (adPurpose != null) { adPurpose = null; notice = "Ad closed early — no reward"; noticeAt = t; return true }
+        if (adPurpose != null) { if (adStage == 2) claimReward() else closeRewarded(); return true }
         if (celeb != null) { celeb = null; return true }
-        if (interOpen) { if (t - interOpenAt >= 3000L) interOpen = false; return true }
         if (roomBack()) return true
         if (ui == "chess") return chessBack()
         if (ui == "aero") return aeroBack()
