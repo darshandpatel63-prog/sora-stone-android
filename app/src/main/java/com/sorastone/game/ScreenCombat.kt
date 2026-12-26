@@ -47,6 +47,14 @@ class CombatUi {
     val acts = ArrayList<String>()
     var wasAlive = true
 
+    // friends match: 0 = against bots, 1 = I host, 2 = I joined
+    var net = 0
+    var seatIds: List<Int> = emptyList()
+    var hostView: JSONObject? = null
+    var target: FloatArray? = null
+    var lastSent = 0L
+    var sentOver = false
+
     // camera and effects
     var camX = 0f
     var camY = 0f
@@ -106,6 +114,7 @@ private fun GameView.combatStart() {
     val view = out?.optJSONObject("view")
     if (view == null) { notice = "Could not start"; noticeAt = t; return }
     val g = cbt
+    g.net = 0
     g.map = out.getJSONObject("map")
     val n = out.getJSONArray("names")
     g.names = (0 until n.length()).map { n.getString(it) }
@@ -141,8 +150,11 @@ private fun GameView.combatFinish() {
     if (g.done) return
     g.done = true
     g.releaseAll()
-    val out = xcmd("cb_finish")
-    g.last = out.optJSONObject("cb")?.optJSONObject("last")
+    if (g.net == 0) g.last = xcmd("cb_finish").optJSONObject("cb")?.optJSONObject("last")
+    else {
+        g.last = g.v?.optJSONObject("result")
+        combatRoomFinished()
+    }
     if (g.last?.optBoolean("win") == true) sfx.play("celebrate")
 }
 
@@ -157,7 +169,7 @@ private fun GameView.combatToMenu() {
 fun GameView.combatBack(): Boolean {
     val g = cbt
     if (g.screen == "play") {
-        if (g.done) combatToMenu() else { g.paused = !g.paused; g.releaseAll() }
+        if (g.done) { if (g.net != 0) combatRoomBack() else combatToMenu() } else { g.paused = !g.paused; g.releaseAll() }
         return true
     }
     ui = "title"
@@ -280,7 +292,8 @@ internal fun GameView.combatStep() {
     g.lastT = t
     if (g.done) return
     // wait for the rotation to finish before the match starts moving
-    if (g.paused || overlayBlocking() || (w < fullH && t - g.startAt < 1500L)) return
+    // (a friends match never stops: the others are still playing)
+    if (g.net == 0 && (g.paused || overlayBlocking() || (w < fullH && t - g.startAt < 1500L))) return
     val mag = hypot(g.aimX, g.aimY)
     // FIRE button: a plain hold auto-aims, a drag aims by hand
     val button = g.pointers.containsValue("fire")
@@ -294,11 +307,13 @@ internal fun GameView.combatStep() {
         .put("block", g.pointers.containsValue("block"))
         .put("a", JSONArray(g.acts))
     g.acts.clear()
-    val nv = game.sim("combat", dt.toInt(), inp.toString())
-    if (!nv.has("f")) return
-    g.v = nv
-    combatEvents(nv.optJSONArray("ev"))
-    if (nv.optBoolean("over")) {
+    if (g.net == 0) {
+        val nv = game.sim("combat", dt.toInt(), inp.toString())
+        if (!nv.has("f")) return
+        g.v = nv
+        combatEvents(nv.optJSONArray("ev"))
+    } else combatRoomStep(dt, inp)
+    if (g.v?.optBoolean("over") == true) {
         if (g.overAt == 0L) g.overAt = t
         if (t - g.overAt > 1400L) combatFinish()
     }
@@ -313,7 +328,7 @@ private fun GameView.burst(x: Float, y: Float, color: Int, n: Int, speed: Float,
     }
 }
 
-private fun GameView.combatEvents(ev: JSONArray?) {
+internal fun GameView.combatEvents(ev: JSONArray?) {
     if (ev == null) return
     val g = cbt
     val focus = g.v?.optJSONArray("f")?.optJSONArray(g.v?.optInt("focus") ?: 0)
@@ -497,6 +512,7 @@ private fun GameView.combatMenu(c: Canvas) {
             note("Matches ${s.optInt("matches")}  ·  Wins ${s.optInt("wins")}  ·  Kills ${s.optLong("kills")}")
             note("Headshots ${s.optLong("headshots")}  ·  Best streak ${s.optInt("best_streak")}")
             note("Offline vs bots. Coins: max 40 a match, 150 a day.")
+            note("Play with friends: Friends → Create room → Combat Arena.")
         }
         1 -> {
             title("MAIN WEAPON (sidearm: Kite Pistol)")

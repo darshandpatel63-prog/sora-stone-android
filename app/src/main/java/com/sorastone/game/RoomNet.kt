@@ -185,6 +185,9 @@ private class Conn(val sock: Socket, val id: Int) {
  */
 class RoomHub(val token: String, val settings: RoomSettings, hostName: String, private val onLocal: (JSONObject) -> Unit) {
     private val players = ConcurrentHashMap<Int, RPlayer>()
+    private val cInputs = HashMap<Int, JSONObject>() // guarded by itself
+    private val cLoadouts = ConcurrentHashMap<Int, JSONObject>()
+    private val cQuit = java.util.Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val conns = ConcurrentHashMap<Int, Conn>()
     private val specs = ConcurrentHashMap<Int, String>()
     private val snaps = ConcurrentHashMap<Int, String>()
@@ -356,7 +359,51 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 else { ids.add(from); for (id in ids) { if (id == 0) onLocal(out) else conns[id]?.send(line) } }
             }
             "leave" -> { conns[from]?.close() }
+            "cl" -> if (p != null && settings.game == "combat") m.optJSONObject("lo")?.let { if (it.toString().length < 600) cLoadouts[from] = it }
+            "cq" -> if (p != null) cQuit.add(from)
+            "ci" -> if (p != null && state == "playing" && settings.game == "combat") synchronized(cInputs) {
+                // newest buttons win; presses are kept until the host has used them
+                val acts = cInputs[from]?.optJSONArray("a") ?: JSONArray()
+                val more = m.optJSONArray("a")
+                if (more != null) for (i in 0 until more.length()) if (acts.length() < 6) acts.put(more.optString(i))
+                cInputs[from] = m.put("a", acts)
+            }
         }
+    }
+
+    // ---- Combat Arena (the host's engine; this class only carries buttons and screens)
+    fun combatLoadout(id: Int): JSONObject = cLoadouts[id] ?: JSONObject()
+
+    fun takeCombatInputs(): Map<Int, JSONObject> = synchronized(cInputs) {
+        val out = HashMap<Int, JSONObject>()
+        for ((id, m) in cInputs) {
+            out[id] = JSONObject(m.toString())
+            m.put("a", JSONArray())
+        }
+        out
+    }
+
+    /** True when this friend left the match or the room. */
+    fun combatGone(id: Int): Boolean = id in cQuit || !isConnected(id)
+
+    /** A screen for one friend. Old screens are worthless, so a slow phone simply skips some. */
+    fun sendView(id: Int, line: String, mustArrive: Boolean) {
+        if (id in cQuit) return
+        val c = conns[id] ?: return
+        if (mustArrive || c.q.size < 3) c.send(line)
+    }
+
+    fun finishCombat() {
+        if (state != "playing" || settings.game != "combat") return
+        state = "ended"
+        broadcastRoster()
+    }
+
+    /** The host stopped the match: everybody goes back to the lobby. */
+    fun abortCombat() {
+        if (state != "playing" || settings.game != "combat") return
+        state = "lobby"
+        broadcastRoster()
     }
 
     private fun sendTo(id: Int, m: JSONObject) { if (id == 0) onLocal(m) else conns[id]?.send(m.toString()) }
@@ -513,6 +560,8 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0; p.deadMs = 0 }
         lifeReqs.clear(); livesUsed.clear(); tourScored = false; tRound++
         aps.clear()
+        synchronized(cInputs) { cInputs.clear() }
+        cQuit.clear()
         epoch++
         val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("mode", settings.aeroMode).put("round", tRound).put("seed", (now and 0x3fffffffL).toInt() or 1).put("ep", epoch)
         if (extra != null) {
@@ -582,7 +631,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     private fun ticker() {
         while (!closed) {
             try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
-            if (state == "playing" && settings.game != "chess") {
+            if (state == "playing" && settings.game != "chess" && settings.game != "combat") {
                 lifeExpire()
                 val now = System.currentTimeMillis()
                 val live = players.values.filter { it.connected }

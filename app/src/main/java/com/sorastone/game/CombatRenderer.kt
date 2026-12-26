@@ -93,6 +93,8 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
     val mh = map.optDouble("h").toFloat()
     val fighters = v.getJSONArray("f")
     val me = v.getJSONObject("me")
+    val you = v.optInt("you")
+    val myTeam = fighters.getJSONArray(you).getInt(1)
     val focus = fighters.getJSONArray(v.optInt("focus"))
 
     // ------------------------------------------------ camera
@@ -139,7 +141,7 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
         val flags = f.getInt(6)
         if (flags and 1 == 0 || x < left || x > right) continue
         if (flags and 512 != 0) continue // hidden inside smoke
-        drawFighter(c, f, i == 0, f.getInt(1) == fighters.getJSONArray(0).getInt(1), g.names.getOrElse(i) { "" })
+        drawFighter(c, f, i == you, f.getInt(1) == myTeam, g.names.getOrElse(i) { "" })
     }
 
     // lock-on brackets: who the FIRE button will shoot
@@ -633,7 +635,10 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     val left = v.optInt("left", -1)
     val clock = if (left < 0) "" else "  ${left / 60}:${(left % 60).toString().padStart(2, '0')}  "
     val head = when (mode) {
-        "tdm" -> v.getJSONArray("sc").let { "🔵 ${it.getInt(0)}$clock${it.getInt(1)} 🔴" }
+        "tdm" -> v.getJSONArray("sc").let {
+            val mine = fighters.getJSONArray(v.optInt("you")).getInt(1).coerceIn(0, 1)
+            "🔵 ${it.getInt(mine)}$clock${it.getInt(1 - mine)} 🔴"
+        }
         "ffa" -> "You ${me.optInt("kills")}$clock Best ${v.optInt("leader")}"
         "br" -> "Alive ${v.optInt("alive")}" + (if (v.optInt("teams") < v.optInt("alive")) " · Squads ${v.optInt("teams")}" else "") + "   Kills ${me.optInt("kills")}"
         else -> "Training · Kills ${me.optInt("kills")}"
@@ -657,9 +662,10 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     for (i in 0 until fighters.length()) {
         val f = fighters.getJSONArray(i)
         val flags = f.getInt(6)
-        val ally = f.getInt(1) == fighters.getJSONArray(0).getInt(1)
+        val you = v.optInt("you")
+        val ally = f.getInt(1) == fighters.getJSONArray(you).getInt(1)
         if (flags and 1 == 0 || (!ally && flags and 256 == 0)) continue
-        circle(c, mmx + f.getDouble(2).toFloat() / mw * mmW, mmy + (f.getDouble(3).toFloat() / mh * mmH).coerceIn(0f, mmH), if (i == 0) 3f * k else 2.2f * k, if (i == 0) C_MINE else if (ally) TEAM_A else TEAM_B)
+        circle(c, mmx + f.getDouble(2).toFloat() / mw * mmW, mmy + (f.getDouble(3).toFloat() / mh * mmH).coerceIn(0f, mmH), if (i == you) 3f * k else 2.2f * k, if (i == you) C_MINE else if (ally) TEAM_A else TEAM_B)
     }
     if (!me.isNull("ping")) {
         val p = me.getJSONArray("ping")
@@ -715,8 +721,8 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
         if (rv > 0f) bar(c, w / 2f - 80f * k, h * 0.32f, 160f * k, 8f * k, rv, 0xFF5CF29A.toInt())
     }
     if (!alive && !g.done && !v.optBoolean("over")) {
-        val team = fighters.getJSONArray(0).getInt(1)
-        val mates = (1 until fighters.length()).any { fighters.getJSONArray(it).let { f -> f.getInt(1) == team && f.getInt(6) and 1 != 0 } }
+        val team = fighters.getJSONArray(v.optInt("you")).getInt(1)
+        val mates = (0 until fighters.length()).any { fighters.getJSONArray(it).let { f -> f.getInt(1) == team && f.getInt(6) and 1 != 0 } }
         if (mode == "br" && mates) {
             textC(c, "You are out · your squad is still fighting", w / 2f, h * 0.28f, 14f * k, Color.WHITE, true)
         } else if (mode == "br") {
@@ -797,11 +803,13 @@ private fun GameView.drawFireButton(c: Canvas, p: Pad) {
 private fun GameView.drawPause(c: Canvas) {
     val k = cu
     box(c, 0f, 0f, w, h, 0xC0050814.toInt())
-    textC(c, "PAUSED", w / 2f, h * 0.28f, 30f * k, Color.WHITE, true)
+    textC(c, if (cbt.net != 0) "MENU · match goes on" else "PAUSED", w / 2f, h * 0.28f, 30f * k, Color.WHITE, true)
     val a = RectF(w / 2f - 110f * k, h * 0.42f, w / 2f + 110f * k, h * 0.42f + 44f * k)
     button(c, a, "▶ Resume", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 17f * k) { cbt.paused = false; cbt.lastT = t }
     val b = RectF(a.left, a.bottom + 12f * k, a.right, a.bottom + 56f * k)
-    button(c, b, "Quit match (no reward)", 0x40FFFFFF, Color.WHITE, true, 14f * k) { combatQuit() }
+    val net = cbt.net
+    val quit = when (net) { 1 -> "End match for everyone"; 2 -> "Leave match"; else -> "Quit match (no reward)" }
+    button(c, b, quit, 0x40FFFFFF, Color.WHITE, true, 14f * k) { if (net != 0) combatRoomBack() else combatQuit() }
 }
 
 private fun GameView.drawResult(c: Canvas) {
@@ -839,8 +847,8 @@ private fun GameView.drawResult(c: Canvas) {
             for (i in 0 until board.length()) {
                 val b = board.getJSONArray(i)
                 val y = h * 0.16f + i * step
-                val mine = b.getString(0) == "You"
-                val col = if (mine) C_MINE else if (r.optString("mode") == "tdm") (if (b.getInt(1) == 0) TEAM_A else TEAM_B) else Color.WHITE
+                val mine = b.optBoolean(5)
+                val col = if (mine) C_MINE else if (r.optString("mode") == "tdm") (if (b.getInt(1) == r.optInt("team")) TEAM_A else TEAM_B) else Color.WHITE
                 textL(c, "${i + 1}. ${b.getString(0)}", w * 0.55f, y, min(11.5f * k, step * 0.75f), col, mine)
                 textR(c, "${b.getInt(2)}   ${b.getInt(3)}   ${b.getInt(4)}", w * 0.94f, y, min(11.5f * k, step * 0.75f), col, mine)
             }
@@ -848,6 +856,9 @@ private fun GameView.drawResult(c: Canvas) {
     }
     val again = RectF(w * 0.08f, h - 56f * k, w * 0.27f, h - 14f * k)
     val menu = RectF(w * 0.29f, h - 56f * k, w * 0.46f, h - 14f * k)
-    button(c, again, "▶ Again", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 15f * k) { combatAgain() }
-    button(c, menu, "Menu", 0x40FFFFFF, Color.WHITE, true, 15f * k) { combatBack() }
+    if (g.net != 0) button(c, RectF(again.left, again.top, menu.right, menu.bottom), "Back to room", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 15f * k) { combatRoomBack() }
+    else {
+        button(c, again, "▶ Again", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 15f * k) { combatAgain() }
+        button(c, menu, "Menu", 0x40FFFFFF, Color.WHITE, true, 15f * k) { combatBack() }
+    }
 }

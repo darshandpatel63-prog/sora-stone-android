@@ -190,6 +190,33 @@ impl CombatSave {
         true
     }
 
+    /// A friend's loadout from the network. Unknown ids fall back to the defaults;
+    /// cosmetics are looks only, so they are shown as the friend sent them.
+    pub fn guest_loadout(v: &Value) -> sim::Loadout {
+        let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let mut g = CombatSave {
+            primary: text("primary"),
+            nade: text("nade"),
+            skill: text("skill"),
+            pet: text("pet"),
+            skin: text("skin"),
+            wskin: text("wskin"),
+            ..CombatSave::default()
+        };
+        if let Some(list) = v.get("passives").and_then(|x| x.as_array()) {
+            g.passives = list
+                .iter()
+                .take(2)
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect();
+        }
+        for id in [g.pet.clone(), g.skin.clone(), g.wskin.clone()] {
+            g.owned.insert(id);
+        }
+        g.sanitize();
+        g.loadout()
+    }
+
     pub fn loadout(&self) -> sim::Loadout {
         sim::Loadout {
             primary: data::weapon_index(&self.primary).unwrap_or(2),

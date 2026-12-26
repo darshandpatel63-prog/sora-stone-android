@@ -202,3 +202,22 @@ fn combat_arena_flow_save_and_rewards() {
     assert_eq!(t.save_x("combat"), saved);
     assert!(saved.contains("\"sniper\"") && saved.contains("\"difficulty\":2"));
 }
+
+#[test]
+fn combat_room_match_runs_and_pays_nothing() {
+    let mut s = Session::new("", 1_000_000, "2026-12-26");
+    let guests = serde_json::json!([{"name": "Ravi", "lo": {"primary": "smg", "skin": "s_cadet"}}]);
+    let out = call(
+        &mut s,
+        "cb_room_new",
+        serde_json::json!({"mode": "tdm", "name": "Host", "guests": guests}),
+    );
+    assert_eq!(out["cb"]["ok"], true);
+    assert_eq!(out["cb"]["names"][1], "Ravi");
+    let arg = serde_json::json!({"all": true, "r": [{"i": 1, "mx": 1.0}]}).to_string();
+    let view: Value = serde_json::from_str(&s.sim_step("combat", 33.0, &arg)).unwrap();
+    assert_eq!(view["vs"][0][0], 1);
+    assert_eq!(view["vs"][0][1]["you"], 1);
+    let coins = call(&mut s, "cb_finish", serde_json::json!({}));
+    assert!(coins["cb"]["last"].is_null());
+}

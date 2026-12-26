@@ -12,6 +12,9 @@ fn cfg(mode: Mode, map: &str, seed: u32) -> Config {
         difficulty: 1,
         assist: true,
         br_squad: 1,
+        guests: vec![],
+        host_name: String::new(),
+        coop: false,
         loadout: Loadout::default(),
     }
 }
@@ -405,4 +408,81 @@ fn lifts_move_and_carry() {
     let before = r.map.rects[k].y;
     play(&mut r, 2.0, &Input::default());
     assert!((r.map.rects[k].y - before).abs() > 20.0);
+}
+
+fn room_cfg(mode: Mode, friends: usize, coop: bool) -> Config {
+    let mut c = cfg(mode, "harbor", 6);
+    c.guests = (0..friends)
+        .map(|i| Guest {
+            name: format!("Friend{i}"),
+            loadout: c.loadout.clone(),
+        })
+        .collect();
+    c.host_name = "Host".into();
+    c.coop = coop;
+    c
+}
+
+#[test]
+fn friends_are_split_or_share_a_side() {
+    let r = Run::new(&room_cfg(Mode::Tdm, 3, false));
+    assert_eq!(r.humans(), vec![0, 1, 2, 3]);
+    let count = |t: u8| r.f.iter().filter(|m| m.team == t).count();
+    assert_eq!(count(0), count(1));
+    assert_ne!(r.f[0].team, r.f[1].team);
+    let r = Run::new(&room_cfg(Mode::Tdm, 3, true));
+    assert!(r.humans().iter().all(|&i| r.f[i].team == 0));
+}
+
+#[test]
+fn a_friend_moves_and_sees_their_own_screen() {
+    let mut r = Run::new(&room_cfg(Mode::Ffa, 2, false));
+    let x = r.f[1].x;
+    r.set_remote(
+        1,
+        Input {
+            mx: if x < r.map.w / 2.0 { 1.0 } else { -1.0 },
+            ..Input::default()
+        },
+    );
+    play(&mut r, 0.5, &Input::default());
+    assert!((r.f[1].x - x).abs() > 20.0);
+    let v = r.view_for(1);
+    assert_eq!(v["you"], 1);
+    assert!((v["me"]["hp"].as_f64().unwrap() - r.f[1].hp.ceil()).abs() < 0.1);
+    r.drop_human(1);
+    assert_eq!(r.humans(), vec![0, 2]);
+}
+
+#[test]
+fn private_events_reach_only_their_owner() {
+    let mut r = Run::new(&room_cfg(Mode::Ffa, 1, false));
+    let jump = Input {
+        jump: true,
+        ..Input::default()
+    };
+    r.set_remote(1, jump);
+    r.step(DT, &Input::default());
+    let has = |v: &serde_json::Value| v["ev"].as_array().unwrap().iter().any(|e| e[0] == "jump");
+    assert!(has(&r.view_for(1)));
+    assert!(!has(&r.view_for(0)));
+}
+
+#[test]
+fn friends_get_events_from_skipped_frames() {
+    let mut r = Run::new(&room_cfg(Mode::Ffa, 1, false));
+    let jump = Input {
+        jump: true,
+        ..Input::default()
+    };
+    r.set_remote(1, jump);
+    r.step(DT, &Input::default());
+    r.step(DT, &Input::default());
+    let views = r.remote_views();
+    assert!(views[0].1["ev"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e[0] == "jump"));
+    assert!(r.remote_views()[0].1["ev"].as_array().unwrap().is_empty());
 }

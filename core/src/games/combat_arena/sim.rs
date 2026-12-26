@@ -85,7 +85,22 @@ pub struct Config {
     /// Battle Royale squad size: 1 solo, 2 duo, 4 squad.
     pub br_squad: usize,
     pub loadout: Loadout,
+    /// Friends who joined the room (empty for a match against bots).
+    pub guests: Vec<Guest>,
+    /// Name shown for the host in a room match.
+    pub host_name: String,
+    /// Room Team Deathmatch: all friends on one side against bots.
+    pub coop: bool,
 }
+
+#[derive(Clone, Debug)]
+pub struct Guest {
+    pub name: String,
+    pub loadout: Loadout,
+}
+
+/// Most people in one room match (host included).
+pub const MAX_HUMANS: usize = 8;
 
 /// Player or bot intentions for one step.
 #[derive(Clone, Debug, Default)]
@@ -330,6 +345,12 @@ pub struct Run {
     assist: bool,
     /// Player kills per weapon index; 7 = melee, 8 = grenade.
     pub kills_by: [u32; 9],
+    /// A match with friends: pays nothing and keeps no personal record.
+    pub room: bool,
+    /// Latest buttons of the friends, by fighter index.
+    remote: Vec<Input>,
+    /// Events the friends have not been sent yet (their screens go out less often).
+    backlog: Vec<Value>,
 }
 
 const BOT_NAMES: &[&str] = &[
@@ -347,10 +368,27 @@ impl Run {
         };
         let map = build(map_id, cfg.seed);
         let mut rng = Rng::new(cfg.seed | 1);
-        let n = cfg.team_size.clamp(2, 5);
+        let humans = 1 + cfg.guests.len().min(MAX_HUMANS - 1);
+        let room = humans > 1;
+        let mut n = cfg.team_size.clamp(2, 5);
+        if room {
+            n = n.max(if cfg.coop { humans } else { humans.div_ceil(2) });
+        }
+        // friends take turns between the two sides, bots fill the empty places
+        let mut friends_team0 = 0;
+        let mut sides: Vec<u8> = Vec::new();
+        if room && cfg.mode == Mode::Tdm {
+            for i in 0..humans {
+                let side = if cfg.coop { 0 } else { (i % 2) as u8 };
+                friends_team0 += usize::from(side == 0);
+                sides.push(side);
+            }
+            let zeros = n - friends_team0;
+            sides.extend((humans..n * 2).map(|i| u8::from(i >= humans + zeros)));
+        }
         let count = match cfg.mode {
             Mode::Tdm => n * 2,
-            Mode::Ffa => 8,
+            Mode::Ffa => 8.max(humans),
             Mode::Br => {
                 if cfg.br_squad == 4 {
                     16
@@ -363,14 +401,21 @@ impl Run {
         let mut f = Vec::with_capacity(count);
         for i in 0..count {
             let me = i == 0;
+            let guest = if i > 0 && i < humans {
+                cfg.guests.get(i - 1)
+            } else {
+                None
+            };
             let team = match cfg.mode {
-                Mode::Tdm => u8::from(i >= n),
+                Mode::Tdm => sides.get(i).copied().unwrap_or(u8::from(i >= n)),
                 Mode::Training => u8::from(!me),
                 Mode::Br => (i / cfg.br_squad.clamp(1, 4)) as u8,
                 _ => i as u8,
             };
             let lo = if me {
                 cfg.loadout.clone()
+            } else if let Some(g) = guest {
+                g.loadout.clone()
             } else {
                 Loadout {
                     primary: if cfg.difficulty == 0 {
@@ -387,7 +432,7 @@ impl Run {
                 }
             };
             let kind = match cfg.mode {
-                _ if me => 0,
+                _ if me || guest.is_some() => 0,
                 Mode::Training => {
                     if i % 2 == 0 {
                         3
@@ -397,7 +442,11 @@ impl Run {
                 }
                 _ => 1,
             };
-            let name = if me {
+            let name = if let Some(g) = guest {
+                g.name.clone()
+            } else if me && room {
+                cfg.host_name.clone()
+            } else if me {
                 "You".to_string()
             } else if cfg.mode == Mode::Training {
                 format!("Target {i}")
@@ -530,6 +579,9 @@ impl Run {
             difficulty: cfg.difficulty.min(2),
             assist: cfg.assist,
             kills_by: [0; 9],
+            room,
+            remote: vec![Input::default(); count],
+            backlog: vec![],
             map,
         };
         for i in 0..run.f.len() {
@@ -602,7 +654,7 @@ impl Run {
 
     fn place(&mut self, i: usize, pos: (f64, f64), first: bool) {
         let br = self.mode == Mode::Br;
-        let bare_head = i != 0 && self.difficulty < 2;
+        let bare_head = self.f[i].kind != 0 && self.difficulty < 2;
         let w = self.map.w;
         let m = &mut self.f[i];
         m.x = pos.0;
@@ -635,7 +687,7 @@ impl Run {
         m.heal_t = 0.0;
         m.fuel = m.fuel_max();
         m.stamina = 100.0;
-        m.protect = match (first, i) {
+        m.protect = match (first, m.kind) {
             (true, 0) => 2.0,
             (true, _) => 0.0,
             (false, 0) => 3.0,
@@ -650,6 +702,9 @@ impl Run {
 
     /// Advances by real time `dt` using fixed steps. Long pauses are clamped.
     pub fn step(&mut self, dt: f64, input: &Input) {
+        if self.room && self.backlog.len() < 120 {
+            self.backlog.append(&mut self.ev);
+        }
         self.ev.clear();
         if self.over || !dt.is_finite() || dt <= 0.0 {
             return;
@@ -677,12 +732,56 @@ impl Run {
         }
     }
 
+    /// Buttons of a friend. Presses are kept until a fixed step has used them.
+    pub fn set_remote(&mut self, i: usize, mut input: Input) {
+        if i == 0 || i >= self.f.len() || self.f[i].kind != 0 {
+            return;
+        }
+        let mut acts = std::mem::take(&mut self.remote[i].acts);
+        acts.append(&mut input.acts);
+        acts.truncate(6);
+        input.acts = acts;
+        self.remote[i] = input;
+    }
+
+    /// A friend left: a bot takes over the fighter.
+    pub fn drop_human(&mut self, i: usize) {
+        if i > 0 && i < self.f.len() && self.f[i].kind == 0 {
+            self.f[i].kind = 1;
+        }
+    }
+
+    /// Screens for every friend still playing, with everything since the last call.
+    /// Call after the host's own view has been taken.
+    pub fn remote_views(&mut self) -> Vec<(usize, Value)> {
+        let mut all = std::mem::take(&mut self.backlog);
+        all.append(&mut self.ev);
+        self.ev = all;
+        let out = self
+            .humans()
+            .into_iter()
+            .filter(|&i| i > 0)
+            .map(|i| (i, self.view_for(i)))
+            .collect();
+        self.ev.clear();
+        out
+    }
+
+    pub fn humans(&self) -> Vec<usize> {
+        (0..self.f.len()).filter(|&i| self.f[i].kind == 0).collect()
+    }
+
     fn tick(&mut self, input: &Input) {
         self.time += DT;
         self.move_platforms();
         for i in 0..self.f.len() {
             let inp = match self.f[i].kind {
-                0 => input.clone(),
+                0 if i == 0 => input.clone(),
+                0 => {
+                    let x = self.remote[i].clone();
+                    self.remote[i].acts.clear();
+                    x
+                }
                 1 => self.think(i),
                 3 => {
                     let mut x = Input::default();
@@ -790,8 +889,7 @@ impl Run {
                     m.revive = 0.0;
                     m.hp = 40.0;
                     m.protect = 1.0;
-                    self.ev
-                        .push(json!(["revive", x.round(), y.round(), i == 0]));
+                    self.ev.push(json!(["revive", x.round(), y.round(), i]));
                 }
             } else {
                 m.revive = 0.0;
@@ -914,9 +1012,7 @@ impl Run {
             return;
         }
         m.reload = w.reload * if m.has("hands") { 0.82 } else { 1.0 };
-        if i == 0 {
-            self.ev.push(json!(["reload"]));
-        }
+        self.ev.push(json!(["reload", i]));
     }
 
     fn swing(&mut self, i: usize, mv: usize) {
@@ -932,9 +1028,7 @@ impl Run {
             done: false,
         });
         m.reload = 0.0;
-        if i == 0 {
-            self.ev.push(json!(["swing", d.name]));
-        }
+        self.ev.push(json!(["swing", d.name, i]));
     }
 
     fn throw_nade(&mut self, i: usize) {
@@ -979,7 +1073,7 @@ impl Run {
             _ => m.heal_t = 3.0,
         }
         self.ev
-            .push(json!(["skill", s.0, m.x.round(), m.y.round(), i == 0]));
+            .push(json!(["skill", s.0, m.x.round(), m.y.round(), i]));
     }
 
     fn use_pet(&mut self, i: usize) {
@@ -1004,7 +1098,7 @@ impl Run {
             _ => m.hp = (m.hp + 20.0).min(100.0),
         }
         self.ev
-            .push(json!(["pet", pet.0, m.x.round(), m.y.round(), i == 0]));
+            .push(json!(["pet", pet.0, m.x.round(), m.y.round(), i]));
     }
 
     /// Weapon loot under the player's feet (Battle Royale).
@@ -1030,9 +1124,7 @@ impl Run {
             self.loot[k].w = old;
         }
         m.reload = 0.0;
-        if i == 0 {
-            self.ev.push(json!(["pickup", WEAPONS[w].name]));
-        }
+        self.ev.push(json!(["pickup", WEAPONS[w].name, i]));
     }
 
     // ------------------------------------------------------------------ control + physics
@@ -1103,8 +1195,8 @@ impl Run {
             m.face = if a.cos() >= 0.0 { 1.0 } else { -1.0 };
         } else if let Some(a) = inp.aim {
             let mut a = a;
-            if i == 0 && self.assist {
-                a = self.assisted(a);
+            if self.f[i].kind == 0 && self.assist {
+                a = self.assisted(i, a);
             }
             let m = &mut self.f[i];
             m.aim = a;
@@ -1145,10 +1237,10 @@ impl Run {
         }
     }
 
-    fn assisted(&self, a: f64) -> f64 {
-        let me = &self.f[0];
+    fn assisted(&self, i: usize, a: f64) -> f64 {
+        let me = &self.f[i];
         let mut best = (0.17, a);
-        for o in self.f.iter().skip(1) {
+        for o in self.f.iter() {
             if !o.alive || o.team == me.team {
                 continue;
             }
@@ -1239,9 +1331,7 @@ impl Run {
         if jump && !m.jump_was && m.ground {
             m.vy = -JUMP;
             m.ground = false;
-            if i == 0 {
-                self.ev.push(json!(["jump"]));
-            }
+            self.ev.push(json!(["jump", i]));
         } else if jump && !m.ground && m.vy > -240.0 && m.fuel > 0.0 {
             m.vy = (m.vy - (gravity + 950.0) * DT).max(-260.0);
             m.fuel = (m.fuel - 40.0 * DT).max(0.0);
@@ -1412,7 +1502,7 @@ impl Run {
             }
         }
         self.ev
-            .push(json!(["shot", g.w, mx.round(), my.round(), i == 0]));
+            .push(json!(["shot", g.w, mx.round(), my.round(), i]));
     }
 
     /// Line of sight through solid geometry.
@@ -1697,9 +1787,12 @@ impl Run {
     ) {
         // bot level: easy bots hurt the player less and fall faster
         let level = self.difficulty as usize;
+        let human = |k: usize| self.f[k].kind == 0;
         let scale = match by {
-            Some(a) if a != t && a == 0 && self.mode != Mode::Training => [1.6, 1.25, 1.0][level],
-            Some(a) if a != t && t == 0 => [0.35, 0.6, 1.0][level],
+            Some(a) if human(a) && !human(t) && self.mode != Mode::Training => {
+                [1.6, 1.25, 1.0][level]
+            }
+            Some(a) if !human(a) && human(t) => [0.35, 0.6, 1.0][level],
             _ => 1.0,
         };
         let amount = amount * scale;
@@ -1749,8 +1842,8 @@ impl Run {
             y,
             (d + s).round(),
             region.map_or(-1, |r| r as i32),
-            by == Some(0),
-            t == 0
+            by.map_or(-1, |a| a as i64),
+            t
         ]));
         if dead {
             if self.mode == Mode::Br && self.f[t].downed <= 0.0 && self.standing_mate(t) {
@@ -1763,7 +1856,7 @@ impl Run {
                 if let Some(a) = by {
                     m.last_attacker = Some((a, now));
                 }
-                self.ev.push(json!(["down", x, y, t == 0]));
+                self.ev.push(json!(["down", x, y, t]));
             } else {
                 self.kill(t, by, what, region == Some(HEAD), wi);
             }
@@ -1855,8 +1948,8 @@ impl Run {
             self.f[t].name,
             what,
             head,
-            killer == Some(0),
-            t == 0,
+            killer.map_or(-1, |a| a as i64),
+            t,
             x,
             y
         ]));
@@ -1916,9 +2009,7 @@ impl Run {
                 let label =
                     ["", "Ammo", "Medkit", "Vest", "Helmet", "Grenade"][l.kind.min(5) as usize];
                 self.loot[k].taken = true;
-                if i == 0 {
-                    self.ev.push(json!(["pickup", label]));
-                }
+                self.ev.push(json!(["pickup", label, i]));
             }
         }
     }
@@ -2192,19 +2283,19 @@ impl Run {
     }
 
     /// Fighter the camera should follow (the player, or whoever eliminated the player).
-    fn focus(&self) -> usize {
-        if self.f[0].alive || self.mode != Mode::Br {
-            return 0;
+    fn focus(&self, v: usize) -> usize {
+        if self.f[v].alive || self.mode != Mode::Br {
+            return v;
         }
         // watch a squad mate first
         if let Some(j) = self
             .f
             .iter()
-            .position(|m| m.alive && m.team == self.f[0].team)
+            .position(|m| m.alive && m.team == self.f[v].team)
         {
             return j;
         }
-        let mut k = self.f[0].killer;
+        let mut k = self.f[v].killer;
         for _ in 0..self.f.len() {
             match k {
                 Some(j) if !self.f[j].alive => k = self.f[j].killer,
@@ -2213,7 +2304,7 @@ impl Run {
         }
         k.filter(|&j| self.f[j].alive)
             .or_else(|| self.f.iter().position(|m| m.alive))
-            .unwrap_or(0)
+            .unwrap_or(v)
     }
 
     #[cfg(test)]
@@ -2222,7 +2313,44 @@ impl Run {
     }
 
     pub fn view(&self) -> Value {
-        let me = &self.f[0];
+        self.view_for(0)
+    }
+
+    /// Events as seen by fighter `v`: actor numbers become "was it me" flags.
+    fn events_for(&self, v: usize) -> Vec<Value> {
+        let is = |x: &Value| json!(x.as_u64() == Some(v as u64));
+        self.ev
+            .iter()
+            .filter_map(|e| {
+                let mut e = e.clone();
+                let kind = e[0].as_str().unwrap_or("").to_string();
+                let flags: &[usize] = match kind.as_str() {
+                    "revive" | "down" => &[3],
+                    "shot" | "skill" | "pet" => &[4],
+                    "hit" | "kill" => &[5, 6],
+                    _ => &[],
+                };
+                for &k in flags {
+                    let f = is(&e[k]);
+                    e[k] = f;
+                }
+                // private sounds and messages
+                let owner = match kind.as_str() {
+                    "reload" | "jump" => Some(1),
+                    "swing" | "pickup" => Some(2),
+                    _ => None,
+                };
+                match owner {
+                    Some(k) if e[k].as_u64() != Some(v as u64) => None,
+                    _ => Some(e),
+                }
+            })
+            .collect()
+    }
+
+    pub fn view_for(&self, v: usize) -> Value {
+        let v = v.min(self.f.len() - 1);
+        let me = &self.f[v];
         let r = |v: f64| (v * 10.0).round() / 10.0;
         let fighters: Vec<Value> = self
             .f
@@ -2242,7 +2370,7 @@ impl Run {
                             && m.team != me.team
                             && dist(m.x, m.y, me.x, me.y) < 450.0,
                     ) << 8
-                    | u32::from(i != 0 && m.team != me.team && self.hidden(m.x, m.y - 24.0)) << 9
+                    | u32::from(i != v && m.team != me.team && self.hidden(m.x, m.y - 24.0)) << 9
                     | u32::from(m.dash > 0.0) << 10
                     | u32::from(m.downed > 0.0) << 11;
                 let (mv, p) = m.swing.map_or((-1, 0.0), |s| {
@@ -2273,12 +2401,11 @@ impl Run {
             .collect();
         let g = me.gun();
         let w = &WEAPONS[g.w];
-        let focus = self.focus();
+        let focus = self.focus(v);
         let ping = (me.ping_t > 0.0)
             .then(|| {
                 self.f
                     .iter()
-                    .skip(1)
                     .filter(|o| o.alive && o.team != me.team)
                     .min_by(|a, b| {
                         dist(me.x, me.y, a.x, a.y).total_cmp(&dist(me.x, me.y, b.x, b.y))
@@ -2287,8 +2414,17 @@ impl Run {
             })
             .flatten();
         let reload_total = w.reload * if me.has("hands") { 0.82 } else { 1.0 };
-        let leader = self.f.iter().skip(1).map(|m| m.kills).max().unwrap_or(0);
+        let leader = self
+            .f
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != v)
+            .map(|(_, m)| m.kills)
+            .max()
+            .unwrap_or(0);
         json!({
+            "you": v,
+            "result": (self.room && self.over).then(|| self.result_for(v)),
             "t": r(self.time), "over": self.over, "mode": self.mode.id(),
             "left": if self.limit > 0.0 { (self.limit - self.time).max(0.0).ceil() } else { -1.0 },
             "sc": self.score, "target": self.target, "leader": leader,
@@ -2305,8 +2441,8 @@ impl Run {
                 "blind": me.blind, "respawn": me.respawn,
                 "spawn": me.next_spawn.map(|p| json!([p.0, p.1])),
                 "downed": me.downed, "revive": me.revive / 3.0,
-                "target": self.visible_enemy(0).map(|j| json!([self.f[j].x.round(), (self.f[j].y - self.f[j].height() * 0.6).round()])), "kills": me.kills, "deaths": me.deaths, "place": me.place,
-                "pick": self.weapon_here(0).map(|k| WEAPONS[self.loot[k].w].name),
+                "target": self.visible_enemy(v).map(|j| json!([self.f[j].x.round(), (self.f[j].y - self.f[j].height() * 0.6).round()])), "kills": me.kills, "deaths": me.deaths, "place": me.place,
+                "pick": self.weapon_here(v).map(|k| WEAPONS[self.loot[k].w].name),
                 "ping": ping,
             },
             "f": fighters,
@@ -2315,16 +2451,26 @@ impl Run {
             "sm": self.smoke.iter().map(|s| json!([s.0.round(), s.1.round(), r(s.2)])).collect::<Vec<_>>(),
             "l": self.loot.iter().filter(|l| !l.taken && (l.x - self.f[focus].x).abs() < 900.0).map(|l| json!([l.x.round(), l.y.round(), l.kind, l.w])).collect::<Vec<_>>(),
             "z": if self.mode == Mode::Br { json!([self.zone.x0.round(), self.zone.x1.round(), self.zone.shrinking, self.zone.t.ceil()]) } else { Value::Null },
-            "ev": self.ev,
+            "ev": self.events_for(v),
         })
     }
 
     /// Final result of a finished match.
     pub fn result(&self) -> Value {
-        let me = &self.f[0];
+        self.result_for(0)
+    }
+
+    pub fn result_for(&self, v: usize) -> Value {
+        let v = v.min(self.f.len() - 1);
+        let me = &self.f[v];
+        let mine = usize::from(me.team.min(1));
         let win = match self.mode {
-            Mode::Tdm => self.score[0] > self.score[1],
-            Mode::Ffa => self.f.iter().skip(1).all(|m| m.kills < me.kills),
+            Mode::Tdm => self.score[mine] > self.score[1 - mine],
+            Mode::Ffa => self
+                .f
+                .iter()
+                .enumerate()
+                .all(|(i, m)| i == v || m.kills < me.kills),
             Mode::Br => me.place == 1,
             Mode::Training => false,
         };
@@ -2344,11 +2490,11 @@ impl Run {
             0
         };
         json!({
-            "mode": self.mode.id(), "win": win, "draw": draw, "kills": me.kills, "deaths": me.deaths,
+            "mode": self.mode.id(), "win": win, "team": me.team, "draw": draw, "kills": me.kills, "deaths": me.deaths,
             "headshots": me.headshots, "damage": me.damage.round(), "streak": me.best_streak,
             "place": place, "players": if self.mode == Mode::Br { self.f.last().map_or(1, |m| m.team as usize + 1) } else { self.f.len() }, "score": self.score, "time": self.time.round(),
             "mvp": board.first().map(|m| m.name.clone()),
-            "board": board.iter().map(|m| json!([m.name, m.team, m.kills, m.deaths, m.damage.round()])).collect::<Vec<_>>(),
+            "board": board.iter().map(|m| json!([m.name, m.team, m.kills, m.deaths, m.damage.round(), std::ptr::eq(*m, me)])).collect::<Vec<_>>(),
         })
     }
 }

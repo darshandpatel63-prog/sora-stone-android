@@ -4,7 +4,9 @@ use super::*;
 use crate::games::bottle::{self, sim::Run as BRun, BottleSave};
 use crate::games::combat_arena::{
     self as combat,
-    sim::{Config as CConfig, Input as CInput, Mode as CMode, Run as CRun},
+    sim::{
+        Config as CConfig, Guest as CGuest, Input as CInput, Mode as CMode, Run as CRun, MAX_HUMANS,
+    },
     CombatSave,
 };
 use crate::games::gravity::{
@@ -147,8 +149,30 @@ impl Session {
             "combat" => match self.ext.crun.as_mut() {
                 Some(r) => {
                     let v = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
+                    // room host: friends' buttons, leavers, and their screens
+                    if let Some(list) = v.get("r").and_then(|x| x.as_array()) {
+                        for e in list.iter().take(MAX_HUMANS) {
+                            if let Some(i) = e.get("i").and_then(|x| x.as_u64()) {
+                                r.set_remote(i as usize, CInput::from_json(e));
+                            }
+                        }
+                    }
+                    if let Some(list) = v.get("drop").and_then(|x| x.as_array()) {
+                        for i in list.iter().filter_map(|x| x.as_u64()) {
+                            r.drop_human(i as usize);
+                        }
+                    }
                     r.step(dt, &CInput::from_json(&v));
-                    r.view().to_string()
+                    let mut view = r.view();
+                    if v.get("all").and_then(|x| x.as_bool()) == Some(true) {
+                        let others: Vec<Value> = r
+                            .remote_views()
+                            .into_iter()
+                            .map(|(i, v)| json!([i, v]))
+                            .collect();
+                        view["vs"] = json!(others);
+                    }
+                    view.to_string()
                 }
                 None => "{}".into(),
             },
@@ -676,6 +700,9 @@ impl Session {
                     assist: st.assist,
                     br_squad: st.br_squad as usize,
                     loadout: st.loadout(),
+                    guests: vec![],
+                    host_name: String::new(),
+                    coop: false,
                 };
                 let run = CRun::new(&cfg);
                 let out = json!({"cb": {
@@ -685,8 +712,69 @@ impl Session {
                 self.ext.clast = None;
                 out
             }
+            // Host of a Friends room: one engine, several people.
+            "room_new" => {
+                let st = &self.ext.csave;
+                let name = |v: Option<&Value>| -> String {
+                    let n: String = v
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("Friend")
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(14)
+                        .collect();
+                    n
+                };
+                let guests: Vec<CGuest> = args
+                    .get("guests")
+                    .and_then(|x| x.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .take(MAX_HUMANS - 1)
+                            .map(|g| CGuest {
+                                name: name(g.get("name")),
+                                loadout: CombatSave::guest_loadout(g.get("lo").unwrap_or(g)),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if guests.is_empty() {
+                    return self.cb_pack(false);
+                }
+                let kind = s(args, "mode");
+                let cfg = CConfig {
+                    mode: CMode::parse(if kind == "ffa" { "ffa" } else { "tdm" }),
+                    map: st.map.clone(),
+                    seed: ((self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0xc0b7) | 1,
+                    team_size: st.team_size as usize,
+                    difficulty: st.difficulty,
+                    assist: st.assist,
+                    br_squad: 1,
+                    loadout: st.loadout(),
+                    guests,
+                    host_name: name(args.get("name")),
+                    coop: kind == "coop",
+                };
+                let run = CRun::new(&cfg);
+                let out = json!({"cb": {
+                    "ok": true, "map": run.map_json(), "names": run.names(), "view": run.view(),
+                    "humans": run.humans(),
+                }});
+                self.ext.crun = Some(run);
+                self.ext.clast = None;
+                out
+            }
             "finish" => {
                 if let Some(run) = self.ext.crun.take() {
+                    if run.room {
+                        // friends' matches pay nothing, so they cannot be farmed
+                        if run.over {
+                            let mut res = run.result();
+                            res["coins"] = json!(0);
+                            self.ext.clast = Some(res);
+                        }
+                        return self.cb_pack(true);
+                    }
                     // Leaving before the end pays nothing. In Battle Royale a fallen
                     // player may leave at once: the placement is already decided.
                     let team = run.f[0].team;
