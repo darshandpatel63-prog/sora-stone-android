@@ -674,6 +674,7 @@ impl Session {
                     team_size: st.team_size as usize,
                     difficulty: st.difficulty,
                     assist: st.assist,
+                    br_squad: st.br_squad as usize,
                     loadout: st.loadout(),
                 };
                 let run = CRun::new(&cfg);
@@ -688,7 +689,9 @@ impl Session {
                 if let Some(run) = self.ext.crun.take() {
                     // Leaving before the end pays nothing. In Battle Royale a fallen
                     // player may leave at once: the placement is already decided.
-                    let done = run.over || (run.mode == CMode::Br && !run.f[0].alive);
+                    let team = run.f[0].team;
+                    let squad_out = !run.f.iter().any(|m| m.alive && m.team == team);
+                    let done = run.over || (run.mode == CMode::Br && squad_out);
                     if done && run.mode != CMode::Training {
                         let date = self.date.clone();
                         let pay = self.ext.csave.finish(&run, &date);
@@ -749,6 +752,14 @@ impl Session {
                 }
                 if let Some(v) = args.get("assist").and_then(|x| x.as_bool()) {
                     st.assist = v;
+                }
+                if let Some(v) = args.get("br_squad").and_then(|x| x.as_u64()) {
+                    if [1, 2, 4].contains(&v) {
+                        st.br_squad = v as u8;
+                    }
+                }
+                if let Some(v) = args.get("buttons").and_then(|x| x.as_u64()) {
+                    st.buttons = v.min(2) as u8;
                 }
                 if let Some(v) = args.get("left").and_then(|x| x.as_bool()) {
                     st.left_hand = v;

@@ -20,8 +20,20 @@ pub struct Rect {
     pub kind: Kind,
 }
 
+/// A platform that glides back and forth (lift when `dy` is used).
+#[derive(Clone, Copy, Debug)]
+pub struct Mover {
+    pub rect: usize,
+    pub x: f64,
+    pub y: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub period: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Map {
+    pub movers: Vec<Mover>,
     pub id: &'static str,
     pub name: &'static str,
     pub w: f64,
@@ -44,6 +56,23 @@ pub const MAPS: &[(&str, &str, &str)] = &[
     ("jungle", "Jungle Ruins", "Trees, ruins and ledges"),
     ("frost", "Frost Base", "Slippery ice and bunkers"),
     ("sky", "Sky Islands", "Floating platforms. Do not fall"),
+    (
+        "canyon",
+        "Desert Canyon",
+        "Cliffs, a long bridge and tunnels",
+    ),
+    (
+        "factory",
+        "Iron Factory",
+        "Lifts, moving belts and molten pits",
+    ),
+    (
+        "metro",
+        "Metro Works",
+        "Station platforms and a moving train roof",
+    ),
+    ("fort", "Coastal Fort", "Towers, walls and a courtyard"),
+    ("mine", "Underground Mine", "Low ceilings, rails and a lift"),
     ("wild", "BR Wildlands", "Large Battle Royale land"),
 ];
 
@@ -56,6 +85,7 @@ struct B {
     rects: Vec<Rect>,
     spawns: Vec<(f64, f64)>,
     loot: Vec<(f64, f64)>,
+    movers: Vec<Mover>,
 }
 
 impl B {
@@ -65,7 +95,19 @@ impl B {
             rects: vec![],
             spawns: vec![],
             loot: vec![],
+            movers: vec![],
         }
+    }
+    fn mover(&mut self, x: f64, y: f64, w: f64, dx: f64, dy: f64, period: f64) {
+        self.movers.push(Mover {
+            rect: self.rects.len(),
+            x,
+            y,
+            dx,
+            dy,
+            period,
+        });
+        self.plat(x, y, w);
     }
     fn solid(&mut self, x: f64, y: f64, w: f64, h: f64) {
         self.rects.push(r(x, y, w, h, Kind::Solid));
@@ -254,6 +296,102 @@ pub fn build(id: &str, seed: u32) -> Map {
             });
             (b, 900.0, 6)
         }
+        "canyon" => {
+            let mut b = B::new(2000.0);
+            b.sym(0.0, 560.0, 360.0, 240.0, Kind::Solid);
+            b.sym(360.0, 660.0, 260.0, 140.0, Kind::Solid);
+            b.solid(620.0, 720.0, 760.0, 80.0);
+            b.sym(520.0, 500.0, 190.0, 10.0, Kind::OneWay);
+            b.plat(760.0, 470.0, 480.0);
+            b.solid(940.0, 620.0, 120.0, 100.0);
+            b.sym(150.0, 420.0, 180.0, 10.0, Kind::OneWay);
+            b.mover(930.0, 320.0, 140.0, 260.0, 0.0, 9.0);
+            b.spawns_sym(&[
+                (60.0, 560.0),
+                (130.0, 560.0),
+                (210.0, 560.0),
+                (480.0, 660.0),
+            ]);
+            b.loot_sym(&[(600.0, 500.0), (800.0, 720.0)]);
+            (b, 800.0, 7)
+        }
+        "factory" => {
+            let mut b = B::new(1800.0);
+            b.sym(0.0, 640.0, 560.0, 140.0, Kind::Solid);
+            b.sym(560.0, 740.0, 90.0, 40.0, Kind::Hazard);
+            b.solid(650.0, 640.0, 500.0, 140.0);
+            b.sym(240.0, 540.0, 200.0, 10.0, Kind::OneWay);
+            b.sym(540.0, 440.0, 180.0, 10.0, Kind::OneWay);
+            b.sym(80.0, 380.0, 180.0, 10.0, Kind::OneWay);
+            b.solid(850.0, 560.0, 100.0, 80.0);
+            b.mover(100.0, 510.0, 100.0, 0.0, 100.0, 7.0);
+            b.mover(1600.0, 510.0, 100.0, 0.0, -100.0, 7.0);
+            b.mover(830.0, 340.0, 140.0, 0.0, 70.0, 8.0);
+            b.spawns_sym(&[
+                (50.0, 640.0),
+                (210.0, 640.0),
+                (330.0, 640.0),
+                (470.0, 640.0),
+            ]);
+            b.loot_sym(&[(600.0, 440.0), (330.0, 540.0)]);
+            (b, 780.0, 8)
+        }
+        "metro" => {
+            let mut b = B::new(2000.0);
+            b.sym(0.0, 620.0, 560.0, 180.0, Kind::Solid);
+            b.solid(560.0, 760.0, 880.0, 40.0);
+            b.mover(850.0, 640.0, 300.0, 280.0, 0.0, 10.0);
+            b.sym(300.0, 500.0, 220.0, 10.0, Kind::OneWay);
+            b.sym(640.0, 470.0, 170.0, 10.0, Kind::OneWay);
+            b.plat(860.0, 370.0, 280.0);
+            b.sym(120.0, 390.0, 130.0, 10.0, Kind::OneWay);
+            b.spawns_sym(&[
+                (60.0, 620.0),
+                (150.0, 620.0),
+                (260.0, 620.0),
+                (430.0, 620.0),
+            ]);
+            b.loot_sym(&[(400.0, 500.0), (700.0, 470.0)]);
+            (b, 800.0, 9)
+        }
+        "fort" => {
+            let mut b = B::new(1900.0);
+            b.solid(0.0, 690.0, 1900.0, 100.0);
+            b.sym(300.0, 540.0, 170.0, 14.0, Kind::Solid);
+            b.sym(456.0, 554.0, 14.0, 70.0, Kind::Solid);
+            b.sym(90.0, 450.0, 160.0, 10.0, Kind::OneWay);
+            b.sym(520.0, 440.0, 190.0, 10.0, Kind::OneWay);
+            b.sym(660.0, 630.0, 90.0, 60.0, Kind::Solid);
+            b.plat(810.0, 560.0, 280.0);
+            b.sym(330.0, 340.0, 120.0, 10.0, Kind::OneWay);
+            b.plat(840.0, 320.0, 220.0);
+            b.spawns_sym(&[
+                (60.0, 690.0),
+                (140.0, 690.0),
+                (220.0, 690.0),
+                (560.0, 690.0),
+            ]);
+            b.loot_sym(&[(380.0, 540.0), (600.0, 440.0)]);
+            (b, 790.0, 10)
+        }
+        "mine" => {
+            let mut b = B::new(1800.0);
+            b.solid(0.0, 660.0, 1800.0, 120.0);
+            b.solid(0.0, 200.0, 1800.0, 40.0);
+            b.sym(340.0, 530.0, 240.0, 20.0, Kind::Solid);
+            b.sym(120.0, 420.0, 180.0, 10.0, Kind::OneWay);
+            b.sym(590.0, 400.0, 160.0, 10.0, Kind::OneWay);
+            b.sym(680.0, 610.0, 60.0, 50.0, Kind::Solid);
+            b.mover(840.0, 520.0, 120.0, 0.0, 120.0, 8.0);
+            b.spawns_sym(&[
+                (60.0, 660.0),
+                (140.0, 660.0),
+                (220.0, 660.0),
+                (290.0, 660.0),
+            ]);
+            b.loot_sym(&[(460.0, 530.0), (200.0, 420.0)]);
+            (b, 780.0, 11)
+        }
         _ => {
             let mut b = B::new(1800.0);
             b.sym(0.0, 660.0, 760.0, 120.0, Kind::Solid);
@@ -279,6 +417,7 @@ pub fn build(id: &str, seed: u32) -> Map {
     };
     b.rects.shrink_to_fit();
     Map {
+        movers: b.movers,
         id,
         name,
         w: b.w,

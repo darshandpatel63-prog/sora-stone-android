@@ -45,6 +45,7 @@ class CombatUi {
     var aimOx = 0f
     var aimOy = 0f
     val acts = ArrayList<String>()
+    var wasAlive = true
 
     // camera and effects
     var camX = 0f
@@ -60,6 +61,12 @@ class CombatUi {
     var bannerAt = 0L
     var shotSndAt = 0L
     var hitSndAt = 0L
+
+    /** Drop the aiming fingers (used when the player comes back to life). */
+    fun releaseAim() {
+        pointers.entries.removeAll { it.value == "aim" }
+        aimX = 0f; aimY = 0f
+    }
 
     fun releaseAll() {
         pointers.clear()
@@ -106,6 +113,7 @@ private fun GameView.combatStart() {
     g.last = null
     g.done = false; g.overAt = 0L; g.paused = false
     g.releaseAll()
+    g.wasAlive = true
     g.fx.clear(); g.feed.clear()
     g.camSet = false; g.shake = 0f; g.hurtAt = 0L; g.hitMarkAt = 0L
     g.lastT = t
@@ -168,8 +176,11 @@ internal class Pad(val id: String, val x: Float, val y: Float, val r: Float, val
 /** Size unit of the match screen: the play area is about 360 units tall. */
 internal val GameView.cu: Float get() = max(1f, min(h / 340f, w / 640f))
 
+/** Unit of the touch controls: the match unit times the chosen button size. */
+internal val GameView.ck: Float get() = cu * floatArrayOf(0.86f, 1f, 1.16f)[(csave()?.optInt("buttons", 1) ?: 1).coerceIn(0, 2)]
+
 internal fun GameView.combatPads(): List<Pad> {
-    val k = cu
+    val k = ck
     val left = csave()?.optBoolean("left_hand") == true
     fun p(id: String, x: Float, y: Float, r: Float, label: String) = Pad(id, if (left) w - x * k else x * k, y, r * k, label)
     fun pr(id: String, fromRight: Float, fromBottom: Float, r: Float, label: String) =
@@ -177,6 +188,7 @@ internal fun GameView.combatPads(): List<Pad> {
     val v = cbt.v
     val me = v?.optJSONObject("me")
     val out = arrayListOf(
+        pr("fire", 150f, 92f, 42f, "FIRE"),
         pr("jump", 46f, 66f, 34f, "⤒"),
         pr("nade", 44f, 140f, 23f, "💣"),
         pr("dodge", 44f, 196f, 23f, "»"),
@@ -200,7 +212,7 @@ internal fun GameView.combatOverlay(): Boolean {
 fun GameView.combatTouch(e: MotionEvent): Boolean {
     val g = cbt
     val left = csave()?.optBoolean("left_hand") == true
-    val reach = 46f * cu
+    val reach = 46f * ck
     if (e.actionMasked == MotionEvent.ACTION_DOWN) g.swallow = true
     if (combatOverlay()) {
         // a finger that was down when a pause / result screen opened must not press its buttons
@@ -217,7 +229,13 @@ fun GameView.combatTouch(e: MotionEvent): Boolean {
             if (y > h) return true // banner strip
             hits.lastOrNull { it.r.contains(x, y) }?.let { sfx.play("tap"); it.tap(); invalidate(); return true }
             val pad = combatPads().firstOrNull { hypot(x - it.x, y - it.y) <= it.r * 1.15f }
-            if (pad != null) {
+            if (pad != null && pad.id == "fire") {
+                // the fire finger owns the aim; a floating aim finger gives way
+                g.releaseAim()
+                g.pointers[id] = pad.id
+                g.aimOx = pad.x; g.aimOy = pad.y
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } else if (pad != null) {
                 g.pointers[id] = pad.id
                 if (pad.id != "jump" && pad.id != "block") g.acts.add(pad.id)
                 if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -225,7 +243,7 @@ fun GameView.combatTouch(e: MotionEvent): Boolean {
                 val moveSide = if (left) x > w * 0.55f else x < w * 0.45f
                 if (moveSide) {
                     if (!g.pointers.containsValue("move")) { g.pointers[id] = "move"; g.moveOx = x; g.moveOy = y }
-                } else if (!g.pointers.containsValue("aim")) {
+                } else if (!g.pointers.containsValue("aim") && !g.pointers.containsValue("fire")) {
                     g.pointers[id] = "aim"; g.aimOx = x; g.aimOy = y
                 }
             }
@@ -236,7 +254,7 @@ fun GameView.combatTouch(e: MotionEvent): Boolean {
                     g.moveX = ((e.getX(i) - g.moveOx) / reach).coerceIn(-1f, 1f)
                     g.moveY = ((e.getY(i) - g.moveOy) / reach).coerceIn(-1f, 1f)
                 }
-                "aim" -> {
+                "aim", "fire" -> {
                     g.aimX = ((e.getX(i) - g.aimOx) / reach).coerceIn(-1f, 1f)
                     g.aimY = ((e.getY(i) - g.aimOy) / reach).coerceIn(-1f, 1f)
                 }
@@ -245,7 +263,7 @@ fun GameView.combatTouch(e: MotionEvent): Boolean {
         MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
             when (g.pointers.remove(e.getPointerId(e.actionIndex))) {
                 "move" -> { g.moveX = 0f; g.moveY = 0f }
-                "aim" -> { g.aimX = 0f; g.aimY = 0f }
+                "aim", "fire" -> { g.aimX = 0f; g.aimY = 0f }
             }
         }
         MotionEvent.ACTION_CANCEL -> g.releaseAll()
@@ -264,10 +282,14 @@ internal fun GameView.combatStep() {
     // wait for the rotation to finish before the match starts moving
     if (g.paused || overlayBlocking() || (w < fullH && t - g.startAt < 1500L)) return
     val mag = hypot(g.aimX, g.aimY)
+    // FIRE button: a plain hold auto-aims, a drag aims by hand
+    val button = g.pointers.containsValue("fire")
+    val manual = mag > if (button) 0.35f else 0.15f
     val inp = JSONObject()
         .put("mx", g.moveX.toDouble()).put("my", g.moveY.toDouble())
-        .put("ax", if (mag > 0.15f) g.aimX.toDouble() else 0.0).put("ay", if (mag > 0.15f) g.aimY.toDouble() else 0.0)
-        .put("fire", mag > 0.5f)
+        .put("ax", if (manual) g.aimX.toDouble() else 0.0).put("ay", if (manual) g.aimY.toDouble() else 0.0)
+        .put("fire", if (button) manual else mag > 0.5f)
+        .put("auto", button && !manual)
         .put("jump", g.pointers.containsValue("jump"))
         .put("block", g.pointers.containsValue("block"))
         .put("a", JSONArray(g.acts))
@@ -334,6 +356,8 @@ private fun GameView.combatEvents(ev: JSONArray?) {
                 burst(x, y, 0xFFFFD166.toInt(), 14, 150f, 2.5f)
                 if (kotlin.math.abs(x - fx) < 600f) { sfx.play("cb_boom"); if (shakeOn) g.shake = max(g.shake, 9f) }
             }
+            "down" -> { if (e.getBoolean(3)) { g.banner = "You are knocked down!"; g.bannerAt = t }; sfx.play("cb_thud") }
+            "revive" -> { sfx.play("rn_power"); if (e.getBoolean(3)) { g.banner = "Revived!"; g.bannerAt = t } }
             "flash" -> { g.fx.add(CombatFx(1, e.getDouble(1).toFloat(), e.getDouble(2).toFloat(), 0f, 0f, t, 300L, Color.WHITE, 190f)); sfx.play("cb_boom") }
             "smoke" -> sfx.play("rn_slide")
             "thud" -> { burst(e.getDouble(1).toFloat(), e.getDouble(2).toFloat() - 30f, Color.WHITE, 8, 140f, 2.4f); sfx.play("cb_thud") }
@@ -460,6 +484,11 @@ private fun GameView.combatMenu(c: Canvas) {
                 title("TEAM SIZE")
                 grid((2..5).map { "$it v $it" to (s.optInt("team_size") == it) }, 4) { setting("team_size", it + 2) }
             }
+            if (mode == "br") {
+                title("SQUAD (bot team mates)")
+                val sizes = listOf(1 to "Solo", 2 to "Duo", 4 to "Squad")
+                grid(sizes.map { it.second to (s.optInt("br_squad") == it.first) }, 3) { setting("br_squad", sizes[it].first) }
+            }
             if (mode != "training") {
                 title("BOT LEVEL")
                 grid(listOf("Easy", "Normal", "Hard").mapIndexed { i, n -> n to (s.optInt("difficulty") == i) }, 3) { setting("difficulty", it) }
@@ -531,13 +560,16 @@ private fun GameView.combatMenu(c: Canvas) {
                     else -> setting("shake", !s.optBoolean("shake"))
                 }
             }
+            title("BUTTON SIZE")
+            grid(listOf("Small", "Normal", "Large").mapIndexed { i, n -> n to (s.optInt("buttons", 1) == i) }, 3) { setting("buttons", it) }
         }
         else -> {
             val help = listOf(
                 "કેવી રીતે રમવું" to listOf(
                     "ડાબો અંગૂઠો: ખસો. ઉપર ખેંચો = કૂદકો, પકડી રાખો = jetpack.",
                     "નીચે ખેંચો = ઝૂકો. થોડી વાર રાખો = પાતળા platform પરથી ઊતરો.",
-                    "જમણો અંગૂઠો: નિશાન. વધુ ખેંચો = ગોળીબાર.",
+                    "લાલ FIRE બટન પકડો = નજીકના દુશ્મન પર આપોઆપ ગોળીબાર.",
+                    "FIRE ને ખેંચો = જાતે નિશાન. જમણી ખાલી જગ્યા પણ ચાલે.",
                 ),
                 "નજીકની લડાઈ" to listOf(
                     "👊 વારંવાર દબાવો: jab → cross → hook → uppercut.",
@@ -547,6 +579,8 @@ private fun GameView.combatMenu(c: Canvas) {
                 "જીતવાની ટીપ" to listOf(
                     "માથાનો ઘા બમણું નુકસાન કરે છે. ઝૂકો તો નિશાન નાનું બને.",
                     "Battle Royale માં લાલ વિસ્તારની બહાર રહો.",
+                    "Duo/Squad: પડેલા સાથી પાસે 3 સેકન્ડ ઊભા રહો = revive.",
+                    "4 સેકન્ડ માર ન પડે તો health પાછી આવે (BR સિવાય).",
                     "⬇ બટન દેખાય ત્યારે નવું હથિયાર ઉપાડો.",
                 ),
             )

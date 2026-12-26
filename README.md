@@ -215,3 +215,6 @@ Host picks in Friends → Create room → AeroFlock race:
 ## ⚔ Combat Arena (નવું)
 Code થી જ બનેલી 2D action game: Team Deathmatch, Free For All, Battle Royale (offline, bots) અને Training.
 Plan અને કેટલું બન્યું છે તે: `docs/COMBAT_ARENA_SPEC.md`. LAN multiplayer હજી બન્યું નથી.
+
+- લાલ FIRE બટન (પકડો = auto-aim, ખેંચો = જાતે નિશાન), respawn countdown, લાલ/વાદળી/સફેદ બોર્ડર
+- 10 map (lift અને ચાલતા platform સાથે), Battle Royale માં Solo/Duo/Squad અને revive

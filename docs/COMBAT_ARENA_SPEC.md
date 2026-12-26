@@ -13,11 +13,19 @@
 |---|---|
 | 1 Offline engine | Built: fixed 60 Hz, platforms, walls, one-way, hazards, jetpack |
 | 2 Combat | Built: 7 weapons, 3 grenades, head/torso/arm/leg damage, armor, melee combos, block, parry, dodge |
-| 3 TDM | Built: 2v2-5v5, 5 arenas, score, timer, kill feed, result board (also Free For All and Training) |
+| 3 TDM | Built: 2v2-5v5, 10 arenas, lifts and moving platforms, score, timer, kill feed, result board (also Free For All and Training) |
 | 4 Skills, pets, cosmetics | Built: 4 skills, 5 passives (pick 2), 4 pets, skins, weapon colours, mastery counter |
-| 7 Battle Royale | Early offline version: 14 fighters, solo, loot, shrinking zone, watch after elimination |
+| 7 Battle Royale | Offline: 14-16 fighters, Solo/Duo/Squad with knock-down and revive, loot, shrinking zone, watch after elimination |
 | 5, 6, 8 LAN, hotspot, 100+100 spectators | Not built |
-| Also not built | Duo/Squad, revive, slopes, moving platforms, lifts, attachments, replay, map voting, free button remapping |
+| Also not built | Slopes, attachments, replay, map voting, free button remapping (button size and left-hand mode exist) |
+
+### Play-test changes (26 December 2026)
+- Fixed red FIRE button: hold = shoot the nearest visible enemy, drag = aim by hand.
+- Player is kept in the middle of the screen; respawn spot is shown with a countdown.
+- Borders: white = you, blue = team mate, red = enemy.
+- Bot level now also changes damage (user request; this replaces the earlier "difficulty never changes damage" rule):
+  Easy bots deal 35% to the player and take 160%, Normal 60% / 125%, Hard 100% / 100%.
+- Health returns after 4 seconds without damage (not in Battle Royale).
 
 Code: `core/src/games/combat_arena/`, `ScreenCombat.kt`, `CombatRenderer.kt`. Save key `combat` in `sora_stone_x_v1`; commands `cb_*`.
 

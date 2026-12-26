@@ -54,6 +54,10 @@ pub struct CombatSave {
     pub assist: bool,
     pub left_hand: bool,
     pub shake: bool,
+    /// Battle Royale squad size: 1, 2 or 4.
+    pub br_squad: u8,
+    /// Button size: 0 small, 1 normal, 2 large.
+    pub buttons: u8,
     pub matches: u32,
     pub wins: u32,
     pub kills: u64,
@@ -84,6 +88,8 @@ impl Default for CombatSave {
             assist: true,
             left_hand: false,
             shake: true,
+            br_squad: 1,
+            buttons: 1,
             matches: 0,
             wins: 0,
             kills: 0,
@@ -152,6 +158,10 @@ impl CombatSave {
         }
         self.team_size = self.team_size.clamp(2, 5);
         self.difficulty = self.difficulty.min(2);
+        if ![1, 2, 4].contains(&self.br_squad) {
+            self.br_squad = 1;
+        }
+        self.buttons = self.buttons.min(2);
     }
 
     /// Applies one loadout / setting choice. Returns false when not allowed.

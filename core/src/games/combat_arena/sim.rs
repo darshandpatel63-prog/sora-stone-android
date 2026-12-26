@@ -82,6 +82,8 @@ pub struct Config {
     /// 0 easy, 1 normal, 2 hard: changes reaction and aim error only, never health or damage.
     pub difficulty: u8,
     pub assist: bool,
+    /// Battle Royale squad size: 1 solo, 2 duo, 4 squad.
+    pub br_squad: usize,
     pub loadout: Loadout,
 }
 
@@ -94,6 +96,8 @@ pub struct Input {
     pub fire: bool,
     pub jump: bool,
     pub block: bool,
+    /// Fire button held without dragging: aim at the nearest visible enemy and shoot.
+    pub auto: bool,
     pub acts: Vec<String>,
 }
 
@@ -115,6 +119,7 @@ impl Input {
             fire: b("fire"),
             jump: b("jump"),
             block: b("block"),
+            auto: b("auto"),
             acts: v
                 .get("a")
                 .and_then(|x| x.as_array())
@@ -229,6 +234,12 @@ pub struct Fighter {
     pub place: u32,
     killer: Option<usize>,
     last_attacker: Option<(usize, f64)>,
+    last_hurt: f64,
+    /// Seconds left before a knocked-down squad member is gone (0 = standing).
+    pub downed: f64,
+    revive: f64,
+    /// Where this fighter will come back, chosen the moment they fall.
+    next_spawn: Option<(f64, f64)>,
     brain: Brain,
 }
 
@@ -340,7 +351,13 @@ impl Run {
         let count = match cfg.mode {
             Mode::Tdm => n * 2,
             Mode::Ffa => 8,
-            Mode::Br => 14,
+            Mode::Br => {
+                if cfg.br_squad == 4 {
+                    16
+                } else {
+                    14
+                }
+            }
             Mode::Training => 5,
         };
         let mut f = Vec::with_capacity(count);
@@ -349,13 +366,18 @@ impl Run {
             let team = match cfg.mode {
                 Mode::Tdm => u8::from(i >= n),
                 Mode::Training => u8::from(!me),
+                Mode::Br => (i / cfg.br_squad.clamp(1, 4)) as u8,
                 _ => i as u8,
             };
             let lo = if me {
                 cfg.loadout.clone()
             } else {
                 Loadout {
-                    primary: 1 + rng.below(5),
+                    primary: if cfg.difficulty == 0 {
+                        1 + rng.below(2)
+                    } else {
+                        1 + rng.below(5)
+                    },
                     nade: 0,
                     skill: rng.below(SKILLS.len()),
                     passives: vec!["fleet".into(), "hands".into()],
@@ -450,6 +472,10 @@ impl Run {
                 place: 0,
                 killer: None,
                 last_attacker: None,
+                last_hurt: -99.0,
+                downed: 0.0,
+                revive: 0.0,
+                next_spawn: None,
                 brain: Brain {
                     strafe: 1.0,
                     ..Brain::default()
@@ -513,11 +539,25 @@ impl Run {
     }
 
     fn spawn(&mut self, i: usize, first: bool) {
+        let pos = match self.f[i].next_spawn.take() {
+            Some(p) if !first => p,
+            _ => self.spawn_point(i, first),
+        };
+        self.place(i, pos, first);
+    }
+
+    fn spawn_point(&mut self, i: usize, first: bool) -> (f64, f64) {
         let sp = &self.map.spawns;
         let n = sp.len().max(1);
-        let pos = if self.mode == Mode::Br {
-            // spread everybody over the land
-            sp.get((i * n / self.f.len().max(1) + self.map.seed as usize % 2) % n)
+        if self.mode == Mode::Br {
+            // spread the squads over the land, members of a squad land together
+            let team = self.f[i].team as usize;
+            let teams = self.f.last().map_or(1, |m| m.team as usize + 1);
+            let k = self.f[..i]
+                .iter()
+                .filter(|o| o.team as usize == team)
+                .count();
+            sp.get((team * n / teams.max(1) + k + self.map.seed as usize % 2) % n)
                 .copied()
                 .unwrap_or((100.0, 800.0))
         } else if self.mode == Mode::Training {
@@ -557,8 +597,12 @@ impl Run {
                 }
             }
             best.1
-        };
+        }
+    }
+
+    fn place(&mut self, i: usize, pos: (f64, f64), first: bool) {
         let br = self.mode == Mode::Br;
+        let bare_head = i != 0 && self.difficulty < 2;
         let w = self.map.w;
         let m = &mut self.f[i];
         m.x = pos.0;
@@ -572,7 +616,7 @@ impl Run {
         m.face = if pos.0 < w / 2.0 { 1.0 } else { -1.0 };
         m.aim = if m.face > 0.0 { 0.0 } else { PI };
         m.vest = if br { 0.0 } else { 40.0 };
-        m.helm = if br { 0.0 } else { 25.0 };
+        m.helm = if br || bare_head { 0.0 } else { 25.0 };
         if m.has("padded") {
             m.vest += 20.0;
         }
@@ -591,7 +635,15 @@ impl Run {
         m.heal_t = 0.0;
         m.fuel = m.fuel_max();
         m.stamina = 100.0;
-        m.protect = if first { 0.0 } else { 1.5 };
+        m.protect = match (first, i) {
+            (true, 0) => 2.0,
+            (true, _) => 0.0,
+            (false, 0) => 3.0,
+            _ => 1.5,
+        };
+        m.downed = 0.0;
+        m.revive = 0.0;
+        m.last_hurt = -99.0;
         m.killer = None;
         m.last_attacker = None;
     }
@@ -627,6 +679,7 @@ impl Run {
 
     fn tick(&mut self, input: &Input) {
         self.time += DT;
+        self.move_platforms();
         for i in 0..self.f.len() {
             let inp = match self.f[i].kind {
                 0 => input.clone(),
@@ -651,6 +704,7 @@ impl Run {
         }
         self.smoke.retain(|s| s.2 > 0.0);
         if self.mode == Mode::Br {
+            self.squad_tick();
             self.br_tick();
         }
         self.check_end();
@@ -669,10 +723,11 @@ impl Run {
                 }
             }
             Mode::Br => {
-                let left: Vec<usize> = (0..self.f.len()).filter(|&i| self.f[i].alive).collect();
-                if left.len() <= 1 {
-                    if let Some(&w) = left.first() {
-                        self.f[w].place = 1;
+                if self.teams_left() <= 1 {
+                    if let Some(t) = self.f.iter().find(|m| m.alive).map(|m| m.team) {
+                        for m in self.f.iter_mut().filter(|m| m.team == t) {
+                            m.place = 1;
+                        }
                     }
                     self.over = true;
                 }
@@ -688,7 +743,114 @@ impl Run {
 
     fn can_act(&self, i: usize) -> bool {
         let m = &self.f[i];
-        m.alive && m.stun <= 0.0
+        m.alive && m.stun <= 0.0 && m.downed <= 0.0
+    }
+
+    /// Squads that still have somebody on their feet or waiting for help.
+    pub fn teams_left(&self) -> usize {
+        let mut t: Vec<u8> = self.f.iter().filter(|m| m.alive).map(|m| m.team).collect();
+        t.sort_unstable();
+        t.dedup();
+        t.len()
+    }
+
+    fn standing_mate(&self, i: usize) -> bool {
+        let team = self.f[i].team;
+        self.f
+            .iter()
+            .enumerate()
+            .any(|(j, m)| j != i && m.team == team && m.alive && m.downed <= 0.0)
+    }
+
+    /// Knocked-down fighters bleed out unless a squad mate stays beside them for 3 seconds.
+    fn squad_tick(&mut self) {
+        for i in 0..self.f.len() {
+            let m = &self.f[i];
+            if !m.alive || m.downed <= 0.0 {
+                continue;
+            }
+            let (x, y, team) = (m.x, m.y, m.team);
+            let helper = self.f.iter().enumerate().any(|(j, o)| {
+                j != i
+                    && o.team == team
+                    && o.alive
+                    && o.downed <= 0.0
+                    && (o.x - x).abs() < 30.0
+                    && (o.y - y).abs() < 30.0
+            });
+            if !self.standing_mate(i) {
+                self.kill(i, None, "Bled out", false, 9);
+                continue;
+            }
+            let m = &mut self.f[i];
+            if helper {
+                m.revive += DT;
+                if m.revive >= 3.0 {
+                    m.downed = 0.0;
+                    m.revive = 0.0;
+                    m.hp = 40.0;
+                    m.protect = 1.0;
+                    self.ev
+                        .push(json!(["revive", x.round(), y.round(), i == 0]));
+                }
+            } else {
+                m.revive = 0.0;
+                m.downed -= DT;
+                if m.downed <= 0.0 {
+                    m.downed = 0.001;
+                    self.kill(i, None, "Bled out", false, 9);
+                }
+            }
+        }
+    }
+
+    fn move_platforms(&mut self) {
+        for k in 0..self.map.movers.len() {
+            let mv = self.map.movers[k];
+            let s = (self.time * std::f64::consts::TAU / mv.period).sin();
+            let old = self.map.rects[mv.rect];
+            let (nx, ny) = (mv.x + mv.dx * s, mv.y + mv.dy * s);
+            // carry whoever stands on it
+            for m in self.f.iter_mut() {
+                if m.alive
+                    && m.ground
+                    && (m.y - old.y).abs() < 1.0
+                    && m.x + HALF > old.x
+                    && m.x - HALF < old.x + old.w
+                {
+                    m.x = (m.x + nx - old.x).clamp(HALF, self.map.w - HALF);
+                    m.y = ny;
+                }
+            }
+            self.map.rects[mv.rect].x = nx;
+            self.map.rects[mv.rect].y = ny;
+        }
+    }
+
+    /// Nearest enemy the fighter can really see (used by the fire button).
+    pub fn visible_enemy(&self, i: usize) -> Option<usize> {
+        let me = &self.f[i];
+        let (sx, sy) = (me.x, me.y - me.height() * 0.65);
+        (0..self.f.len())
+            .filter(|&j| {
+                let o = &self.f[j];
+                let (tx, ty) = (o.x, o.y - o.height() * 0.6);
+                o.alive
+                    && o.team != me.team
+                    && o.protect <= 0.0
+                    && (tx - sx).abs() < 520.0
+                    && (ty - sy).abs() < 260.0
+                    && !self.hidden(tx, ty)
+                    && self.clear(sx, sy, tx, ty)
+            })
+            .min_by(|&a, &b| {
+                dist(sx, sy, self.f[a].x, self.f[a].y).total_cmp(&dist(
+                    sx,
+                    sy,
+                    self.f[b].x,
+                    self.f[b].y,
+                ))
+            })
     }
 
     fn act(&mut self, i: usize, a: &str) {
@@ -918,12 +1080,28 @@ impl Run {
                 m.hp = (m.hp + 12.0 * DT).min(100.0);
             }
             m.recoil *= 0.90;
+            // out of the fight for a moment: health comes back (never in Battle Royale)
+            if self.mode != Mode::Br && self.time - m.last_hurt > 4.0 {
+                m.hp = (m.hp + 14.0 * DT).min(100.0);
+            }
             if m.swing.is_none() && !m.block {
                 let k = if m.has("fighter") { 1.4 } else { 1.0 };
                 m.stamina = (m.stamina + 28.0 * k * DT).min(100.0);
             }
         }
-        if let Some(a) = inp.aim {
+        let auto = if inp.auto && inp.aim.is_none() {
+            self.visible_enemy(i).map(|j| {
+                let (m, o) = (&self.f[i], &self.f[j]);
+                (o.y - o.height() * 0.6 - (m.y - m.height() * 0.65)).atan2(o.x - m.x)
+            })
+        } else {
+            None
+        };
+        if let Some(a) = auto {
+            let m = &mut self.f[i];
+            m.aim = a;
+            m.face = if a.cos() >= 0.0 { 1.0 } else { -1.0 };
+        } else if let Some(a) = inp.aim {
             let mut a = a;
             if i == 0 && self.assist {
                 a = self.assisted(a);
@@ -957,7 +1135,10 @@ impl Run {
         if !self.f[i].alive {
             return;
         }
-        self.weapon_tick(i, inp.fire);
+        if self.f[i].downed > 0.0 {
+            return;
+        }
+        self.weapon_tick(i, inp.fire || inp.auto);
         self.melee_tick(i);
         if self.mode == Mode::Br {
             self.auto_loot(i);
@@ -966,7 +1147,7 @@ impl Run {
 
     fn assisted(&self, a: f64) -> f64 {
         let me = &self.f[0];
-        let mut best = (0.09, a);
+        let mut best = (0.17, a);
         for o in self.f.iter().skip(1) {
             if !o.alive || o.team == me.team {
                 continue;
@@ -979,8 +1160,8 @@ impl Run {
             let want = (ty - sy).atan2(tx - sx);
             let d = wrap(want - a);
             if d.abs() < best.0 {
-                // bounded pull: never more than 0.045 rad
-                best = (d.abs(), a + d.clamp(-0.045, 0.045));
+                // bounded pull: never more than 0.11 rad
+                best = (d.abs(), a + d.clamp(-0.11, 0.11));
             }
         }
         best.1
@@ -1032,6 +1213,9 @@ impl Run {
         }
         if m.slow > 0.0 {
             speed *= 0.75;
+        }
+        if m.downed > 0.0 {
+            speed *= 0.25;
         }
         if m.gun().w >= 5 {
             speed *= 0.86;
@@ -1511,10 +1695,20 @@ impl Run {
         what: &str,
         wi: usize,
     ) {
+        // bot level: easy bots hurt the player less and fall faster
+        let level = self.difficulty as usize;
+        let scale = match by {
+            Some(a) if a != t && a == 0 && self.mode != Mode::Training => [1.6, 1.25, 1.0][level],
+            Some(a) if a != t && t == 0 => [0.35, 0.6, 1.0][level],
+            _ => 1.0,
+        };
+        let amount = amount * scale;
+        let now = self.time;
         let m = &mut self.f[t];
         if !m.alive || m.protect > 0.0 {
             return;
         }
+        m.last_hurt = now;
         let mut d = amount
             * match region {
                 Some(HEAD) => 2.0,
@@ -1559,7 +1753,20 @@ impl Run {
             t == 0
         ]));
         if dead {
-            self.kill(t, by, what, region == Some(HEAD), wi);
+            if self.mode == Mode::Br && self.f[t].downed <= 0.0 && self.standing_mate(t) {
+                let m = &mut self.f[t];
+                m.hp = 45.0;
+                m.downed = 20.0;
+                m.swing = None;
+                m.reload = 0.0;
+                m.protect = 0.6;
+                if let Some(a) = by {
+                    m.last_attacker = Some((a, now));
+                }
+                self.ev.push(json!(["down", x, y, t == 0]));
+            } else {
+                self.kill(t, by, what, region == Some(HEAD), wi);
+            }
         }
     }
 
@@ -1573,12 +1780,13 @@ impl Run {
             .filter(|a| self.time - a.1 < 4.0)
             .map(|a| a.0));
         let killer = by.filter(|&a| a != t);
-        let left = self.f.iter().filter(|m| m.alive).count() as u32;
+        let left = self.teams_left() as u32;
         let (x, y) = (self.f[t].x.round(), self.f[t].y.round());
         {
             let m = &mut self.f[t];
             m.alive = false;
             m.hp = 0.0;
+            m.downed = 0.0;
             m.deaths += 1;
             m.streak = 0;
             m.swing = None;
@@ -1589,9 +1797,20 @@ impl Run {
                 3.0
             };
             if self.mode == Mode::Br {
-                m.place = left;
                 m.respawn = 0.0;
             }
+        }
+        if self.mode == Mode::Br {
+            // the whole squad shares the place once nobody of it is left
+            let team = self.f[t].team;
+            if !self.f.iter().any(|m| m.alive && m.team == team) {
+                for m in self.f.iter_mut().filter(|m| m.team == team) {
+                    m.place = left;
+                }
+            }
+        } else if self.mode != Mode::Training {
+            let p = self.spawn_point(t, false);
+            self.f[t].next_spawn = Some(p);
         }
         if let Some(a) = killer {
             let m = &mut self.f[a];
@@ -1755,9 +1974,12 @@ impl Run {
         if !self.f[i].alive {
             return out;
         }
+        if self.f[i].downed > 0.0 {
+            return out;
+        }
         let diff = self.difficulty as usize;
-        let react = [0.65, 0.38, 0.2][diff];
-        let error = [0.17, 0.095, 0.045][diff] * if self.mode == Mode::Br { 1.5 } else { 1.0 };
+        let react = [1.3, 0.65, 0.22][diff];
+        let error = [0.3, 0.15, 0.05][diff] * if self.mode == Mode::Br { 1.5 } else { 1.0 };
         let me = &self.f[i];
         let (x, y, team, hp) = (me.x, me.y, me.team, me.hp);
         let gun = WEAPONS[me.gun().w].range;
@@ -1827,6 +2049,16 @@ impl Run {
                 }
             }
         }
+        // go and help a knocked-down squad mate when nobody is in sight
+        if br && seen.is_none() {
+            if let Some(o) = self
+                .f
+                .iter()
+                .find(|o| o.alive && o.downed > 0.0 && o.team == team)
+            {
+                goal = (o.x, o.y);
+            }
+        }
         let r1 = self.rng.next();
         let r2 = self.rng.next();
         let target = seen.map(|(d, j)| {
@@ -1864,8 +2096,9 @@ impl Run {
             let sy = y - m.height() * 0.65;
             if b.seen > react && m.blind <= 0.0 {
                 out.aim = Some((ty - sy).atan2(tx - x) + b.err);
-                out.fire =
-                    d < gun * 0.92 && (diff > 0 || (self.time * 1.3 + i as f64).sin() > -0.3);
+                // easy and normal bots shoot in bursts and leave gaps
+                let burst = (self.time * 2.2 + i as f64 * 1.7).sin();
+                out.fire = d < gun * 0.92 && burst > [0.35, -0.3, -1.1][diff];
             }
             let dir = (tx - x).signum();
             mx = if hp < 30.0 {
@@ -1884,7 +2117,7 @@ impl Run {
                 if swinging && r2 < 0.02 + 0.03 * diff as f64 {
                     out.block = true;
                 } else if b.melee_cd <= 0.0 && b.seen > react {
-                    b.melee_cd = [0.9, 0.55, 0.35][diff];
+                    b.melee_cd = [1.8, 0.8, 0.4][diff];
                     out.acts.push(if r2 < 0.65 {
                         "punch".into()
                     } else {
@@ -1963,6 +2196,14 @@ impl Run {
         if self.f[0].alive || self.mode != Mode::Br {
             return 0;
         }
+        // watch a squad mate first
+        if let Some(j) = self
+            .f
+            .iter()
+            .position(|m| m.alive && m.team == self.f[0].team)
+        {
+            return j;
+        }
         let mut k = self.f[0].killer;
         for _ in 0..self.f.len() {
             match k {
@@ -1973,6 +2214,11 @@ impl Run {
         k.filter(|&j| self.f[j].alive)
             .or_else(|| self.f.iter().position(|m| m.alive))
             .unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub fn test_hit(&mut self, t: usize, dmg: f64, by: usize) {
+        self.damage(t, dmg, None, Some(by), "Test", 2);
     }
 
     pub fn view(&self) -> Value {
@@ -1997,7 +2243,8 @@ impl Run {
                             && dist(m.x, m.y, me.x, me.y) < 450.0,
                     ) << 8
                     | u32::from(i != 0 && m.team != me.team && self.hidden(m.x, m.y - 24.0)) << 9
-                    | u32::from(m.dash > 0.0) << 10;
+                    | u32::from(m.dash > 0.0) << 10
+                    | u32::from(m.downed > 0.0) << 11;
                 let (mv, p) = m.swing.map_or((-1, 0.0), |s| {
                     let d = &MOVES[s.mv];
                     (s.mv as i32, s.t / (d.startup + d.active + d.recovery))
@@ -2046,6 +2293,8 @@ impl Run {
             "left": if self.limit > 0.0 { (self.limit - self.time).max(0.0).ceil() } else { -1.0 },
             "sc": self.score, "target": self.target, "leader": leader,
             "alive": self.f.iter().filter(|m| m.alive).count(),
+            "teams": self.teams_left(),
+            "mv": self.map.movers.iter().map(|m| json!([m.rect, r(self.map.rects[m.rect].x), r(self.map.rects[m.rect].y)])).collect::<Vec<_>>(),
             "focus": focus,
             "me": {
                 "alive": me.alive, "hp": me.hp.ceil(), "vest": me.vest.ceil(), "helm": me.helm.ceil(),
@@ -2053,7 +2302,10 @@ impl Run {
                 "reload": if me.reload > 0.0 { 1.0 - me.reload / reload_total } else { 0.0 },
                 "fuel": me.fuel / me.fuel_max(), "stam": me.stamina / 100.0, "nades": me.nades,
                 "skill": me.skill, "skillCd": me.skill_cd, "pet": me.pet.map_or(-1, |p| p as i32), "petCd": me.pet_cd,
-                "blind": me.blind, "respawn": me.respawn, "kills": me.kills, "deaths": me.deaths, "place": me.place,
+                "blind": me.blind, "respawn": me.respawn,
+                "spawn": me.next_spawn.map(|p| json!([p.0, p.1])),
+                "downed": me.downed, "revive": me.revive / 3.0,
+                "target": self.visible_enemy(0).map(|j| json!([self.f[j].x.round(), (self.f[j].y - self.f[j].height() * 0.6).round()])), "kills": me.kills, "deaths": me.deaths, "place": me.place,
                 "pick": self.weapon_here(0).map(|k| WEAPONS[self.loot[k].w].name),
                 "ping": ping,
             },
@@ -2087,14 +2339,14 @@ impl Run {
         let place = if me.place > 0 {
             me.place
         } else if self.mode == Mode::Br {
-            self.f.iter().filter(|m| m.alive).count() as u32
+            self.teams_left() as u32
         } else {
             0
         };
         json!({
             "mode": self.mode.id(), "win": win, "draw": draw, "kills": me.kills, "deaths": me.deaths,
             "headshots": me.headshots, "damage": me.damage.round(), "streak": me.best_streak,
-            "place": place, "players": self.f.len(), "score": self.score, "time": self.time.round(),
+            "place": place, "players": if self.mode == Mode::Br { self.f.last().map_or(1, |m| m.team as usize + 1) } else { self.f.len() }, "score": self.score, "time": self.time.round(),
             "mvp": board.first().map(|m| m.name.clone()),
             "board": board.iter().map(|m| json!([m.name, m.team, m.kills, m.deaths, m.damage.round()])).collect::<Vec<_>>(),
         })

@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import org.json.JSONArray
@@ -12,6 +14,7 @@ import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -31,13 +34,18 @@ private val THEMES = arrayOf(
     CTheme(0xFF16294A.toInt(), 0xFFBFE3F5.toInt(), 0xFF7FA6C9.toInt(), 0xFF4B6584.toInt(), 0xFFE8FBFF.toInt(), 4), // frost
     CTheme(0xFF1E4FA3.toInt(), 0xFFFFD9A0.toInt(), 0xFF8FB4E8.toInt(), 0xFF5B4A68.toInt(), 0xFF7CF5B5.toInt(), 5), // sky
     CTheme(0xFF23324F.toInt(), 0xFFD9A86C.toInt(), 0xFF6B6A78.toInt(), 0xFF4A4038.toInt(), 0xFFE7C27D.toInt(), 6), // wild
+    CTheme(0xFF3A2A55.toInt(), 0xFFF2A65A.toInt(), 0xFF9C5B45.toInt(), 0xFF7A4A32.toInt(), 0xFFFFD08A.toInt(), 6), // canyon
+    CTheme(0xFF120E12.toInt(), 0xFF5A2A22.toInt(), 0xFF3A2A30.toInt(), 0xFF2E2A33.toInt(), 0xFFFF8A3D.toInt(), 2), // factory
+    CTheme(0xFF050D18.toInt(), 0xFF16324A.toInt(), 0xFF12283C.toInt(), 0xFF22303F.toInt(), 0xFF39FFD1.toInt(), 2), // metro
+    CTheme(0xFF14233F.toInt(), 0xFF7FB3D5.toInt(), 0xFF4F6E8C.toInt(), 0xFF4C5560.toInt(), 0xFFF4E4B0.toInt(), 1), // fort
+    CTheme(0xFF0A0705.toInt(), 0xFF241A12.toInt(), 0xFF2F2318.toInt(), 0xFF4A3826.toInt(), 0xFFFFC14D.toInt(), 6), // mine
 )
 
 private val SKIN_BODY = intArrayOf(0xFF4E6E58.toInt(), 0xFFB08D57.toInt(), 0xFF6D4AFF.toInt(), 0xFF8FC6E8.toInt(), 0xFFE08A00.toInt())
 private val SKIN_TRIM = intArrayOf(0xFFB9D8A0.toInt(), 0xFF5A4326.toInt(), 0xFF39FFD1.toInt(), 0xFFEFFBFF.toInt(), 0xFFFFE27A.toInt())
 private val GUN_SKIN = intArrayOf(0xFF9AA4B8.toInt(), 0xFF3CCB8F.toInt(), 0xFFFF6B35.toInt(), 0xFFFFD166.toInt())
-private val TEAM_A = 0xFF4FD8FF.toInt()
-private val TEAM_B = 0xFFFF8A3D.toInt()
+private val TEAM_A = 0xFF3DA9FF.toInt() // you and your team: blue (yourself: white)
+private val TEAM_B = 0xFFFF3B47.toInt() // enemies: red
 
 private val path = Path()
 private val oval = RectF()
@@ -91,14 +99,21 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
     val s = h / 390f
     val vw = w / s
     val vh = h / s
-    val aimLook = if (abs(g.aimX) + abs(g.aimY) > 0.3f) 1f else 0f
-    var tx = focus.getDouble(2).toFloat() - vw / 2f + g.aimX * 110f * aimLook + focus.getDouble(4).toFloat() * 30f
-    var ty = focus.getDouble(3).toFloat() - vh * 0.6f + g.aimY * 60f * aimLook
-    tx = if (mw <= vw) (mw - vw) / 2f else tx.coerceIn(0f, mw - vw)
-    ty = if (mh <= vh) mh - vh else ty.coerceIn(0f, mh - vh)
+    // The player is always in the middle of the screen. While waiting to respawn the
+    // camera travels to the spot where the player will come back.
+    val alive = me.optBoolean("alive")
+    if (alive && !g.wasAlive) { g.camSet = false; g.releaseAim() }
+    g.wasAlive = alive
+    val spot = if (alive) null else me.optJSONArray("spawn")
+    val aimLook = if (alive && abs(g.aimX) + abs(g.aimY) > 0.3f) 1f else 0f
+    val px = (spot?.optDouble(0) ?: focus.getDouble(2)).toFloat()
+    val py = (spot?.optDouble(1) ?: focus.getDouble(3)).toFloat()
+    val tx = px - vw / 2f + g.aimX * 70f * aimLook
+    val ty = py - 24f - vh / 2f + g.aimY * 40f * aimLook
     if (!g.camSet) { g.camX = tx; g.camY = ty; g.camSet = true }
-    g.camX += (tx - g.camX) * 0.14f
-    g.camY += (ty - g.camY) * 0.12f
+    val follow = if (spot != null) 0.09f else 0.2f
+    g.camX += (tx - g.camX) * follow
+    g.camY += (ty - g.camY) * follow
     g.shake *= 0.86f
     val sx = if (g.shake > 0.2f) sin(t * 0.09f) * g.shake else 0f
     val sy = if (g.shake > 0.2f) cos(t * 0.13f) * g.shake else 0f
@@ -112,7 +127,9 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
     val left = g.camX - 40f
     val right = g.camX + vw + 40f
 
-    drawRects(c, th, map.getJSONArray("rects"), left, right, seed, mh)
+    drawBounds(c, th, mw, mh, left, right, g.camY - 40f, g.camY + vh + 40f)
+    drawRects(c, th, map.getJSONArray("rects"), v.optJSONArray("mv"), left, right, seed, mh, g.camY + vh + 40f)
+    if (spot != null) drawSpawnSpot(c, px, py)
     drawLoot(c, v.getJSONArray("l"), left, right)
 
     // fighters and pets
@@ -123,6 +140,18 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
         if (flags and 1 == 0 || x < left || x > right) continue
         if (flags and 512 != 0) continue // hidden inside smoke
         drawFighter(c, f, i == 0, f.getInt(1) == fighters.getJSONArray(0).getInt(1), g.names.getOrElse(i) { "" })
+    }
+
+    // lock-on brackets: who the FIRE button will shoot
+    val target = if (alive) me.optJSONArray("target") else null
+    if (target != null) {
+        val x = target.getDouble(0).toFloat()
+        val y = target.getDouble(1).toFloat()
+        val r = 17f + sin(t / 140f) * 2f
+        for (a in intArrayOf(-1, 1)) for (b in intArrayOf(-1, 1)) {
+            line(c, x + a * r, y + b * r, x + a * (r - 7f), y + b * r, TEAM_B, 2f)
+            line(c, x + a * r, y + b * r, x + a * r, y + b * (r - 7f), TEAM_B, 2f)
+        }
     }
 
     // bullets
@@ -244,19 +273,47 @@ private fun GameView.drawBack(c: Canvas, th: CTheme, seed: Int, camX: Float, cam
     }
 }
 
-private fun GameView.drawRects(c: Canvas, th: CTheme, rects: JSONArray, left: Float, right: Float, seed: Int, mh: Float) {
+/** Walls outside the arena, so the camera can stay centred on the player at the edges. */
+private fun GameView.drawBounds(c: Canvas, th: CTheme, mw: Float, mh: Float, left: Float, right: Float, top: Float, bottom: Float) {
+    val wall = al(Color.BLACK, 0.72f)
+    if (left < 0f) { box(c, left, top, 0f, bottom, wall); box(c, -4f, top, 0f, bottom, th.edge) }
+    if (right > mw) { box(c, mw, top, right, bottom, wall); box(c, mw, top, mw + 4f, bottom, th.edge) }
+    if (bottom > mh) box(c, max(left, 0f), mh, min(right, mw), bottom, wall)
+}
+
+private fun GameView.drawSpawnSpot(c: Canvas, x: Float, y: Float) {
+    val pulse = (t % 900L) / 900f
+    box(c, x - 11f, y - 130f, x + 11f, y, al(Color.WHITE, 0.14f))
+    box(c, x - 4f, y - 130f, x + 4f, y, al(TEAM_A, 0.5f))
+    strokeP.strokeWidth = 2.5f
+    strokeP.color = al(Color.WHITE, 1f - pulse)
+    oval.set(x - 14f - 24f * pulse, y - 5f - 8f * pulse, x + 14f + 24f * pulse, y + 5f + 8f * pulse)
+    c.drawOval(oval, strokeP)
+    circle(c, x, y - 42f, 7f, al(Color.WHITE, 0.55f))
+    line(c, x, y - 34f, x, y - 16f, al(Color.WHITE, 0.55f), 12f)
+    textC(c, "YOU SPAWN HERE", x, y - 62f, 10f, Color.WHITE, true)
+}
+
+private fun GameView.drawRects(c: Canvas, th: CTheme, rects: JSONArray, movers: JSONArray?, left: Float, right: Float, seed: Int, mh: Float, bottom: Float) {
     for (i in 0 until rects.length()) {
         val r = rects.getJSONArray(i)
-        val x = r.getDouble(0).toFloat()
-        val y = r.getDouble(1).toFloat()
+        var x = r.getDouble(0).toFloat()
+        var y = r.getDouble(1).toFloat()
         val rw = r.getDouble(2).toFloat()
-        val rh = r.getDouble(3).toFloat()
+        var rh = r.getDouble(3).toFloat()
+        var moving = false
+        if (movers != null) for (m in 0 until movers.length()) {
+            val p = movers.getJSONArray(m)
+            if (p.getInt(0) == i) { x = p.getDouble(1).toFloat(); y = p.getDouble(2).toFloat(); moving = true }
+        }
         if (x > right || x + rw < left) continue
+        // ground that reaches the bottom of the arena continues to the bottom of the screen
+        if (r.getInt(4) == 0 && y + rh >= mh - 45f) rh = max(rh, bottom - y)
         when (r.getInt(4)) {
             1 -> {
                 oval.set(x, y, x + rw, y + 8f)
                 fillRR(c, oval, 4f, th.ground)
-                line(c, x + 3f, y + 1f, x + rw - 3f, y + 1f, th.edge, 2.2f)
+                line(c, x + 3f, y + 1f, x + rw - 3f, y + 1f, if (moving) C_MINE else th.edge, if (moving) 3.4f else 2.2f)
                 var k = x + 12f
                 while (k < x + rw - 6f) { line(c, k, y + 8f, k + 5f, y + 13f, al(th.edge, 0.35f), 1.4f); k += 22f }
             }
@@ -323,8 +380,37 @@ private fun GameView.drawGun(c: Canvas, x: Float, y: Float, ang: Float, w: Int, 
     c.restore()
 }
 
-/** Procedural rig: legs, torso, head, arms and backpack driven by the fighter's state. */
+private val OUTLINE_MINE = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+private val OUTLINE_ALLY = PorterDuffColorFilter(TEAM_A, PorterDuff.Mode.SRC_IN)
+private val OUTLINE_ENEMY = PorterDuffColorFilter(TEAM_B, PorterDuff.Mode.SRC_IN)
+
+/** A fighter with a coloured border: white = you, blue = team mate, red = enemy. */
 private fun GameView.drawFighter(c: Canvas, f: JSONArray, mine: Boolean, ally: Boolean, name: String) {
+    val x = f.getDouble(2).toFloat()
+    val y = f.getDouble(3).toFloat()
+    val face = f.getDouble(4).toFloat()
+    val downed = f.getInt(6) and 2048 != 0
+    c.save()
+    if (downed) c.rotate(-face * 68f, x, y - 6f)
+    // the border is the same figure stamped four times in one flat colour behind it
+    val filter = if (mine) OUTLINE_MINE else if (ally) OUTLINE_ALLY else OUTLINE_ENEMY
+    fillP.colorFilter = filter
+    strokeP.colorFilter = filter
+    for (dx in floatArrayOf(-1.7f, 1.7f)) for (dy in floatArrayOf(-1.7f, 1.7f)) {
+        c.save()
+        c.translate(dx, dy)
+        drawBody(c, f, ally, false)
+        c.restore()
+    }
+    fillP.colorFilter = null
+    strokeP.colorFilter = null // shared paints: always put them back
+    drawBody(c, f, ally, true)
+    c.restore()
+    drawTags(c, f, mine, ally, name)
+}
+
+/** Procedural rig: legs, torso, head, arms and backpack driven by the fighter's state. */
+private fun GameView.drawBody(c: Canvas, f: JSONArray, ally: Boolean, effects: Boolean) {
     val x = f.getDouble(2).toFloat()
     val y = f.getDouble(3).toFloat()
     val face = f.getDouble(4).toFloat()
@@ -345,8 +431,8 @@ private fun GameView.drawFighter(c: Canvas, f: JSONArray, mine: Boolean, ally: B
     val k = if (crouch) 0.7f else 1f
     val team = if (ally) TEAM_A else TEAM_B
 
-    circle(c, x, y - 1f, 9f, al(Color.BLACK, if (ground) 0.28f else 0.1f))
-    if (flags and 1024 != 0) for (i in 1..3) circle(c, x - face * i * 10f, y - 24f, 8f - i, al(team, 0.25f - i * 0.05f))
+    if (effects) circle(c, x, y - 1f, 9f, al(Color.BLACK, if (ground) 0.28f else 0.1f))
+    if (effects && flags and 1024 != 0) for (i in 1..3) circle(c, x - face * i * 10f, y - 24f, 8f - i, al(team, 0.25f - i * 0.05f))
 
     val hipY = y - 18f * k
     val shY = y - 34f * k
@@ -428,6 +514,7 @@ private fun GameView.drawFighter(c: Canvas, f: JSONArray, mine: Boolean, ally: B
         circle(c, handX, handY, 2.8f, trim)
     }
 
+    if (!effects) return
     // status
     if (flags and 64 != 0 && (t / 90) % 2 == 0L) circle(c, x, y - 23f * k, 27f, al(Color.WHITE, 0.16f))
     if (f.getInt(17) > 0) {
@@ -437,6 +524,16 @@ private fun GameView.drawFighter(c: Canvas, f: JSONArray, mine: Boolean, ally: B
     }
     if (stun) for (i in 0 until 3) { val a = t / 160f + i * 2.1f; circle(c, hx + cos(a) * 11f, headY - 13f + sin(a) * 3f, 2f, 0xFFFFD166.toInt()) }
     if (flags and 256 != 0) { strokeP.color = 0xFFFFD166.toInt(); strokeP.strokeWidth = 1.4f; c.drawRect(x - 13f, y - 52f * k, x + 13f, y + 2f, strokeP) }
+}
+
+private fun GameView.drawTags(c: Canvas, f: JSONArray, mine: Boolean, ally: Boolean, name: String) {
+    val x = f.getDouble(2).toFloat()
+    val y = f.getDouble(3).toFloat()
+    val face = f.getDouble(4).toFloat()
+    val flags = f.getInt(6)
+    val k = if (flags and 2 != 0) 0.7f else 1f
+    val team = if (ally) TEAM_A else TEAM_B
+    val headY = y - 42f * k
 
     // team marker: shape as well as colour (circle = ally, diamond = enemy)
     val my = headY - 17f
@@ -447,6 +544,7 @@ private fun GameView.drawFighter(c: Canvas, f: JSONArray, mine: Boolean, ally: B
         box(c, x - 13f, my - 1f, x - 13f + 26f * (f.getInt(7) / 100f), my + 2.4f, team)
         if (ally) textC(c, name, x, my - 17f, 8f, al(Color.WHITE, 0.85f), true)
     }
+    if (flags and 2048 != 0 && !mine) textC(c, if (ally) "✚ STAND CLOSE" else "DOWN", x, my - 28f, 9f, if (ally) 0xFF5CF29A.toInt() else TEAM_B, true)
 
     val pet = f.getInt(16)
     if (pet >= 0) drawPet(c, pet, x - face * 24f, y - 44f * k + sin(t / 260f + x * 0.02f) * 3f, face, y)
@@ -535,9 +633,9 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     val left = v.optInt("left", -1)
     val clock = if (left < 0) "" else "  ${left / 60}:${(left % 60).toString().padStart(2, '0')}  "
     val head = when (mode) {
-        "tdm" -> v.getJSONArray("sc").let { "🔵 ${it.getInt(0)}$clock${it.getInt(1)} 🔶" }
+        "tdm" -> v.getJSONArray("sc").let { "🔵 ${it.getInt(0)}$clock${it.getInt(1)} 🔴" }
         "ffa" -> "You ${me.optInt("kills")}$clock Best ${v.optInt("leader")}"
-        "br" -> "Alive ${v.optInt("alive")}   Kills ${me.optInt("kills")}"
+        "br" -> "Alive ${v.optInt("alive")}" + (if (v.optInt("teams") < v.optInt("alive")) " · Squads ${v.optInt("teams")}" else "") + "   Kills ${me.optInt("kills")}"
         else -> "Training · Kills ${me.optInt("kills")}"
     }
     val hw = measure(head, 13f * k, true) + 26f * k
@@ -598,7 +696,7 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     if (t - g.bannerAt < 1900L) {
         val a = 1f - max(0f, (t - g.bannerAt - 1400L) / 500f)
         val pop = 1f + max(0f, (180L - (t - g.bannerAt)) / 360f)
-        textC(c, g.banner, w / 2f, h * 0.17f, fit(g.banner, 17f * k * pop, w * 0.7f, true), al(C_MINE, a), true)
+        textC(c, g.banner, w / 2f, h * if (me.optBoolean("alive")) 0.17f else 0.68f, fit(g.banner, 17f * k * pop, w * 0.7f, true), al(C_MINE, a), true)
     }
 
     if (!g.done && !g.paused) drawControls(c, me)
@@ -610,21 +708,46 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     if (!g.done && !g.paused) addHit(pr) { g.paused = true; g.releaseAll() }
 
     val alive = me.optBoolean("alive")
+    val downed = me.optDouble("downed").toFloat()
+    if (alive && downed > 0f && !g.done) {
+        textC(c, "KNOCKED DOWN · crawl to a team mate (${kotlin.math.ceil(downed.toDouble()).toInt()}s)", w / 2f, h * 0.28f, 14f * k, TEAM_B, true)
+        val rv = me.optDouble("revive").toFloat()
+        if (rv > 0f) bar(c, w / 2f - 80f * k, h * 0.32f, 160f * k, 8f * k, rv, 0xFF5CF29A.toInt())
+    }
     if (!alive && !g.done && !v.optBoolean("over")) {
-        if (mode == "br") {
+        val team = fighters.getJSONArray(0).getInt(1)
+        val mates = (1 until fighters.length()).any { fighters.getJSONArray(it).let { f -> f.getInt(1) == team && f.getInt(6) and 1 != 0 } }
+        if (mode == "br" && mates) {
+            textC(c, "You are out · your squad is still fighting", w / 2f, h * 0.28f, 14f * k, Color.WHITE, true)
+        } else if (mode == "br") {
             val watch = g.names.getOrElse(v.optInt("focus")) { "" }
             textC(c, "You placed #${me.optInt("place")} · watching $watch", w / 2f, h * 0.28f, 14f * k, Color.WHITE, true)
             val r = RectF(w / 2f - 80f * k, h * 0.33f, w / 2f + 80f * k, h * 0.33f + 36f * k)
             button(c, r, "See results", C_MINE, 0xFF1A1200.toInt(), true, 14f * k) { combatShowResults() }
-        } else textC(c, "Respawn in ${kotlin.math.ceil(me.optDouble("respawn")).toInt()}", w / 2f, h * 0.3f, 18f * k, Color.WHITE, true)
+        } else drawCountdown(c, me.optDouble("respawn").toFloat(), if (mode == "training") 1.5f else 3f)
     }
     if (g.paused && !g.done) drawPause(c)
     if (g.done) drawResult(c)
 }
 
+/** Big ring above the spawn spot with the seconds left. */
+private fun GameView.drawCountdown(c: Canvas, left: Float, total: Float) {
+    val k = cu
+    val cx = w / 2f
+    val cy = h * 0.2f + 14f * k
+    val r = 34f * k
+    circle(c, cx, cy, r + 6f * k, 0xD90A0F22.toInt())
+    oval.set(cx - r, cy - r, cx + r, cy + r)
+    strokeP.color = TEAM_A
+    strokeP.strokeWidth = 7f * k
+    c.drawArc(oval, -90f, 360f * (left / total).coerceIn(0f, 1f), false, strokeP)
+    textC(c, max(1, kotlin.math.ceil(left.toDouble()).toInt()).toString(), cx, cy, 34f * k, Color.WHITE, true)
+    textC(c, "RESPAWNING IN", cx, cy - r - 14f * k, 12f * k, Color.WHITE, true)
+}
+
 private fun GameView.drawControls(c: Canvas, me: JSONObject) {
     val g = cbt
-    val k = cu
+    val k = ck
     val lefty = csave()?.optBoolean("left_hand") == true
     fun stick(ox: Float, oy: Float, ix: Float, iy: Float, held: Boolean, color: Int) {
         circle(c, ox, oy, 46f * k, al(color, if (held) 0.14f else 0.08f))
@@ -635,11 +758,11 @@ private fun GameView.drawControls(c: Canvas, me: JSONObject) {
     val moving = g.pointers.containsValue("move")
     val aiming = g.pointers.containsValue("aim")
     val lx = 110f * k
-    val rx = w - 165f * k
     stick(if (moving) g.moveOx else if (lefty) w - lx else lx, if (moving) g.moveOy else h - 76f * k, g.moveX, g.moveY, moving, Color.WHITE)
-    stick(if (aiming) g.aimOx else if (lefty) w - rx else rx, if (aiming) g.aimOy else h - 96f * k, g.aimX, g.aimY, aiming, 0xFFFF7A93.toInt())
+    if (aiming) stick(g.aimOx, g.aimOy, g.aimX, g.aimY, true, 0xFFFF7A93.toInt())
 
     for (p in combatPads()) {
+        if (p.id == "fire") { drawFireButton(c, p); continue }
         val held = g.pointers.containsValue(p.id)
         var cool = 0f
         var label = p.label
@@ -653,6 +776,22 @@ private fun GameView.drawControls(c: Canvas, me: JSONObject) {
         else textC(c, label, p.x, p.y, p.r * 0.72f, Color.WHITE, true)
     }
     if (!me.isNull("pick")) textC(c, me.optString("pick"), w / 2f, h - 118f * k, 11f * k, C_MINE, true)
+}
+
+/** The solid red round button: hold = shoot the nearest enemy, drag = aim yourself. */
+private fun GameView.drawFireButton(c: Canvas, p: Pad) {
+    val g = cbt
+    val held = g.pointers.containsValue("fire")
+    val r = p.r * if (held) 1.08f else 1f
+    circle(c, p.x, p.y, r + 7f * cu, al(0xFFFF2233.toInt(), if (held) 0.45f else 0.25f))
+    circle(c, p.x, p.y, r + 2.5f * cu, Color.WHITE)
+    circle(c, p.x, p.y, r, if (held) 0xFFFF5560.toInt() else 0xFFE5142A.toInt())
+    strokeP.color = al(Color.WHITE, 0.95f)
+    strokeP.strokeWidth = 2.6f * cu
+    c.drawCircle(p.x, p.y, r * 0.45f, strokeP)
+    for ((dx, dy) in listOf(1f to 0f, -1f to 0f, 0f to 1f, 0f to -1f)) line(c, p.x + dx * r * 0.3f, p.y + dy * r * 0.3f, p.x + dx * r * 0.65f, p.y + dy * r * 0.65f, Color.WHITE, 2.6f * cu)
+    textC(c, "FIRE", p.x, p.y + r * 0.74f, r * 0.24f, Color.WHITE, true)
+    if (held && hypot(g.aimX, g.aimY) > 0.35f) circle(c, p.x + g.aimX * r * 0.8f, p.y + g.aimY * r * 0.8f, 11f * cu, al(Color.WHITE, 0.9f))
 }
 
 private fun GameView.drawPause(c: Canvas) {

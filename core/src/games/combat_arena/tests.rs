@@ -11,6 +11,7 @@ fn cfg(mode: Mode, map: &str, seed: u32) -> Config {
         team_size: 4,
         difficulty: 1,
         assist: true,
+        br_squad: 1,
         loadout: Loadout::default(),
     }
 }
@@ -245,9 +246,12 @@ fn bad_input_is_ignored() {
 
 #[test]
 fn team_matches_finish_on_every_map_and_bots_fight() {
-    for (k, map) in ["harbor", "rooftops", "jungle", "frost", "sky"]
-        .iter()
-        .enumerate()
+    for (k, map) in [
+        "harbor", "rooftops", "jungle", "frost", "sky", "canyon", "factory", "metro", "fort",
+        "mine",
+    ]
+    .iter()
+    .enumerate()
     {
         let mut r = Run::new(&cfg(Mode::Tdm, map, 11 + k as u32));
         r.f[0].kind = 1; // let the bot brain drive the player too
@@ -318,4 +322,87 @@ fn save_round_trip_and_tamper_is_sanitized() {
     assert!(!s2.equip("skin", "s_surya"));
     assert!(s2.equip("primary", "sniper"));
     assert_eq!(CombatSave::from_json(&s2.to_json()).0.primary, "sniper");
+}
+
+#[test]
+fn fire_button_aims_at_a_visible_enemy() {
+    let mut r = duel(200.0);
+    r.f[0].face = -1.0;
+    let i = Input {
+        auto: true,
+        ..Input::default()
+    };
+    play(&mut r, 1.5, &i);
+    assert!(r.f[0].kills >= 1);
+}
+
+#[test]
+fn easy_bots_hurt_less_than_hard_ones() {
+    let mut hp = vec![];
+    for level in [0u8, 2] {
+        let mut r = duel(150.0);
+        r.difficulty = level;
+        r.f[1].kind = 0; // both follow the input: only the second shot matters
+        r.f[1].kind = 2;
+        r.f[1].aim = std::f64::consts::PI;
+        r.f[0].protect = 0.0;
+        r.test_hit(0, 20.0, 1);
+        hp.push(r.f[0].hp);
+    }
+    assert!(hp[0] > hp[1]);
+}
+
+#[test]
+fn respawn_point_is_announced_and_used() {
+    let mut r = Run::new(&cfg(Mode::Tdm, "harbor", 4));
+    r.f[0].protect = 0.0;
+    r.test_hit(0, 999.0, 4);
+    let v = r.view();
+    let spot = v["me"]["spawn"].clone();
+    assert!(spot.is_array());
+    play(&mut r, 3.05, &Input::default());
+    assert!(r.f[0].alive);
+    assert!((r.f[0].x - spot[0].as_f64().unwrap()).abs() < 2.0);
+}
+
+#[test]
+fn squad_member_is_knocked_down_and_revived() {
+    let mut c = cfg(Mode::Br, "wild", 8);
+    c.br_squad = 2;
+    let mut r = Run::new(&c);
+    for m in r.f.iter_mut().skip(1) {
+        m.kind = 2;
+    }
+    r.f[0].protect = 0.0;
+    r.test_hit(0, 999.0, 5);
+    assert!(r.f[0].alive && r.f[0].downed > 0.0);
+    r.f[1].x = r.f[0].x + 5.0;
+    r.f[1].y = r.f[0].y;
+    play(&mut r, 3.4, &Input::default());
+    assert!(r.f[0].downed <= 0.0 && r.f[0].hp > 0.0);
+}
+
+#[test]
+fn squads_finish_together() {
+    for squad in [2, 4] {
+        let mut c = cfg(Mode::Br, "wild", 21);
+        c.br_squad = squad;
+        let mut r = Run::new(&c);
+        r.f[0].kind = 1;
+        let mut n = 0;
+        while !r.over && n < 60 * 600 {
+            r.step(DT, &Input::default());
+            n += 1;
+        }
+        assert!(r.over && r.teams_left() <= 1, "squad {squad}");
+    }
+}
+
+#[test]
+fn lifts_move_and_carry() {
+    let mut r = Run::new(&cfg(Mode::Tdm, "mine", 2));
+    let k = r.map.movers[0].rect;
+    let before = r.map.rects[k].y;
+    play(&mut r, 2.0, &Input::default());
+    assert!((r.map.rects[k].y - before).abs() > 20.0);
 }
