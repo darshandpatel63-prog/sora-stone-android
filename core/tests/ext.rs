@@ -221,3 +221,26 @@ fn combat_room_match_runs_and_pays_nothing() {
     let coins = call(&mut s, "cb_finish", serde_json::json!({}));
     assert!(coins["cb"]["last"].is_null());
 }
+
+#[test]
+fn combat_buttons_can_be_moved_and_saved() {
+    let mut s = Session::new("", 1_000_000, "2026-12-27");
+    call(
+        &mut s,
+        "cb_settings",
+        serde_json::json!({"pad": "fire", "x": 500, "y": 5000}),
+    );
+    call(
+        &mut s,
+        "cb_settings",
+        serde_json::json!({"pad": "nonsense", "x": 1, "y": 1}),
+    );
+    let saved = s.save_x("combat");
+    assert!(saved.contains("\"fire\":[500,1000]") && !saved.contains("nonsense"));
+    call(
+        &mut s,
+        "cb_settings",
+        serde_json::json!({"layout_reset": true}),
+    );
+    assert!(s.save_x("combat").contains("\"layout\":{}"));
+}

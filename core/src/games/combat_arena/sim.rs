@@ -56,6 +56,7 @@ pub struct Loadout {
     pub pet: Option<usize>,
     pub skin: usize,
     pub wskin: usize,
+    pub attach: usize,
 }
 
 impl Default for Loadout {
@@ -68,6 +69,7 @@ impl Default for Loadout {
             pet: Some(0),
             skin: 0,
             wskin: 0,
+            attach: 0,
         }
     }
 }
@@ -152,17 +154,59 @@ impl Input {
 #[derive(Clone, Copy, Debug)]
 pub struct Gun {
     pub w: usize,
+    /// Index into `ATTACHMENTS` (0 = none).
+    pub att: usize,
     pub ammo: u32,
     pub reserve: u32,
 }
 
 impl Gun {
     fn full(w: usize) -> Gun {
-        Gun {
+        Gun::with(w, 0)
+    }
+
+    fn with(w: usize, att: usize) -> Gun {
+        let mut g = Gun {
             w,
-            ammo: WEAPONS[w].mag,
+            att,
+            ammo: 0,
             reserve: WEAPONS[w].reserve,
+        };
+        g.ammo = g.mag();
+        g
+    }
+
+    pub fn mag(&self) -> u32 {
+        let base = WEAPONS[self.w].mag;
+        match self.att {
+            2 => (base * 7).div_ceil(5),
+            4 => (base * 17 / 20).max(1),
+            _ => base,
         }
+    }
+
+    fn reload_time(&self) -> f64 {
+        WEAPONS[self.w].reload * [1.0, 1.0, 1.15, 1.0, 0.7][self.att.min(4)]
+    }
+
+    fn interval(&self) -> f64 {
+        WEAPONS[self.w].interval * if self.att == 1 { 1.08 } else { 1.0 }
+    }
+
+    fn spread_mul(&self) -> f64 {
+        [1.0, 0.65, 1.0, 0.9, 1.0][self.att.min(4)]
+    }
+
+    fn kick_mul(&self) -> f64 {
+        if self.att == 3 {
+            0.45
+        } else {
+            1.0
+        }
+    }
+
+    fn range_mul(&self) -> f64 {
+        [1.0, 1.15, 1.0, 0.92, 1.0][self.att.min(4)]
     }
 }
 
@@ -290,6 +334,8 @@ struct Bullet {
     owner: usize,
     w: usize,
     travelled: f64,
+    /// Range multiplier of the gun that fired it.
+    reach: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -429,6 +475,7 @@ impl Run {
                     pet: None,
                     skin: rng.below(4),
                     wskin: 0,
+                    attach: 0,
                 }
             };
             let kind = match cfg.mode {
@@ -456,7 +503,7 @@ impl Run {
             let guns = if cfg.mode == Mode::Br {
                 vec![Gun::full(PISTOL)]
             } else {
-                vec![Gun::full(lo.primary), Gun::full(PISTOL)]
+                vec![Gun::with(lo.primary, lo.attach), Gun::full(PISTOL)]
             };
             f.push(Fighter {
                 team,
@@ -674,7 +721,7 @@ impl Run {
         }
         if !br {
             for g in m.guns.iter_mut() {
-                *g = Gun::full(g.w);
+                *g = Gun::with(g.w, g.att);
             }
             m.cur = 0;
             m.nades = 2;
@@ -1007,11 +1054,10 @@ impl Run {
     fn start_reload(&mut self, i: usize) {
         let m = &mut self.f[i];
         let g = m.gun();
-        let w = &WEAPONS[g.w];
-        if m.reload > 0.0 || g.ammo >= w.mag || (g.reserve == 0 && g.w != PISTOL) {
+        if m.reload > 0.0 || g.ammo >= g.mag() || (g.reserve == 0 && g.w != PISTOL) {
             return;
         }
-        m.reload = w.reload * if m.has("hands") { 0.82 } else { 1.0 };
+        m.reload = g.reload_time() * if m.has("hands") { 0.82 } else { 1.0 };
         self.ev.push(json!(["reload", i]));
     }
 
@@ -1433,7 +1479,7 @@ impl Run {
                 m.reload = 0.0;
                 let c = m.cur.min(m.guns.len() - 1);
                 let g = &mut m.guns[c];
-                let need = WEAPONS[g.w].mag - g.ammo;
+                let need = g.mag().saturating_sub(g.ammo);
                 if g.w == PISTOL {
                     g.ammo += need; // sidearm never runs dry
                 } else {
@@ -1462,7 +1508,7 @@ impl Run {
         }
         let w = &WEAPONS[g.w];
         let (sx, sy) = (m.x, m.y - m.height() * 0.65);
-        let mut spread = w.spread + m.recoil;
+        let mut spread = (w.spread + m.recoil) * g.spread_mul();
         if !m.ground {
             spread += 0.02;
         }
@@ -1476,8 +1522,8 @@ impl Run {
             let m = &mut self.f[i];
             let c = m.cur.min(m.guns.len() - 1);
             m.guns[c].ammo -= 1;
-            m.fire_cd = w.interval;
-            m.recoil = (m.recoil + w.recoil).min(0.16);
+            m.fire_cd = g.interval();
+            m.recoil = (m.recoil + w.recoil * g.kick_mul()).min(0.16);
             m.protect = 0.0;
         }
         if !wall {
@@ -1498,6 +1544,7 @@ impl Run {
                     owner: i,
                     w: g.w,
                     travelled: 0.0,
+                    reach: g.range_mul(),
                 });
             }
         }
@@ -1567,7 +1614,7 @@ impl Run {
                 } else if let Some((_, j, reg)) = hit {
                     // damage falls to 60% past 60% of the range
                     let d = b.travelled + (dx * dx + dy * dy).sqrt() * stop;
-                    let fall = 1.0 - ((d / w.range - 0.6) / 0.4).clamp(0.0, 1.0) * 0.4;
+                    let fall = 1.0 - ((d / (w.range * b.reach) - 0.6) / 0.4).clamp(0.0, 1.0) * 0.4;
                     self.damage(j, w.dmg * fall, Some(reg), Some(b.owner), w.name, b.w);
                 } else {
                     self.ev.push(json!(["spark", px.round(), py.round()]));
@@ -1577,7 +1624,7 @@ impl Run {
             b.x += dx;
             b.y += dy;
             b.travelled += (dx * dx + dy * dy).sqrt();
-            let alive = b.travelled < w.range
+            let alive = b.travelled < w.range * b.reach
                 && b.x > -50.0
                 && b.x < self.map.w + 50.0
                 && b.y > -200.0
@@ -2227,7 +2274,7 @@ impl Run {
             let d = goal.0 - x;
             mx = if d.abs() > 12.0 { d.signum() } else { 0.0 };
             up = goal.1 < y - 60.0 && d.abs() < 260.0;
-            if m.gun().ammo < WEAPONS[m.gun().w].mag / 2 {
+            if m.gun().ammo < m.gun().mag() / 2 {
                 out.acts.push("reload".into());
             }
         }
@@ -2400,7 +2447,6 @@ impl Run {
             })
             .collect();
         let g = me.gun();
-        let w = &WEAPONS[g.w];
         let focus = self.focus(v);
         let ping = (me.ping_t > 0.0)
             .then(|| {
@@ -2413,7 +2459,7 @@ impl Run {
                     .map(|o| json!([o.x.round(), o.y.round()]))
             })
             .flatten();
-        let reload_total = w.reload * if me.has("hands") { 0.82 } else { 1.0 };
+        let reload_total = g.reload_time() * if me.has("hands") { 0.82 } else { 1.0 };
         let leader = self
             .f
             .iter()

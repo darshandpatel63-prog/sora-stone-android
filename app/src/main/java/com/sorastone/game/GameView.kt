@@ -572,6 +572,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         // Combat Arena needs several fingers at once (move, aim, buttons).
+        if (ui == "combat" && cbt.screen == "layout") return layoutTouch(e)
         if (ui == "combat" && cbt.screen == "play" &&
             ((e.actionMasked == MotionEvent.ACTION_DOWN && !combatOverlay()) || (e.actionMasked != MotionEvent.ACTION_DOWN && cbt.swallow))
         ) return combatTouch(e)

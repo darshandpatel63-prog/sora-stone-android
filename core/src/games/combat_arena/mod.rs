@@ -11,6 +11,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Touch buttons that can be moved.
+pub const PAD_IDS: &[&str] = &[
+    "fire", "jump", "nade", "dodge", "reload", "swap", "punch", "kick", "block", "skill", "pet",
+    "pick",
+];
+
 pub const MATCH_COIN_CAP: i64 = 40;
 pub const DAILY_COIN_CAP: i64 = 150;
 
@@ -31,6 +37,7 @@ pub fn catalog_json() -> Value {
         "pets": data::PETS.iter().map(|p| json!({"id":p.0,"name":p.1,"desc":p.2,"cd":p.3,"coins":p.4,"dia":p.5})).collect::<Vec<_>>(),
         "skins": data::SKINS.iter().map(|s| json!({"id":s.0,"name":s.1,"coins":s.2,"dia":s.3})).collect::<Vec<_>>(),
         "wskins": data::WSKINS.iter().map(|s| json!({"id":s.0,"name":s.1,"coins":s.2,"dia":s.3})).collect::<Vec<_>>(),
+        "attachments": data::ATTACHMENTS.iter().map(|a| json!({"id":a.0,"name":a.1,"desc":a.2})).collect::<Vec<_>>(),
         "nades": data::NADES.iter().map(|n| json!({"id":n.0,"name":n.1})).collect::<Vec<_>>(),
         "maps": map::MAPS.iter().filter(|m| m.0 != "wild" && m.0 != "training").map(|m| json!({"id":m.0,"name":m.1,"desc":m.2})).collect::<Vec<_>>(),
     })
@@ -46,6 +53,10 @@ pub struct CombatSave {
     pub pet: String,
     pub skin: String,
     pub wskin: String,
+    /// Attachment on the main weapon.
+    pub attach: String,
+    /// Moved touch buttons: id -> position in thousandths of the screen (right-handed).
+    pub layout: BTreeMap<String, [u16; 2]>,
     pub owned: BTreeSet<String>,
     pub mode: String,
     pub map: String,
@@ -80,6 +91,8 @@ impl Default for CombatSave {
             pet: "drone".into(),
             skin: "s_cadet".into(),
             wskin: "w_steel".into(),
+            attach: "none".into(),
+            layout: BTreeMap::new(),
             owned: BTreeSet::new(),
             mode: "tdm".into(),
             map: "harbor".into(),
@@ -131,6 +144,13 @@ impl CombatSave {
         if !matches!(data::weapon_index(&self.primary), Some(i) if i != data::PISTOL) {
             self.primary = d.primary;
         }
+        if !data::ATTACHMENTS.iter().any(|x| x.0 == self.attach) {
+            self.attach = d.attach;
+        }
+        self.layout.retain(|k, _| PAD_IDS.contains(&k.as_str()));
+        for p in self.layout.values_mut() {
+            *p = [p[0].min(1000), p[1].min(1000)];
+        }
         if !data::NADES.iter().any(|x| x.0 == self.nade) {
             self.nade = d.nade;
         }
@@ -170,6 +190,7 @@ impl CombatSave {
             "primary" if matches!(data::weapon_index(id), Some(i) if i != data::PISTOL) => {
                 self.primary = id.into()
             }
+            "attach" if data::ATTACHMENTS.iter().any(|x| x.0 == id) => self.attach = id.into(),
             "nade" if data::NADES.iter().any(|x| x.0 == id) => self.nade = id.into(),
             "skill" if data::SKILLS.iter().any(|x| x.0 == id) => self.skill = id.into(),
             "passive" if data::PASSIVES.iter().any(|x| x.0 == id) => {
@@ -198,6 +219,7 @@ impl CombatSave {
             primary: text("primary"),
             nade: text("nade"),
             skill: text("skill"),
+            attach: text("attach"),
             pet: text("pet"),
             skin: text("skin"),
             wskin: text("wskin"),
@@ -229,6 +251,10 @@ impl CombatSave {
                 .position(|x| x.0 == self.skill)
                 .unwrap_or(0),
             passives: self.passives.clone(),
+            attach: data::ATTACHMENTS
+                .iter()
+                .position(|x| x.0 == self.attach)
+                .unwrap_or(0),
             pet: data::PETS.iter().position(|x| x.0 == self.pet),
             skin: data::SKINS
                 .iter()

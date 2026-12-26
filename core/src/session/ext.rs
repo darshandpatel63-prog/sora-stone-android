@@ -744,7 +744,15 @@ impl Session {
                 let kind = s(args, "mode");
                 let cfg = CConfig {
                     mode: CMode::parse(if kind == "ffa" { "ffa" } else { "tdm" }),
-                    map: st.map.clone(),
+                    map: args
+                        .get("map")
+                        .and_then(|x| x.as_str())
+                        .filter(|m| {
+                            combat::map::MAPS
+                                .iter()
+                                .any(|x| x.0 == *m && x.0 != "wild" && x.0 != "training")
+                        })
+                        .map_or_else(|| st.map.clone(), String::from),
                     seed: ((self.now as u64 ^ (self.now as u64 >> 32)) as u32 ^ 0xc0b7) | 1,
                     team_size: st.team_size as usize,
                     difficulty: st.difficulty,
@@ -848,6 +856,21 @@ impl Session {
                 }
                 if let Some(v) = args.get("buttons").and_then(|x| x.as_u64()) {
                     st.buttons = v.min(2) as u8;
+                }
+                if let Some(id) = args.get("pad").and_then(|x| x.as_str()) {
+                    let at = |k: &str| {
+                        args.get(k)
+                            .and_then(|x| x.as_u64())
+                            .map(|v| v.min(1000) as u16)
+                    };
+                    if let (true, Some(x), Some(y)) =
+                        (combat::PAD_IDS.contains(&id), at("x"), at("y"))
+                    {
+                        st.layout.insert(id.into(), [x, y]);
+                    }
+                }
+                if args.get("layout_reset").and_then(|x| x.as_bool()) == Some(true) {
+                    st.layout.clear();
                 }
                 if let Some(v) = args.get("left").and_then(|x| x.as_bool()) {
                     st.left_hand = v;

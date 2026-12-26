@@ -187,6 +187,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     private val players = ConcurrentHashMap<Int, RPlayer>()
     private val cInputs = HashMap<Int, JSONObject>() // guarded by itself
     private val cLoadouts = ConcurrentHashMap<Int, JSONObject>()
+    private val cVotes = ConcurrentHashMap<Int, String>()
     private val cQuit = java.util.Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val conns = ConcurrentHashMap<Int, Conn>()
     private val specs = ConcurrentHashMap<Int, String>()
@@ -360,6 +361,10 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             }
             "leave" -> { conns[from]?.close() }
             "cl" -> if (p != null && settings.game == "combat") m.optJSONObject("lo")?.let { if (it.toString().length < 600) cLoadouts[from] = it }
+            "mv" -> if (p != null && state == "lobby" && settings.game == "combat") {
+                val map = m.optString("map")
+                if (map.length in 1..20) { cVotes[from] = map; broadcastVotes() }
+            }
             "cq" -> if (p != null) cQuit.add(from)
             "ci" -> if (p != null && state == "playing" && settings.game == "combat") synchronized(cInputs) {
                 // newest buttons win; presses are kept until the host has used them
@@ -372,6 +377,17 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     }
 
     // ---- Combat Arena (the host's engine; this class only carries buttons and screens)
+    /** Arena votes of the people who are still here: map id -> count. */
+    fun mapVotes(): Map<String, Int> = cVotes.filterKeys { it == 0 || isConnected(it) }.values.groupingBy { it }.eachCount()
+
+    private fun broadcastVotes() {
+        val o = JSONObject()
+        for ((map, n) in mapVotes()) o.put(map, n)
+        val msg = JSONObject().put("t", "votes").put("v", o)
+        onLocal(msg)
+        for (c in conns.values) c.send(msg.toString())
+    }
+
     fun combatLoadout(id: Int): JSONObject = cLoadouts[id] ?: JSONObject()
 
     fun takeCombatInputs(): Map<Int, JSONObject> = synchronized(cInputs) {

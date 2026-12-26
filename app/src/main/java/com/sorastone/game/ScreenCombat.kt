@@ -20,7 +20,12 @@ import kotlin.math.min
  * (`core/.../games/combat_arena`); Kotlin only sends intentions and draws the result.
  */
 class CombatUi {
-    var screen = "menu" // menu | play
+    var screen = "menu" // menu | play | layout
+    var dragId: String? = null
+    var dragX = 0f
+    var dragY = 0f
+    var dragDx = 0f
+    var dragDy = 0f
     var tab = 0 // 0 play, 1 loadout, 2 style, 3 help
     var landscape = false
     var map: JSONObject? = null
@@ -100,7 +105,7 @@ fun GameView.combatOpen() {
 
 /** Matches are played in landscape, every menu stays portrait. */
 fun GameView.combatOrientation() {
-    val want = ui == "combat" && cbt.screen == "play"
+    val want = ui == "combat" && (cbt.screen == "play" || cbt.screen == "layout")
     if (want == cbt.landscape) return
     cbt.landscape = want
     post {
@@ -172,6 +177,7 @@ fun GameView.combatBack(): Boolean {
         if (g.done) { if (g.net != 0) combatRoomBack() else combatToMenu() } else { g.paused = !g.paused; g.releaseAll() }
         return true
     }
+    if (g.screen == "layout") { g.screen = "menu"; g.dragId = null; return true }
     ui = "title"
     return true
 }
@@ -197,8 +203,9 @@ internal fun GameView.combatPads(): List<Pad> {
     fun p(id: String, x: Float, y: Float, r: Float, label: String) = Pad(id, if (left) w - x * k else x * k, y, r * k, label)
     fun pr(id: String, fromRight: Float, fromBottom: Float, r: Float, label: String) =
         Pad(id, if (left) fromRight * k else w - fromRight * k, h - fromBottom * k, r * k, label)
-    val v = cbt.v
-    val me = v?.optJSONObject("me")
+    // the editor shows every button, also the ones that only appear sometimes
+    val editing = cbt.screen == "layout"
+    val me = if (editing) null else cbt.v?.optJSONObject("me")
     val out = arrayListOf(
         pr("fire", 150f, 92f, 42f, "FIRE"),
         pr("jump", 46f, 66f, 34f, "⤒"),
@@ -211,9 +218,73 @@ internal fun GameView.combatPads(): List<Pad> {
         pr("block", 280f, 104f, 24f, "🛡"),
         p("skill", 40f, h - 178f * k, 23f, "✦"),
     )
-    if ((me?.optInt("pet", -1) ?: -1) >= 0) out.add(p("pet", 96f, h - 190f * k, 23f, "🐾"))
-    if (me != null && !me.isNull("pick")) out.add(Pad("pick", w / 2f, h - 80f * k, 28f * k, "⬇"))
-    return out
+    if (editing || (me?.optInt("pet", -1) ?: -1) >= 0) out.add(p("pet", 96f, h - 190f * k, 23f, "🐾"))
+    if (editing || (me != null && !me.isNull("pick"))) out.add(Pad("pick", w / 2f, h - 80f * k, 28f * k, "⬇"))
+    // buttons the player has moved (saved for the right hand, mirrored for the left)
+    val moved = csave()?.optJSONObject("layout")
+    return out.map { pad ->
+        val at = moved?.optJSONArray(pad.id)
+        val drag = if (editing && cbt.dragId == pad.id) cbt else null
+        if (drag != null) Pad(pad.id, drag.dragX, drag.dragY, pad.r, pad.label)
+        else if (at == null) pad
+        else {
+            val x = w * (at.optInt(0) / 1000f)
+            Pad(pad.id, (if (left) w - x else x).coerceIn(pad.r, w - pad.r), (h * (at.optInt(1) / 1000f)).coerceIn(pad.r, h - pad.r), pad.r, pad.label)
+        }
+    }
+}
+
+// ============================================================================ button editor
+
+private fun GameView.layoutDone(): RectF = RectF(w / 2f + 8f * cu, 10f * cu, w / 2f + 130f * cu, 48f * cu)
+private fun GameView.layoutReset(): RectF = RectF(w / 2f - 130f * cu, 10f * cu, w / 2f - 8f * cu, 48f * cu)
+
+internal fun GameView.drawLayoutEditor(c: Canvas) {
+    fillP.color = 0xFF0A0F22.toInt()
+    c.drawRect(0f, 0f, w, h, fillP)
+    for (p in combatPads()) {
+        val held = cbt.dragId == p.id
+        circle(c, p.x, p.y, p.r + 2.5f * cu, al(Color.WHITE, if (held) 1f else 0.55f))
+        circle(c, p.x, p.y, p.r, if (p.id == "fire") 0xFFE5142A.toInt() else 0xFF24305C.toInt())
+        textC(c, p.label, p.x, p.y, p.r * (if (p.id == "fire") 0.4f else 0.8f), Color.WHITE, true)
+    }
+    textC(c, "Drag a button to where your thumb likes it", w / 2f, 68f * cu, 13f * cu, Color.WHITE, true)
+    for ((r, label) in listOf(layoutReset() to "↺ Reset", layoutDone() to "✓ Done")) {
+        fillRR(c, r, 12f * cu, if (label.startsWith("✓")) 0xFF63E6FF.toInt() else 0x40FFFFFF)
+        textC(c, label, r.centerX(), r.centerY(), 15f * cu, if (label.startsWith("✓")) 0xFF06101F.toInt() else Color.WHITE, true)
+    }
+}
+
+internal fun GameView.layoutTouch(e: MotionEvent): Boolean {
+    val g = cbt
+    val x = e.x
+    val y = e.y
+    when (e.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            if (layoutDone().contains(x, y)) { g.screen = "menu"; g.dragId = null }
+            else if (layoutReset().contains(x, y)) xcmd("cb_settings", args("layout_reset" to true))
+            else {
+                val pad = combatPads().filter { hypot(x - it.x, y - it.y) <= it.r * 1.3f }.minByOrNull { hypot(x - it.x, y - it.y) }
+                if (pad != null) { g.dragId = pad.id; g.dragX = pad.x; g.dragY = pad.y; g.dragDx = pad.x - x; g.dragDy = pad.y - y }
+            }
+        }
+        MotionEvent.ACTION_MOVE -> if (g.dragId != null) {
+            // keep clear of the bars and buttons at the top
+            g.dragX = (x + g.dragDx).coerceIn(24f * cu, w - 24f * cu)
+            g.dragY = (y + g.dragDy).coerceIn(min(90f * cu, h - 24f * cu), h - 24f * cu)
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            val id = g.dragId
+            if (id != null) {
+                val left = csave()?.optBoolean("left_hand") == true
+                val px = if (left) w - g.dragX else g.dragX
+                xcmd("cb_settings", args("pad" to id, "x" to (px / w * 1000f).toInt(), "y" to (g.dragY / h * 1000f).toInt()))
+                g.dragId = null
+            }
+        }
+    }
+    invalidate()
+    return true
 }
 
 internal fun GameView.combatOverlay(): Boolean {
@@ -410,7 +481,8 @@ fun GameView.drawCombat(c: Canvas) {
     if (cbt.screen == "play") {
         combatStep()
         drawCombatMatch(c)
-    } else combatMenu(c)
+    } else if (cbt.screen == "layout") drawLayoutEditor(c)
+    else combatMenu(c)
 }
 
 private const val C_BG = 0xFF0A0F22.toInt()
@@ -523,6 +595,10 @@ private fun GameView.combatMenu(c: Canvas) {
                 note("Damage ${it.optInt("dmg")} · ${it.optDouble("rate")}/s · Mag ${it.optInt("mag")} · Range ${it.optInt("range")}")
                 note("Mastery level ${masteryLevel(kills)}  ($kills kills)")
             }
+            title("ATTACHMENT (main weapon)")
+            val atts = cat.getJSONArray("attachments").list()
+            grid(atts.map { it.getString("name") to (s.optString("attach") == it.getString("id")) }, 2) { equipC("attach", atts[it].getString("id")) }
+            atts.firstOrNull { it.getString("id") == s.optString("attach") }?.let { note(it.getString("desc")) }
             title("GRENADE")
             val nades = cat.getJSONArray("nades").list()
             grid(nades.map { it.getString("name") to (s.optString("nade") == it.getString("id")) }, 3) { equipC("nade", nades[it].getString("id")) }
@@ -578,6 +654,7 @@ private fun GameView.combatMenu(c: Canvas) {
             }
             title("BUTTON SIZE")
             grid(listOf("Small", "Normal", "Large").mapIndexed { i, n -> n to (s.optInt("buttons", 1) == i) }, 3) { setting("buttons", it) }
+            grid(listOf("✥ Move buttons" to false), 1, 42f * u) { g.screen = "layout"; g.dragId = null }
         }
         else -> {
             val help = listOf(

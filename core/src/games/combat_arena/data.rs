@@ -253,3 +253,20 @@ pub const WSKINS: &[(&str, &str, i64, i64)] = &[
 ];
 
 pub const NADES: &[(&str, &str)] = &[("frag", "Frag"), ("smoke", "Smoke"), ("flash", "Flash")];
+
+/// Attachments for the main weapon. All free: each one gives something and takes something.
+pub const ATTACHMENTS: &[(&str, &str, &str)] = &[
+    ("none", "No attachment", "Plain weapon"),
+    (
+        "scope",
+        "Scope",
+        "Tighter shots and longer range, fires a bit slower",
+    ),
+    ("mag", "Big magazine", "40% more bullets, slower reload"),
+    ("grip", "Grip", "Much less kick, slightly shorter range"),
+    (
+        "loader",
+        "Fast loader",
+        "Much faster reload, smaller magazine",
+    ),
+];

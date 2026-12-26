@@ -50,6 +50,8 @@ class RoomUi {
     var entry = ""
     var ip = ""
     var msg = ""
+    var votes: Map<String, Int> = emptyMap() // Combat Arena arena votes
+    var myVote = ""
     var hub: RoomHub? = null
     var client: RoomClient? = null
     var joining = false
@@ -247,6 +249,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "reject" -> { r.msg = m.optString("reason", "Rejected"); r.joining = false; r.offerWatch = r.msg.contains("already started") && !r.joinWatch; roomCleanup(false) }
         "closed" -> { if (r.role == 2) { roomEndStake(true); r.msg = "The host closed the room."; roomExitToMenu() } }
         "cv" -> combatRoomView(m)
+        "votes" -> { val o = m.optJSONObject("v"); if (o != null) r.votes = o.keys().asSequence().map { it.toString() }.associateWith { o.optInt(it) } }
         "start" -> if (isTableGame(m.optString("game", r.game))) roomTableOnStart(m) else if (m.optString("game") == "combat") { r.startEp = m.optInt("ep", r.startEp); r.game = "combat"; r.state = "playing"; if (!r.spectator) combatRoomBegin(m) } else { r.startEp = m.optInt("ep", r.startEp); r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.aeroMode = m.optString("mode", r.aeroMode); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
             val from = m.optInt("from"); val seat = r.seatIds.indexOf(from)
@@ -439,6 +442,7 @@ private fun GameView.roomCleanup(toMenu: Boolean) {
     try { r.hub?.close() } catch (e: Exception) {}
     try { r.client?.close() } catch (e: Exception) {}
     r.hub = null; r.client = null; r.playing = false; r.state = "idle"; r.dash = false; r.confirmLeave = false; r.joining = false; r.myOver = false
+    r.votes = emptyMap(); r.myVote = ""
     r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear(); r.life = 0; r.lifeOk = false; r.lifeAd = false; r.asks.clear(); r.rounds = emptyList(); r.champ = -1
     if (chs.roomMid > 0) { chs.roomMid = 0; chs.net = null; cmd("chess_menu", args("end" to true)) }
     if (toMenu) r.screen = "menu"
@@ -689,7 +693,7 @@ private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
         if (r.allowSpec) { textC(c, "👀 Spectators: Friends → Watch a room → same code (also after start)", cx, y, fit("👀 Spectators: Friends → Watch a room → same code (also after start)", 10.5f * u, w - 20f * u), th.muted); y += 18f * u }
     } else { textC(c, "Waiting for the host to start…", cx, y + 6f * u, 13f * u, th.muted); y += 30f * u }
     val listTop = y
-    val listBottom = h - 130f * u
+    val listBottom = h - (if (r.game == "combat") 170f else 130f) * u
     val vp = RectF(cx - bw / 2f, listTop, cx + bw / 2f, listBottom)
     val ps = r.players
     beginScroll(c, "roomlobby", vp, listTop + ps.size * 44f * u + 4f * u)
@@ -707,6 +711,12 @@ private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
     endScroll(c)
     textC(c, "${ps.size} player${if (ps.size == 1) "" else "s"} in the room", cx, listBottom + 14f * u, 11.5f * u, th.muted)
     var by = listBottom + 28f * u
+    if (r.game == "combat") {
+        val tally = combatVoteText()
+        val label = if (tally.isEmpty()) "🗺 Vote for an arena" else "🗺 $tally"
+        button(c, RectF(cx - bw / 2f, by - 6f * u, cx + bw / 2f, by + 28f * u), ellipsize(label, 12.5f * u, bw - 16f * u), th.surfaceBg, th.text, true, 12.5f * u) { combatVoteDialog() }
+        by += 40f * u
+    }
     if (r.role == 1) {
         if (r.game == "chess") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START BRACKET  (tap two players to swap)", th.accent, th.accentText, ps.size >= 2, 13f * u) { r.hub?.chessStartRound() }
         else if (isTableGame(r.game)) button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START  (${ps.count { it.connected }}/${tableSeatMax(r.game)} players, min 2)", th.accent, th.accentText, ps.count { it.connected } >= 2, 15f * u) { roomStartTable() }

@@ -486,3 +486,20 @@ fn friends_get_events_from_skipped_frames() {
         .any(|e| e[0] == "jump"));
     assert!(r.remote_views()[0].1["ev"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn attachments_trade_one_thing_for_another() {
+    let mut c = cfg(Mode::Tdm, "harbor", 4);
+    let plain = Run::new(&c).f[0].gun().mag();
+    c.loadout.attach = 2;
+    let mut r = Run::new(&c);
+    assert!(r.f[0].gun().mag() > plain);
+    assert_eq!(r.f[0].gun().ammo, r.f[0].gun().mag());
+    // refilled with the same attachment after respawn
+    r.f[0].protect = 0.0;
+    r.test_hit(0, 999.0, 4);
+    play(&mut r, 3.1, &Input::default());
+    assert_eq!(r.f[0].gun().att, 2);
+    c.loadout.attach = 4;
+    assert!(Run::new(&c).f[0].gun().mag() < plain);
+}

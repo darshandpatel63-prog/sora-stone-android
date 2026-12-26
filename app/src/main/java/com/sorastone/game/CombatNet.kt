@@ -1,5 +1,6 @@
 package com.sorastone.game
 
+import android.app.AlertDialog
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -16,9 +17,40 @@ private const val SEND_MS = 33L
 internal fun GameView.combatRoomHello() {
     val s = csave() ?: return
     val lo = JSONObject()
-    for (k in arrayOf("primary", "nade", "skill", "pet", "skin", "wskin")) lo.put(k, s.optString(k))
+    for (k in arrayOf("primary", "attach", "nade", "skill", "pet", "skin", "wskin")) lo.put(k, s.optString(k))
     lo.put("passives", s.optJSONArray("passives") ?: JSONArray())
     room.client?.send(JSONObject().put("t", "cl").put("lo", lo))
+}
+
+/** Lobby: pick the arena you would like; the most wanted one is played. */
+internal fun GameView.combatVoteDialog() {
+    val maps = ccat()?.optJSONArray("maps") ?: return
+    val names = Array(maps.length()) { maps.getJSONObject(it).optString("name") }
+    try {
+        AlertDialog.Builder(context).setTitle("Vote for an arena")
+            .setItems(names) { _, i ->
+                val id = maps.getJSONObject(i).optString("id")
+                room.myVote = id
+                roomSend(JSONObject().put("t", "mv").put("map", id))
+                invalidate()
+            }.show()
+    } catch (e: Exception) {}
+}
+
+/** The arena with most votes; the host's own choice wins a tie or when nobody voted. */
+private fun GameView.combatVotedMap(): String {
+    val mine = csave()?.optString("map") ?: ""
+    val votes = room.hub?.mapVotes() ?: return mine
+    val best = votes.values.maxOrNull() ?: return mine
+    val top = votes.filterValues { it == best }.keys
+    return if (mine in top) mine else top.sorted().first()
+}
+
+internal fun GameView.combatVoteText(): String {
+    val maps = ccat()?.optJSONArray("maps") ?: return ""
+    val names = HashMap<String, String>()
+    for (i in 0 until maps.length()) maps.getJSONObject(i).let { names[it.optString("id")] = it.optString("name") }
+    return room.votes.entries.sortedByDescending { it.value }.joinToString("  ·  ") { "${names[it.key] ?: it.key} ${it.value}" }
 }
 
 /** Host pressed START in the lobby. */
@@ -33,7 +65,7 @@ internal fun GameView.combatRoomStart() {
         val name = r.players.first { it.id == id }.name
         guests.put(JSONObject().put("name", name).put("lo", hub.combatLoadout(id)))
     }
-    val out = xcmd("cb_room_new", args("mode" to r.aeroMode, "name" to r.name, "guests" to guests)).optJSONObject("cb")
+    val out = xcmd("cb_room_new", args("mode" to r.aeroMode, "name" to r.name, "guests" to guests, "map" to combatVotedMap())).optJSONObject("cb")
     val view = out?.optJSONObject("view")
     if (view == null) { notice = "Could not start the match"; noticeAt = t; return }
     cbt.hostView = view
