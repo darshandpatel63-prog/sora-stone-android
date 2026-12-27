@@ -1253,7 +1253,7 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
             fillP.shader = null
             fillP.color = if ((sq % 8 + sq / 8) % 2 == 1) cth.light else cth.dark
             c.drawRect(rr, fillP)
-            if (sq == lf || sq == lt) { fillP.color = al(cSpaceColors.CYAN, 0.38f); c.drawRect(rr, fillP) }
+            if (sq == lf || sq == lt) { fillP.color = al(cth.accent, 0.38f); c.drawRect(rr, fillP) }
             val v = cells.getInt(sq)
             if (v != 0) drawChessPiece(c, kotlin.math.abs(v), v > 0, rr.centerX(), rr.centerY(), cs8 * 0.92f, pset)
         }
