@@ -215,6 +215,9 @@ Host picks in Friends → Create room → AeroFlock race:
 ## ⚔ Combat Arena (નવું)
 Code થી જ બનેલી 2D action game: Team Deathmatch, Free For All, Battle Royale (offline, bots) અને Training.
 Plan અને કેટલું બન્યું છે તે: `docs/COMBAT_ARENA_SPEC.md`. મિત્રો સાથે: Friends → Create room → Combat Arena (2–8 ખેલાડી, એક જ Wi-Fi કે hotspot). ફોન પર test બાકી છે.
+
+- **Spectator:** room code વડે Friends → Watch a room. વધુમાં વધુ 4 જણ; ◀ ▶ થી ખેલાડી બદલો.
+- **Replay:** result screen પર "Replay last moments" (છેલ્લા 8 સેકન્ડ, ફક્ત memory માં).
 - બટન ગમે ત્યાં ખસેડો (Style → Move buttons), 4 attachments, room માં arena vote
 
 - લાલ FIRE બટન (પકડો = auto-aim, ખેંચો = જાતે નિશાન), respawn countdown, લાલ/વાદળી/સફેદ બોર્ડર

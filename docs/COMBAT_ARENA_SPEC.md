@@ -17,8 +17,10 @@
 | 4 Skills, pets, cosmetics | Built: 4 skills, 5 passives (pick 2), 4 pets, skins, weapon colours, mastery counter |
 | 7 Battle Royale | Offline: 14-16 fighters, Solo/Duo/Squad with knock-down and revive, loot, shrinking zone, watch after elimination |
 | 5 LAN (Friends rooms) | Built, not yet tested on phones: 2-8 players over Wi-Fi/hotspot, host-authoritative, TCP; team, co-op and free-for-all; bots fill and take over when a friend leaves |
-| 6, 8 Hotspot proof, 100+100 spectators | Not built (no spectators in Combat Arena rooms; no bets) |
-| Also not built | Slopes, replay |
+| 6 Spectators | Built, not yet tested on phones: up to 4 per room, can join mid-match, follow any fighter; no bets |
+| 8 Hotspot proof, 100+100 spectators | Not built |
+| Replay | Built: last 8 s on the result screen, kept in memory only |
+| Also not built | Slopes |
 | Added 27 December 2026 | Free button placement (Style → Move buttons), four free attachments with trade-offs, arena vote in friends rooms |
 
 ### Play-test changes (26 December 2026)

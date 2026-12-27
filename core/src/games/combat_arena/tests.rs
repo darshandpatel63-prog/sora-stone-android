@@ -503,3 +503,14 @@ fn attachments_trade_one_thing_for_another() {
     c.loadout.attach = 4;
     assert!(Run::new(&c).f[0].gun().mag() < plain);
 }
+
+#[test]
+fn spectators_get_the_screen_of_any_fighter() {
+    let mut r = Run::new(&room_cfg(Mode::Ffa, 1, false));
+    r.step(DT, &Input::default());
+    let (friends, watched) = r.remote_and_watch_views(&[0, 2, 2, 999]);
+    assert_eq!(friends.len(), 1);
+    let seats: Vec<usize> = watched.iter().map(|w| w.0).collect();
+    assert_eq!(seats, vec![0, 2]);
+    assert_eq!(watched[1].1["you"], 2);
+}

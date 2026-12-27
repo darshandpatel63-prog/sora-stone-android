@@ -801,6 +801,16 @@ impl Run {
     /// Screens for every friend still playing, with everything since the last call.
     /// Call after the host's own view has been taken.
     pub fn remote_views(&mut self) -> Vec<(usize, Value)> {
+        self.remote_and_watch_views(&[]).0
+    }
+
+    /// [`Run::remote_views`] plus the screens of the fighters that spectators follow.
+    /// Watching a fighter never changes the match.
+    #[allow(clippy::type_complexity)]
+    pub fn remote_and_watch_views(
+        &mut self,
+        watch: &[usize],
+    ) -> (Vec<(usize, Value)>, Vec<(usize, Value)>) {
         let mut all = std::mem::take(&mut self.backlog);
         all.append(&mut self.ev);
         self.ev = all;
@@ -810,8 +820,16 @@ impl Run {
             .filter(|&i| i > 0)
             .map(|i| (i, self.view_for(i)))
             .collect();
+        let mut seats: Vec<usize> = watch
+            .iter()
+            .copied()
+            .filter(|&i| i < self.f.len())
+            .collect();
+        seats.sort_unstable();
+        seats.dedup();
+        let watched = seats.into_iter().map(|i| (i, self.view_for(i))).collect();
         self.ev.clear();
-        out
+        (out, watched)
     }
 
     pub fn humans(&self) -> Vec<usize> {

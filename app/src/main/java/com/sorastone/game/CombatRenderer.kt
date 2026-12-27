@@ -705,7 +705,7 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
         textC(c, g.banner, w / 2f, h * if (me.optBoolean("alive")) 0.17f else 0.68f, fit(g.banner, 17f * k * pop, w * 0.7f, true), al(C_MINE, a), true)
     }
 
-    if (!g.done && !g.paused) drawControls(c, me)
+    if (!g.done && !g.paused) { if (g.net == 3) drawWatchBar(c, v) else drawControls(c, me) }
 
     // pause button (top, beside the minimap)
     val pr = RectF(w - 40f * k, 8f * k, w - 8f * k, 40f * k)
@@ -715,7 +715,7 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
 
     val alive = me.optBoolean("alive")
     val downed = me.optDouble("downed").toFloat()
-    if (alive && downed > 0f && !g.done) {
+    if (alive && downed > 0f && !g.done && g.net != 3) {
         textC(c, "KNOCKED DOWN · crawl to a team mate (${kotlin.math.ceil(downed.toDouble()).toInt()}s)", w / 2f, h * 0.28f, 14f * k, TEAM_B, true)
         val rv = me.optDouble("revive").toFloat()
         if (rv > 0f) bar(c, w / 2f - 80f * k, h * 0.32f, 160f * k, 8f * k, rv, 0xFF5CF29A.toInt())
@@ -723,7 +723,9 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
     if (!alive && !g.done && !v.optBoolean("over")) {
         val team = fighters.getJSONArray(v.optInt("you")).getInt(1)
         val mates = (0 until fighters.length()).any { fighters.getJSONArray(it).let { f -> f.getInt(1) == team && f.getInt(6) and 1 != 0 } }
-        if (mode == "br" && mates) {
+        if (mode == "br" && g.net == 3) {
+            textC(c, "${g.names.getOrElse(v.optInt("you")) { "" }} is out · tap Next", w / 2f, h * 0.28f, 14f * k, Color.WHITE, true)
+        } else if (mode == "br" && mates) {
             textC(c, "You are out · your squad is still fighting", w / 2f, h * 0.28f, 14f * k, Color.WHITE, true)
         } else if (mode == "br") {
             val watch = g.names.getOrElse(v.optInt("focus")) { "" }
@@ -733,7 +735,16 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, me: JSONObject, fighters:
         } else drawCountdown(c, me.optDouble("respawn").toFloat(), if (mode == "training") 1.5f else 3f)
     }
     if (g.paused && !g.done) drawPause(c)
-    if (g.done) drawResult(c)
+    if (g.done) { if (g.replaying) drawReplayBar(c) else drawResult(c) }
+}
+
+/** Spectator: whose screen this is, and buttons to follow someone else. */
+private fun GameView.drawWatchBar(c: Canvas, v: JSONObject) {
+    val k = cu
+    val name = "👀 " + cbt.names.getOrElse(v.optInt("you")) { "" }
+    textC(c, name, w / 2f, h - 48f * k, 13f * k, C_MINE, true)
+    button(c, RectF(14f * k, h - 52f * k, 124f * k, h - 12f * k), "◀ Prev", 0x66141B36, Color.WHITE, true, 14f * k) { combatWatchStep(-1) }
+    button(c, RectF(w - 124f * k, h - 52f * k, w - 14f * k, h - 12f * k), "Next ▶", 0x66141B36, Color.WHITE, true, 14f * k) { combatWatchStep(1) }
 }
 
 /** Big ring above the spawn spot with the seconds left. */
@@ -808,8 +819,8 @@ private fun GameView.drawPause(c: Canvas) {
     button(c, a, "▶ Resume", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 17f * k) { cbt.paused = false; cbt.lastT = t }
     val b = RectF(a.left, a.bottom + 12f * k, a.right, a.bottom + 56f * k)
     val net = cbt.net
-    val quit = when (net) { 1 -> "End match for everyone"; 2 -> "Leave match"; else -> "Quit match (no reward)" }
-    button(c, b, quit, 0x40FFFFFF, Color.WHITE, true, 14f * k) { if (net != 0) combatRoomBack() else combatQuit() }
+    val quit = when (net) { 1 -> "End match for everyone"; 2 -> "Leave match"; 3 -> "Stop watching"; else -> "Quit match (no reward)" }
+    button(c, b, quit, 0x40FFFFFF, Color.WHITE, true, 14f * k) { if (net == 3) { combatRoomClose(); roomLeave() } else if (net != 0) combatRoomBack() else combatQuit() }
 }
 
 private fun GameView.drawResult(c: Canvas) {
@@ -818,6 +829,7 @@ private fun GameView.drawResult(c: Canvas) {
     box(c, 0f, 0f, w, h, 0xE0070B1A.toInt())
     val r = g.last
     val title = when {
+        g.net == 3 -> "MATCH OVER · ${g.names.getOrElse(g.v?.optInt("you") ?: 0) { "" }}"
         r == null -> "MATCH ENDED"
         r.optString("mode") == "br" -> if (r.optBoolean("win")) "🏆 LAST ONE STANDING" else "PLACE #${r.optInt("place")} / ${r.optInt("players")}"
         r.optBoolean("draw") -> "DRAW"
@@ -832,7 +844,7 @@ private fun GameView.drawResult(c: Canvas) {
             "Damage" to r.optInt("damage").toString(),
             "Best streak" to r.optInt("streak").toString(),
             "MVP" to r.optString("mvp"),
-            "Coins" to "+${r.optInt("coins")} 🪙",
+            "Coins" to if (g.net == 3) "—" else "+${r.optInt("coins")} 🪙",
         )
         for ((i, row) in rows.withIndex()) {
             val y = h * 0.26f + i * 24f * k
@@ -843,7 +855,7 @@ private fun GameView.drawResult(c: Canvas) {
         if (board != null) {
             textL(c, "Fighter", w * 0.55f, h * 0.1f, 11f * k, 0xFF93A0C8.toInt(), true)
             textR(c, "K   D   Dmg", w * 0.94f, h * 0.1f, 11f * k, 0xFF93A0C8.toInt(), true)
-            val step = min(19f * k, h * 0.7f / max(1, board.length()))
+            val step = min(19f * k, h * 0.62f / max(1, board.length()))
             for (i in 0 until board.length()) {
                 val b = board.getJSONArray(i)
                 val y = h * 0.16f + i * step
@@ -854,6 +866,7 @@ private fun GameView.drawResult(c: Canvas) {
             }
         }
     }
+    if (g.rec.size >= 20) button(c, RectF(w * 0.55f, h - 56f * k, w * 0.94f, h - 14f * k), "⏪ Replay last moments", 0x40FFFFFF, Color.WHITE, true, 14f * k) { combatReplayStart() }
     val again = RectF(w * 0.08f, h - 56f * k, w * 0.27f, h - 14f * k)
     val menu = RectF(w * 0.29f, h - 56f * k, w * 0.46f, h - 14f * k)
     if (g.net != 0) button(c, RectF(again.left, again.top, menu.right, menu.bottom), "Back to room", 0xFF63E6FF.toInt(), 0xFF06101F.toInt(), true, 15f * k) { combatRoomBack() }

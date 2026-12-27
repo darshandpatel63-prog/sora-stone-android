@@ -188,6 +188,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     private val cInputs = HashMap<Int, JSONObject>() // guarded by itself
     private val cLoadouts = ConcurrentHashMap<Int, JSONObject>()
     private val cVotes = ConcurrentHashMap<Int, String>()
+    private val cWatch = ConcurrentHashMap<Int, Int>() // Combat Arena spectator -> followed seat
     private val cQuit = java.util.Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val conns = ConcurrentHashMap<Int, Conn>()
     private val specs = ConcurrentHashMap<Int, String>()
@@ -246,6 +247,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 else if (h.optString("t") != "hello" || h.optInt("v") != VERSION) reason = "Version mismatch"
                 else if (h.optString("token") != token) { failures++; if (failures >= 20) { lockUntil = now + 30_000L; failures = 0 }; reason = "Wrong code" }
                 else if (h.optString("role") == "watch" && !settings.spectators) reason = "Spectators are not allowed in this room"
+                else if (h.optString("role") == "watch" && settings.game == "combat" && specs.size >= COMBAT_SPECTATORS) reason = "All spectator places are taken"
                 else if (h.optString("role") != "watch" && state != "lobby") reason = "Room already started"
                 else if (h.optString("role") != "watch" && players.size >= settings.maxPlayers) reason = "Room is full"
                 else if (conns.size >= 149) reason = "Room is full"
@@ -275,6 +277,8 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 if (lastStart.isNotEmpty()) c.send(lastStart)
                 try { onLocal(JSONObject().put("t", "need_view").put("id", id)) } catch (e: Exception) {}
             }
+            // a combat spectator who arrives late needs the arena of the running match
+            if (watch && state == "playing" && settings.game == "combat" && lastStart.isNotEmpty()) c.send(lastStart)
             reader(c)
         } catch (e: Exception) { try { s.close() } catch (x: Exception) {} }
     }
@@ -299,7 +303,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 handle(c.id, m)
             }
         } catch (e: Exception) { /* dropped */ }
-        c.close(); conns.remove(c.id); specs.remove(c.id)
+        c.close(); conns.remove(c.id); specs.remove(c.id); cWatch.remove(c.id)
         bracket?.matchOf(c.id)?.let { m -> sendTo(if (m.a == c.id) m.b else m.a, JSONObject().put("t", "cx").put("m", JSONObject().put("t", "bye"))) }
         players[c.id]?.connected = false
         broadcastRoster()
@@ -366,6 +370,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 if (map.length in 1..20) { cVotes[from] = map; broadcastVotes() }
             }
             "cq" -> if (p != null) cQuit.add(from)
+            "cw" -> if (specs.containsKey(from) && settings.game == "combat") cWatch[from] = m.optInt("i").coerceIn(0, 63)
             "ci" -> if (p != null && state == "playing" && settings.game == "combat") synchronized(cInputs) {
                 // newest buttons win; presses are kept until the host has used them
                 val acts = cInputs[from]?.optJSONArray("a") ?: JSONArray()
@@ -400,6 +405,9 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     }
 
     /** True when this friend left the match or the room. */
+    /** Combat Arena spectators that are still here, with the seat each one follows. */
+    fun combatWatches(): Map<Int, Int> = spectatorIds().associateWith { cWatch[it] ?: 0 }
+
     fun combatGone(id: Int): Boolean = id in cQuit || !isConnected(id)
 
     /** A screen for one friend. Old screens are worthless, so a slow phone simply skips some. */
@@ -578,6 +586,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         aps.clear()
         synchronized(cInputs) { cInputs.clear() }
         cQuit.clear()
+        cWatch.clear()
         epoch++
         val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("mode", settings.aeroMode).put("round", tRound).put("seed", (now and 0x3fffffffL).toInt() or 1).put("ep", epoch)
         if (extra != null) {
@@ -669,7 +678,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         try { server?.close() } catch (e: Exception) {}
     }
 
-    companion object { const val PORT = 48124; const val VERSION = 1; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L }
+    companion object { const val PORT = 48124; const val VERSION = 1; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L; const val COMBAT_SPECTATORS = 4 }
 }
 
 /** Joiner side: one socket to the hub. */

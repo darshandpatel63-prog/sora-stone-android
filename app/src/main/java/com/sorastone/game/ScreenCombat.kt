@@ -52,8 +52,18 @@ class CombatUi {
     val acts = ArrayList<String>()
     var wasAlive = true
 
-    // friends match: 0 = against bots, 1 = I host, 2 = I joined
+    // friends match: 0 = against bots, 1 = I host, 2 = I joined, 3 = I only watch
     var net = 0
+    var watchSeat = 0
+
+    // replay of the last seconds (kept only in memory, never saved or sent)
+    val rec = ArrayDeque<ReplayFrame>()
+    val recEv = ArrayList<Any>()
+    var recAt = 0L
+    var replaying = false
+    var replayPos = 0f
+    var replayNext = 0
+    var replayEnd: JSONObject? = null
     var seatIds: List<Int> = emptyList()
     var hostView: JSONObject? = null
     var target: FloatArray? = null
@@ -127,6 +137,7 @@ private fun GameView.combatStart() {
     g.last = null
     g.done = false; g.overAt = 0L; g.paused = false
     g.releaseAll()
+    g.replayClear()
     g.wasAlive = true
     g.fx.clear(); g.feed.clear()
     g.camSet = false; g.shake = 0f; g.hurtAt = 0L; g.hitMarkAt = 0L
@@ -160,7 +171,7 @@ private fun GameView.combatFinish() {
         g.last = g.v?.optJSONObject("result")
         combatRoomFinished()
     }
-    if (g.last?.optBoolean("win") == true) sfx.play("celebrate")
+    if (g.net != 3 && g.last?.optBoolean("win") == true) sfx.play("celebrate")
 }
 
 private fun GameView.combatToMenu() {
@@ -174,7 +185,8 @@ private fun GameView.combatToMenu() {
 fun GameView.combatBack(): Boolean {
     val g = cbt
     if (g.screen == "play") {
-        if (g.done) { if (g.net != 0) combatRoomBack() else combatToMenu() } else { g.paused = !g.paused; g.releaseAll() }
+        if (g.replaying) combatReplayStop()
+        else if (g.done) { if (g.net != 0) combatRoomBack() else combatToMenu() } else { g.paused = !g.paused; g.releaseAll() }
         return true
     }
     if (g.screen == "layout") { g.screen = "menu"; g.dragId = null; return true }
@@ -311,6 +323,7 @@ fun GameView.combatTouch(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) g.releaseAll()
             if (y > h) return true // banner strip
             hits.lastOrNull { it.r.contains(x, y) }?.let { sfx.play("tap"); it.tap(); invalidate(); return true }
+            if (g.net == 3) return true // a spectator has no controls
             val pad = combatPads().firstOrNull { hypot(x - it.x, y - it.y) <= it.r * 1.15f }
             if (pad != null && pad.id == "fire") {
                 // the fire finger owns the aim; a floating aim finger gives way
@@ -361,7 +374,14 @@ internal fun GameView.combatStep() {
     val g = cbt
     val dt = (t - g.lastT).coerceIn(0L, 50L)
     g.lastT = t
+    if (g.replaying) { combatReplayStep(dt); return }
     if (g.done) return
+    if (g.net == 3) {
+        combatSmooth(dt)
+        combatRecord()
+        combatOver()
+        return
+    }
     // wait for the rotation to finish before the match starts moving
     // (a friends match never stops: the others are still playing)
     if (g.net == 0 && (g.paused || overlayBlocking() || (w < fullH && t - g.startAt < 1500L))) return
@@ -384,6 +404,13 @@ internal fun GameView.combatStep() {
         g.v = nv
         combatEvents(nv.optJSONArray("ev"))
     } else combatRoomStep(dt, inp)
+    combatRecord()
+    combatOver()
+}
+
+/** A finished match stays on screen for a moment before the result. */
+private fun GameView.combatOver() {
+    val g = cbt
     if (g.v?.optBoolean("over") == true) {
         if (g.overAt == 0L) g.overAt = t
         if (t - g.overAt > 1400L) combatFinish()
@@ -402,6 +429,9 @@ private fun GameView.burst(x: Float, y: Float, color: Int, n: Int, speed: Float,
 internal fun GameView.combatEvents(ev: JSONArray?) {
     if (ev == null) return
     val g = cbt
+    if (!g.replaying) for (i in 0 until ev.length()) if (g.recEv.size < 80) g.recEv.add(ev.get(i))
+    // "you" messages are wrong for someone who only watches
+    val spec = g.net == 3
     val focus = g.v?.optJSONArray("f")?.optJSONArray(g.v?.optInt("focus") ?: 0)
     val fx = focus?.optDouble(2)?.toFloat() ?: 0f
     val shakeOn = !reduced && csave()?.optBoolean("shake", true) != false
@@ -442,8 +472,8 @@ internal fun GameView.combatEvents(ev: JSONArray?) {
                 burst(x, y, 0xFFFFD166.toInt(), 14, 150f, 2.5f)
                 if (kotlin.math.abs(x - fx) < 600f) { sfx.play("cb_boom"); if (shakeOn) g.shake = max(g.shake, 9f) }
             }
-            "down" -> { if (e.getBoolean(3)) { g.banner = "You are knocked down!"; g.bannerAt = t }; sfx.play("cb_thud") }
-            "revive" -> { sfx.play("rn_power"); if (e.getBoolean(3)) { g.banner = "Revived!"; g.bannerAt = t } }
+            "down" -> { if (!spec && e.getBoolean(3)) { g.banner = "You are knocked down!"; g.bannerAt = t }; sfx.play("cb_thud") }
+            "revive" -> { sfx.play("rn_power"); if (!spec && e.getBoolean(3)) { g.banner = "Revived!"; g.bannerAt = t } }
             "flash" -> { g.fx.add(CombatFx(1, e.getDouble(1).toFloat(), e.getDouble(2).toFloat(), 0f, 0f, t, 300L, Color.WHITE, 190f)); sfx.play("cb_boom") }
             "smoke" -> sfx.play("rn_slide")
             "thud" -> { burst(e.getDouble(1).toFloat(), e.getDouble(2).toFloat() - 30f, Color.WHITE, 8, 140f, 2.4f); sfx.play("cb_thud") }
@@ -467,7 +497,7 @@ internal fun GameView.combatEvents(ev: JSONArray?) {
                 while (g.feed.size > 4) g.feed.removeAt(0)
                 burst(e.getDouble(7).toFloat(), e.getDouble(8).toFloat() - 24f, 0xFFE8ECFF.toInt(), 16, 130f, 3f)
                 if (e.getBoolean(5)) { g.banner = if (head) "HEADSHOT ELIMINATION" else "ELIMINATED $victim"; g.bannerAt = t; sfx.play("cb_kill") }
-                if (e.getBoolean(6)) { g.banner = if (who.isEmpty()) "You fell" else "Eliminated by $who"; g.bannerAt = t }
+                if (!spec && e.getBoolean(6)) { g.banner = if (who.isEmpty()) "You fell" else "Eliminated by $who"; g.bannerAt = t }
             }
             "zone" -> { g.banner = "⚠ Safe zone is shrinking"; g.bannerAt = t; sfx.play("cb_zone") }
         }

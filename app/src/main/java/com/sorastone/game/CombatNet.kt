@@ -79,12 +79,14 @@ internal fun GameView.combatRoomBegin(m: JSONObject) {
     val r = room
     val seats = m.optJSONArray("seat_ids") ?: return
     val ids = (0 until seats.length()).map { seats.getInt(it) }
-    val seat = ids.indexOf(r.myId)
+    val seat = if (r.spectator) 0 else ids.indexOf(r.myId)
     val map = m.optJSONObject("map")
     val names = m.optJSONArray("names")
     if (seat < 0 || map == null || names == null) return
     val g = cbt
-    g.net = if (r.hub != null) 1 else 2
+    g.net = if (r.hub != null) 1 else if (r.spectator) 3 else 2
+    g.watchSeat = 0
+    g.replayClear()
     g.seatIds = ids
     g.map = map
     g.names = (0 until names.length()).map { names.getString(it) }
@@ -97,9 +99,9 @@ internal fun GameView.combatRoomBegin(m: JSONObject) {
     g.fx.clear(); g.feed.clear()
     g.camSet = false; g.shake = 0f; g.hurtAt = 0L; g.hitMarkAt = 0L
     g.lastT = t; g.startAt = t; g.lastSent = 0L
-    g.banner = "FRIENDS MATCH"; g.bannerAt = t
+    g.banner = if (g.net == 3) "YOU ARE WATCHING" else "FRIENDS MATCH"; g.bannerAt = t
     g.screen = "play"
-    r.playing = true; r.watch = false; r.dash = false; r.confirmLeave = false
+    r.playing = !r.spectator; r.watch = r.spectator; r.dash = false; r.confirmLeave = false
     ui = "combat"
     sfx.play("start")
 }
@@ -120,14 +122,20 @@ internal fun GameView.combatRoomStep(dt: Long, inp: JSONObject) {
         }
         val over = g.v?.optBoolean("over") == true
         val send = t - g.lastSent >= SEND_MS
+        val watches = if (send) hub.combatWatches() else emptyMap()
+        if (watches.isNotEmpty()) inp.put("watch", JSONArray(watches.values.distinct()))
         inp.put("r", remote).put("drop", drop).put("all", send)
         if (over) return
         val nv = game.sim("combat", dt.toInt(), inp.toString())
         if (!nv.has("f")) return
         // the moment the match ends everybody must get the last screen
         val ended = nv.optBoolean("over")
-        var others = nv.optJSONArray("vs")
-        if (ended && others == null) others = game.sim("combat", 0, JSONObject().put("all", true).toString()).optJSONArray("vs")
+        var all = nv
+        if (ended && !nv.has("vs")) {
+            val ask = JSONObject().put("all", true).put("watch", JSONArray(hub.combatWatches().values.distinct()))
+            all = game.sim("combat", 0, ask.toString())
+        }
+        val others = all.optJSONArray("vs")
         if (others != null) {
             g.lastSent = t
             for (i in 0 until others.length()) {
@@ -135,8 +143,16 @@ internal fun GameView.combatRoomStep(dt: Long, inp: JSONObject) {
                 val id = g.seatIds.getOrNull(pair.getInt(0)) ?: continue
                 hub.sendView(id, JSONObject().put("t", "cv").put("v", pair.getJSONObject(1)).toString(), ended)
             }
+            val ws = all.optJSONArray("ws")
+            if (ws != null) for ((id, followed) in hub.combatWatches()) {
+                for (i in 0 until ws.length()) {
+                    val pair = ws.getJSONArray(i)
+                    if (pair.getInt(0) == followed) hub.sendView(id, JSONObject().put("t", "cv").put("v", pair.getJSONObject(1)).toString(), ended)
+                }
+            }
         }
         nv.remove("vs")
+        nv.remove("ws")
         g.v = nv
         combatEvents(nv.optJSONArray("ev"))
     } else {
@@ -153,9 +169,16 @@ internal fun GameView.combatRoomStep(dt: Long, inp: JSONObject) {
 /** A new screen from the host (friend's phone). */
 internal fun GameView.combatRoomView(m: JSONObject) {
     val g = cbt
-    if (g.net != 2 || !room.playing || g.done) return
+    if (!(g.net == 2 && room.playing || g.net == 3) || g.done) return
     val nv = m.optJSONObject("v") ?: return
     if (!nv.has("f")) return
+    combatGlide(nv)
+    combatEvents(nv.optJSONArray("ev"))
+}
+
+/** Show a newer screen, letting fighters glide from where they are drawn now. */
+internal fun GameView.combatGlide(nv: JSONObject) {
+    val g = cbt
     // keep what is on screen so fighters glide to their new places
     val old = g.v?.optJSONArray("f")
     val f = nv.getJSONArray("f")
@@ -171,11 +194,10 @@ internal fun GameView.combatRoomView(m: JSONObject) {
     }
     g.target = target
     g.v = nv
-    combatEvents(nv.optJSONArray("ev"))
 }
 
 /** Between two screens from the host: move fighters and bullets a little every frame. */
-private fun GameView.combatSmooth(dt: Long) {
+internal fun GameView.combatSmooth(dt: Long) {
     val g = cbt
     val v = g.v ?: return
     val target = g.target ?: return
@@ -211,11 +233,12 @@ internal fun GameView.combatRoomBack() {
         if (!g.done) xcmd("cb_finish")
         val hub = r.hub
         if (g.done) hub?.reset() else hub?.abortCombat()
-    } else if (!g.done) {
+    } else if (g.net == 2 && !g.done) {
         r.client?.send(JSONObject().put("t", "cq"))
     }
+    val watched = g.net == 3
     combatRoomClose()
-    r.playing = false; r.dash = false; r.screen = "lobby"
+    r.playing = false; r.dash = false; r.screen = if (watched) "spectate" else "lobby"
     ui = "room"
     xcmd("cb_break")
 }
@@ -226,6 +249,23 @@ internal fun GameView.combatRoomClose() {
     if (g.net == 1 && !g.done) xcmd("cb_finish")
     if (g.net != 0) {
         g.net = 0; g.screen = "menu"; g.v = null; g.hostView = null; g.target = null; g.paused = false
+        g.replayClear()
         g.releaseAll()
     }
+}
+
+/** Spectator: follow the next (or previous) fighter who is still standing. */
+internal fun GameView.combatWatchStep(d: Int) {
+    val g = cbt
+    val f = g.v?.optJSONArray("f") ?: return
+    val n = f.length()
+    if (n == 0) return
+    var seat = g.watchSeat
+    for (step in 1..n) {
+        seat = ((seat + d) % n + n) % n
+        if (f.getJSONArray(seat).getInt(6) and 1 != 0) break
+    }
+    g.watchSeat = seat
+    g.camSet = false
+    room.client?.send(JSONObject().put("t", "cw").put("i", seat))
 }

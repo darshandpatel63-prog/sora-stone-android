@@ -165,12 +165,25 @@ impl Session {
                     r.step(dt, &CInput::from_json(&v));
                     let mut view = r.view();
                     if v.get("all").and_then(|x| x.as_bool()) == Some(true) {
-                        let others: Vec<Value> = r
-                            .remote_views()
-                            .into_iter()
-                            .map(|(i, v)| json!([i, v]))
-                            .collect();
-                        view["vs"] = json!(others);
+                        let watch: Vec<usize> = v
+                            .get("watch")
+                            .and_then(|x| x.as_array())
+                            .map(|l| {
+                                l.iter()
+                                    .take(32)
+                                    .filter_map(|x| x.as_u64())
+                                    .map(|x| x as usize)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let (others, watched) = r.remote_and_watch_views(&watch);
+                        let pairs = |l: Vec<(usize, Value)>| {
+                            l.into_iter()
+                                .map(|(i, v)| json!([i, v]))
+                                .collect::<Vec<Value>>()
+                        };
+                        view["vs"] = json!(pairs(others));
+                        view["ws"] = json!(pairs(watched));
                     }
                     view.to_string()
                 }

@@ -191,13 +191,13 @@ private fun GameView.startHost() {
     if (ip == null) { r.msg = "Not on a local network. Join a Wi-Fi or switch on a hotspot first."; return }
     r.ip = ip
     r.token = String.format("%04d", (System.nanoTime() % 10000L).toInt().let { if (it < 0) -it else it })
-    // Combat Arena rooms: no bet (teams have no single winner) and no spectators yet
+    // Combat Arena rooms: no bet (teams have no single winner)
     val combat = r.game == "combat"
     r.stakeC = if (combat) 0 else ROOM_STAKE_C[r.setC]; r.stakeD = if (combat) 0 else ROOM_STAKE_D[r.setD]
     val (wc, wd) = wallet()
     if (wc < r.stakeC || wd < r.stakeD) { r.msg = "You need ${stakeText(r.stakeC, r.stakeD)} for this stake (you have $wc 🪙 $wd 💎)."; return }
     val tbl0 = isTableGame(r.game)
-    val hub = RoomHub(r.token, RoomSettings(r.game, if (r.game == "chess") 0 else if (tbl0) 120 else r.durMin, r.allowSpec && !combat, CH_TC[ROOM_CHESS_TC[r.chTc]].second, CH_TC[ROOM_CHESS_TC[r.chTc]].third, r.stakeC, r.stakeD, if (tbl0) tableSeatMax(r.game) else if (combat) 8 else 100, r.aeroMode, r.aeroRounds), r.name) { m -> post { roomOnMsg(m) } }
+    val hub = RoomHub(r.token, RoomSettings(r.game, if (r.game == "chess") 0 else if (tbl0) 120 else r.durMin, r.allowSpec, CH_TC[ROOM_CHESS_TC[r.chTc]].second, CH_TC[ROOM_CHESS_TC[r.chTc]].third, r.stakeC, r.stakeD, if (tbl0) tableSeatMax(r.game) else if (combat) 8 else 100, r.aeroMode, r.aeroRounds), r.name) { m -> post { roomOnMsg(m) } }
     if (!hub.open()) { r.msg = "Could not open a room on this network."; return }
     r.chBase = CH_TC[ROOM_CHESS_TC[r.chTc]].second; r.chInc = CH_TC[ROOM_CHESS_TC[r.chTc]].third; r.rounds = emptyList(); r.champ = -1; r.swapSel = -1
     r.hub = hub; r.role = 1; r.spectator = false; r.myId = 0; r.state = "lobby"; r.players = listOf(RPlayer(0, r.name)); r.screen = "lobby"; r.msg = ""
@@ -250,7 +250,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "closed" -> { if (r.role == 2) { roomEndStake(true); r.msg = "The host closed the room."; roomExitToMenu() } }
         "cv" -> combatRoomView(m)
         "votes" -> { val o = m.optJSONObject("v"); if (o != null) r.votes = o.keys().asSequence().map { it.toString() }.associateWith { o.optInt(it) } }
-        "start" -> if (isTableGame(m.optString("game", r.game))) roomTableOnStart(m) else if (m.optString("game") == "combat") { r.startEp = m.optInt("ep", r.startEp); r.game = "combat"; r.state = "playing"; if (!r.spectator) combatRoomBegin(m) } else { r.startEp = m.optInt("ep", r.startEp); r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.aeroMode = m.optString("mode", r.aeroMode); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
+        "start" -> if (isTableGame(m.optString("game", r.game))) roomTableOnStart(m) else if (m.optString("game") == "combat") { r.startEp = m.optInt("ep", r.startEp); r.game = "combat"; r.state = "playing"; combatRoomBegin(m) } else { r.startEp = m.optInt("ep", r.startEp); r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.aeroMode = m.optString("mode", r.aeroMode); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
             val from = m.optInt("from"); val seat = r.seatIds.indexOf(from)
             if (seat < 0 || !tableHostApply(seat, m.optJSONObject("a") ?: JSONObject())) roomTableSendTo(from, null)
@@ -300,10 +300,11 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             r.remMs = m.getLong("remMs"); r.remAt = SystemClock.uptimeMillis()
             if (st == "lobby" && isTableGame(r.game) && r.tableUp) { r.tableUp = false; if (r.hub != null) xcmd("tb_drop", args("slot" to "room")) }
             if (st == "lobby" && r.spectator && ui == "table") { ui = "room"; r.screen = "spectate"; r.tableUp = false }
+            if (st == "lobby" && r.spectator && ui == "combat") { combatRoomClose(); ui = "room"; r.screen = "spectate" }
             if (st == "lobby" && r.playing) { combatRoomClose(); r.playing = false; r.dash = false; r.myOver = false; r.deadPrompt = false; r.watch = false; r.picker = false; r.state = "lobby"; r.screen = "lobby"; leaveGameUi(); ui = "room"; r.snaps.clear() }
             if (st == "lobby" && !r.spectator && !r.stakeActive && (r.stakeC > 0 || r.stakeD > 0) && r.state != "idle") { if (!roomLockStake()) { r.msg = "Not enough to stake again."; roomExitToMenu() } }
             if (r.game == "chess" && st == "lobby" && r.screen == "bracket" && !r.spectator) { r.screen = "lobby"; r.rounds = emptyList(); r.champ = -1 }
-            if (r.watch && r.state != "idle" && r.game != "chess") roomAutoWatch()
+            if (r.watch && r.state != "idle" && r.game != "chess" && r.game != "combat") roomAutoWatch()
             r.state = st
             if (r.playing && st == "playing") roomReport(false)
         }
@@ -613,9 +614,9 @@ fun GameView.drawRoom(c: Canvas) {
                 for ((i, mo) in RUNNER_MODES.withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
                 y += RUNNER_MODES.size * 44f * u + 8f * u
             }
+            rChip(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u), if (r.allowSpec) "👀 Spectators: allowed" else "👀 Spectators: not allowed", r.allowSpec) { r.allowSpec = !r.allowSpec }
+            y += 54f * u
             if (r.game != "combat") {
-                rChip(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u), if (r.allowSpec) "👀 Spectators: allowed" else "👀 Spectators: not allowed", r.allowSpec) { r.allowSpec = !r.allowSpec }
-                y += 54f * u
                 textL(c, "BET — winner takes the pot", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
                 val sw5 = (bw - 4f * 6f * u) / 5f
                 for ((i, v) in ROOM_STAKE_C.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (sw5 + 6f * u), y, cx - bw / 2f + i * (sw5 + 6f * u) + sw5, y + 36f * u), if (v == 0) "Free" else "$v🪙", r.setC == i) { r.setC = i }
