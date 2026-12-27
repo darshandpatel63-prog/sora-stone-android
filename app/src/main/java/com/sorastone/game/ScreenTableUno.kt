@@ -67,6 +67,8 @@ fun GameView.tbUnoCard(c: Canvas, r: RectF, card: JSONObject?, back: Boolean, gl
     }
     val cs = if (card.optString("c") == "W") (if (v == "d4") "+4" else "★") else lab
     textL(c, cs, r.left + r.width() * 0.12f, r.top + r.width() * 0.2f, r.width() * 0.2f, 0xFFFFFFFF.toInt(), true)
+    val cMark = when (card.optString("c")) { "R" -> "●"; "Y" -> "▲"; "G" -> "■"; "B" -> "◆"; else -> "" }
+    if (cMark.isNotEmpty()) textR(c, cMark, r.right - r.width() * 0.12f, r.bottom - r.width() * 0.16f, r.width() * 0.2f, al(0xFFFFFFFF.toInt(), 0.92f), true)
     if (dim) fillRR(c, r, rad, Color.argb(95, 0, 0, 0))
     if (glow) strokeRR(c, r, rad, 0xFFFFFFFF.toInt(), 2.6f * u)
     @Suppress("UNUSED_VARIABLE") val unused = th
