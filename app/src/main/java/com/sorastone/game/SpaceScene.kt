@@ -110,7 +110,7 @@ object SpaceScene {
             var am = M4.mul(base, M4.translate(side * 0.38f, 1.5f + bob, 0f))
             am = M4.mul(am, M4.rotX(armA))
             d.add("box", M4.mul(am, M4.mul(M4.translate(0f, -0.32f, 0f), M4.scale(0.16f, 0.62f, 0.16f))), 0xDCE6F5, emis = 0.1f)
-            d.add("ball", M4.mul(am, M4.mul(M4.translate(0f, -0.66f, 0f), M4.scale(0.16f))), skin, emis = 0.05f)
+            d.add("ball", M4.mul(am, M4.mul(M4.translate(0f, -0.66f, 0f), M4.scale(0.16f, 0.16f, 0.16f))), skin, emis = 0.05f)
         }
         // Neck + head + visor
         d.add("ball", M4.mul(base, M4.mul(M4.translate(0f, 1.78f + bob, 0f), M4.scale(0.42f, 0.46f, 0.42f))), skin, emis = 0.08f)
