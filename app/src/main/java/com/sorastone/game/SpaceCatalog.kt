@@ -494,6 +494,41 @@ object SpaceCatalog {
 
     fun byId(id: String?): GamePlanet? = planets.firstOrNull { it.id == id }
 
+    /** Sponsored Native/Video Ad Planets positioned every 2–3 game planets in distinct tilted orbits. */
+    class AdPlanet(
+        val id: String,
+        val labelEn: String,
+        val labelGu: String,
+        val orbitRadius: Float,
+        val inclinationDeg: Float,
+        val ascNodeDeg: Float,
+        val orbitSpeed: Float,
+        val phaseOffset: Float,
+        val radius: Float,
+        val color: Int,
+        val accent: Int,
+    )
+
+    val adPlanets: List<AdPlanet> = listOf(
+        AdPlanet("ad_1", "SPONSORED · AD", "જાહેરાત · AD", 31.5f, 15f, 42f, 0.175f, 1.6f, 1.9f, 0xFFB830, 0xFFE38A),
+        AdPlanet("ad_2", "SPONSORED · AD", "જાહેરાત · AD", 53f, -16f, 148f, 0.118f, 4.1f, 2.05f, 0x56DCFF, 0xB8F2FF),
+        AdPlanet("ad_3", "SPONSORED · AD", "જાહેરાત · AD", 80f, 19f, 265f, 0.082f, 0.85f, 2.2f, 0xAE7BFF, 0xE2CFFF),
+        AdPlanet("ad_4", "SPONSORED · AD", "જાહેરાત · AD", 112f, -13f, 322f, 0.056f, 3.2f, 2.35f, 0x39E09B, 0xA8FFDA),
+    )
+
+    fun adById(id: String?): AdPlanet? = adPlanets.firstOrNull { it.id == id }
+
+    fun adPlanetPos(p: AdPlanet, timeSec: Float): V3 {
+        val theta = p.phaseOffset + timeSec * p.orbitSpeed
+        val lx = cos(theta) * p.orbitRadius
+        val lz = sin(theta) * p.orbitRadius
+        val inc = p.inclinationDeg * 0.017453292f
+        val asc = p.ascNodeDeg * 0.017453292f
+        val y1 = -lz * sin(inc)
+        val z1 = lz * cos(inc)
+        return V3(lx * cos(asc) + z1 * sin(asc), y1, -lx * sin(asc) + z1 * cos(asc))
+    }
+
     /** Computes the planet's tilted 3D orbital position at [timeSec]. */
     fun planetPos(p: GamePlanet, timeSec: Float): V3 {
         val theta = p.phaseOffset + timeSec * p.orbitSpeed

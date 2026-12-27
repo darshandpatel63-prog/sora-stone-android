@@ -116,10 +116,74 @@ pub const WEAPONS: &[Weapon] = &[
         75.0,
         0.08
     ),
+    w!(
+        "burst",
+        "Pulse Carbine",
+        21.0,
+        0.16,
+        24,
+        120,
+        1.55,
+        0.018,
+        1,
+        1550.0,
+        780.0,
+        0.0,
+        0.01
+    ),
+    w!(
+        "plasma",
+        "Agni Plasma",
+        26.0,
+        0.26,
+        18,
+        90,
+        1.85,
+        0.024,
+        1,
+        860.0,
+        640.0,
+        28.0,
+        0.018
+    ),
+    w!(
+        "minigun",
+        "Chakra Minigun",
+        11.5,
+        0.062,
+        100,
+        200,
+        3.8,
+        0.095,
+        1,
+        1250.0,
+        560.0,
+        0.0,
+        0.008
+    ),
+    w!(
+        "railgun",
+        "Indra Railgun",
+        92.0,
+        1.65,
+        4,
+        16,
+        2.6,
+        0.002,
+        1,
+        2700.0,
+        1300.0,
+        20.0,
+        0.1
+    ),
 ];
 
 pub const PISTOL: usize = 0;
 pub const ROCKET: usize = 6;
+pub const MELEE_KILL_IDX: usize = WEAPONS.len();
+pub const NADE_KILL_IDX: usize = WEAPONS.len() + 1;
+pub const KILLS_BY_LEN: usize = WEAPONS.len() + 2;
+pub const NONE_KILL_IDX: usize = 99;
 
 pub fn weapon_index(id: &str) -> Option<usize> {
     WEAPONS.iter().position(|w| w.id == id)

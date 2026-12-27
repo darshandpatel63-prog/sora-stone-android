@@ -211,14 +211,65 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     /** Returns to the planet atmosphere if launched from 3D space, otherwise to the home screen. */
     fun goHome() {
+        ads?.showNativeAd(false)
         val backPlanet = returnToSpace
         if (backPlanet != null) {
             returnToSpace = null
             spaceOpen(backPlanet)
         } else {
-            ui = "title"
+            runFade { ui = "title" }
         }
     }
+
+    // ---- Smooth global Fade-Out / Fade-In screen transitions ----
+    private var fadePhase = 0 // 0 idle, 1 fading out, 2 fading in
+    private var fadeAlpha = 0f
+    private var fadeAction: (() -> Unit)? = null
+    private var fadeLastMs = 0L
+
+    fun runFade(label: String = "", action: () -> Unit) {
+        if (reduced) { action(); invalidate(); return }
+        fadeLabel = label
+        fadeAction = action
+        fadePhase = 1
+        fadeLastMs = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    var fadeLabel = ""
+
+    private fun tickFade(c: Canvas, now: Long) {
+        if (fadePhase == 0) return
+        val dt = ((now - fadeLastMs).coerceIn(1L, 50L)) / 1000f
+        fadeLastMs = now
+        val rate = 4.6f // ~220ms out + ~220ms in
+        if (fadePhase == 1) {
+            fadeAlpha = (fadeAlpha + dt * rate).coerceAtMost(1f)
+            if (fadeAlpha >= 1f) {
+                val act = fadeAction
+                fadeAction = null
+                try { act?.invoke() } catch (_: Exception) {}
+                fadePhase = 2
+            }
+        } else if (fadePhase == 2) {
+            fadeAlpha = (fadeAlpha - dt * rate).coerceAtLeast(0f)
+            if (fadeAlpha <= 0f) {
+                fadePhase = 0
+                fadeLabel = ""
+            }
+        }
+        if (fadeAlpha > 0.005f) {
+            fillP.shader = null
+            fillP.colorFilter = null
+            fillP.color = Color.argb((fadeAlpha * 255f).toInt(), 5, 9, 22)
+            c.drawRect(0f, 0f, w, fullH, fillP)
+            if (fadeLabel.isNotEmpty() && fadeAlpha > 0.35f) {
+                textC(c, fadeLabel, w * 0.5f, h * 0.5f, fit(fadeLabel, 17f * u, w - 40f * u, true), al(SpaceColors.CYAN, ((fadeAlpha - 0.25f) / 0.75f).coerceIn(0f, 1f)), true)
+            }
+        }
+    }
+
+    fun isShellDark(): Boolean = ui == "onboarding" || ui == "title" || ui == "space" || ui == "settings" || ui == "shop" || ui == "missions" || ui == "room"
 
     fun tiles(): List<Tile> {
         val pal = game.catalog.palette(prof.getString("activePalette"))
@@ -332,6 +383,12 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     fun drawBackdrop(c: Canvas) {
+        fillP.colorFilter = null
+        fillP.color = Color.WHITE
+        if (isShellDark()) {
+            drawCosmicBackdrop(c, ui == "title" || ui == "onboarding")
+            return
+        }
         val th = theme
         fillP.shader = LinearGradient(0f, 0f, 0f, h, th.pageBg, th.surfaceBg, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, fillP)
@@ -339,31 +396,37 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     }
 
     fun drawWalletAt(c: Canvas, rightX: Float, cy: Float) {
-        val th = theme
+        val dark = isShellDark() || ui == "runner" || ui == "combat"
+        val bg = if (dark) SpaceColors.CARD else theme.surfaceBg
+        val bd = if (dark) SpaceColors.BORDER else theme.surfaceBorder
+        val fg = if (dark) SpaceColors.TEXT else theme.text
         val coins = "🪙 " + fmt(prof.getLong("coins"))
         val dia = "💎 " + fmt(prof.getLong("diamonds"))
-        val s = 13f * u
+        val s = 12.5f * u
         val dw = measure(dia, s, true) + 18f * u
         val cw = measure(coins, s, true) + 18f * u
         val hh = 28f * u
         rect.set(rightX - dw, cy - hh / 2f, rightX, cy + hh / 2f)
-        fillRR(c, rect, hh / 2f, th.surfaceBg); strokeRR(c, rect, hh / 2f, th.surfaceBorder, 1.2f * u)
-        textC(c, dia, rect.centerX(), rect.centerY(), s, th.text, true)
+        fillRR(c, rect, hh / 2f, bg); strokeRR(c, rect, hh / 2f, bd, 1.2f * u)
+        textC(c, dia, rect.centerX(), rect.centerY(), s, fg, true)
         rect.set(rightX - dw - 6f * u - cw, cy - hh / 2f, rightX - dw - 6f * u, cy + hh / 2f)
-        fillRR(c, rect, hh / 2f, th.surfaceBg); strokeRR(c, rect, hh / 2f, th.surfaceBorder, 1.2f * u)
-        textC(c, coins, rect.centerX(), rect.centerY(), s, th.text, true)
+        fillRR(c, rect, hh / 2f, bg); strokeRR(c, rect, hh / 2f, bd, 1.2f * u)
+        textC(c, coins, rect.centerX(), rect.centerY(), s, fg, true)
     }
 
     /** Standard header of sub screens. Returns the y where content may start. */
     fun drawHeader(c: Canvas, title: String): Float {
-        val th = theme
         drawBackdrop(c)
+        val dark = isShellDark()
+        val bg = if (dark) SpaceColors.CARD else theme.surfaceBg
+        val bd = if (dark) SpaceColors.BORDER else theme.surfaceBorder
+        val fg = if (dark) SpaceColors.TEXT else theme.text
         val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
-        fillRR(c, back, 14f * u, th.surfaceBg)
-        strokeRR(c, back, 14f * u, th.surfaceBorder, 1.2f * u)
-        textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, th.text, true)
+        fillRR(c, back, 14f * u, bg)
+        strokeRR(c, back, 14f * u, bd, 1.3f * u)
+        textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, fg, true)
         addHit(back) { goHome() }
-        textL(c, title, 66f * u, 32f * u, 22f * u, th.text, true)
+        textL(c, ellipsize(title, 22f * u, w - 82f * u), 66f * u, 32f * u, 22f * u, fg, true)
         drawWalletAt(c, w - 12f * u, 74f * u)
         return 96f * u
     }
@@ -517,6 +580,14 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         val dt = if (lastFrame == 0L) 16L else (now - lastFrame).coerceAtMost(50L)
         lastFrame = now
         t = now
+        // Reset shared paints every frame so no alpha/shader/colorFilter ever leaks between screens.
+        fillP.shader = null
+        fillP.colorFilter = null
+        fillP.color = Color.WHITE
+        strokeP.shader = null
+        strokeP.colorFilter = null
+        strokeP.color = Color.WHITE
+        textP.colorFilter = null
         hits.clear()
         scrollAreas.clear()
         if (ui != "runner" && ui != "space") r3?.hide()
@@ -556,14 +627,15 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "onboarding" || ui == "space" || ui == "title" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        tickFade(c, now)
+        val animating = fadePhase != 0 || ui == "onboarding" || ui == "space" || ui == "title" || ui == "settings" || ui == "shop" || ui == "missions" || ui == "room" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
 
     // ---------------------------------------------------------------- input
     fun overlayBlocking(): Boolean =
-        adPurpose != null || offer != null || celeb != null || roomBlocking() || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
+        fadePhase != 0 || adPurpose != null || offer != null || celeb != null || roomBlocking() || (ui == "play" && t >= endOverlayAt && endOverlayAt > 0L)
 
     fun boardContains(x: Float, y: Float): Boolean = x >= bx && x <= bx + cs * 9f && y >= by && y <= by + cs * 9f
 
@@ -575,17 +647,17 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     /** Background of the reserved bottom strip; the AdMob banner view sits on top of it (see Ads.kt). */
     private fun drawBanner(c: Canvas) {
         val th = theme
-        val gThemeBg = when (ui) {
-            "onboarding", "title", "space" -> SpaceColors.BG_TOP
-            "g2048" -> G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
-            "chess" -> CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].panel
-            "nm" -> NM_THEMES[game.state.getJSONObject("nm").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
+        val gThemeBg = when {
+            isShellDark() || ui == "runner" || ui == "combat" -> SpaceColors.BG_TOP
+            ui == "g2048" -> G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
+            ui == "chess" -> CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].panel
+            ui == "nm" -> NM_THEMES[game.state.getJSONObject("nm").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
             else -> th.surfaceBg
         }
         fillP.shader = null
         fillP.color = gThemeBg
         c.drawRect(0f, h, w, fullH, fillP)
-        fillP.color = if (ui == "onboarding" || ui == "title" || ui == "space") al(SpaceColors.CYAN, 0.25f) else al(th.divider, 0.5f)
+        fillP.color = if (isShellDark() || ui == "runner" || ui == "combat") al(SpaceColors.CYAN, 0.25f) else al(th.divider, 0.5f)
         c.drawRect(0f, h, w, h + 1.2f * u, fillP)
     }
 

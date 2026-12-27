@@ -271,6 +271,7 @@ fun GameView.drawChess(c: Canvas) {
     val set = st.getJSONObject("settings")
     val th = CHESS_THEMES[set.getInt("theme").coerceIn(0, CHESS_THEMES.size - 1)]
     s.anim = false
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, th.bg, th.panel, android.graphics.Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null

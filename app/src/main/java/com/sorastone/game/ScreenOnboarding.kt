@@ -20,6 +20,8 @@ class OnboardingUi {
 
 /** Draw subtle animated cosmic backdrop shared by Onboarding and the redesigned Home screen. */
 fun GameView.drawCosmicBackdrop(c: Canvas, withPlanets: Boolean = true) {
+    fillP.colorFilter = null
+    fillP.color = Color.WHITE
     fillP.shader = LinearGradient(0f, 0f, 0f, h, SpaceColors.BG_TOP, SpaceColors.BG_BOT, Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null

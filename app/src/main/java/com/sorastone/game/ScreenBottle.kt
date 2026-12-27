@@ -614,6 +614,7 @@ private fun GameView.bfBottle(c: Canvas, bo: JSONObject, fill: Float, c1: Int, c
     fillRR(c, body, bw * 0.28f, al(Color.WHITE, 0.3f))
     val wt = max(bh / 2f - fill * bh, body.top + 2f)
     val water = RectF(body.left + 2f, wt, body.right - 2f, body.bottom - 2f)
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, water.top, 0f, water.bottom, c1, c2, Shader.TileMode.CLAMP)
     c.drawRoundRect(water, bw * 0.22f, bw * 0.22f, fillP)
     fillP.shader = null

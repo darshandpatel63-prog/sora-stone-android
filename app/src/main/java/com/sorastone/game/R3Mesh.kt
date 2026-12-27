@@ -216,17 +216,37 @@ object R3Lib {
         m["sball"] = mesh {
             lathe((0..10).map { val a = 3.1415927f * it / 10 - 1.5707964f; ring(sin(a) * 0.5f, cos(a) * 0.5f) }, W)
         }
-        // hangs from the origin to y = -1, thicker near the top, rounded ends
+        // Athletic tapered muscle limb: hangs from origin to y = -1 with smooth rounded joints
         m["slimb"] = mesh {
-            lathe(listOf(ring(-1.06f, 0f), ring(-1.02f, 0.26f), ring(-0.92f, 0.33f), ring(-0.62f, 0.38f), ring(-0.3f, 0.49f), ring(-0.05f, 0.47f), ring(0.05f, 0.3f), ring(0.08f, 0f)), W, 12)
+            lathe(listOf(
+                ring(-1.04f, 0f), ring(-1.00f, 0.22f, 0.23f), ring(-0.86f, 0.25f, 0.27f),
+                ring(-0.58f, 0.34f, 0.37f), ring(-0.34f, 0.44f, 0.48f),
+                ring(-0.14f, 0.48f, 0.50f), ring(0.02f, 0.34f, 0.36f), ring(0.07f, 0f)
+            ), W, 14)
         }
-        // torso from hips (y = 0) to shoulders (y = 1): narrow waist, broad chest
+        // Natural athletic torso: hips (y = 0) -> tapered waist -> ribcage -> broad chest/shoulders -> neck base
         m["torso"] = mesh {
-            lathe(listOf(ring(-0.04f, 0f), ring(0f, 0.36f, 0.27f), ring(0.15f, 0.39f, 0.28f), ring(0.36f, 0.34f, 0.25f), ring(0.62f, 0.47f, 0.31f), ring(0.82f, 0.52f, 0.31f), ring(0.95f, 0.4f, 0.25f), ring(1.02f, 0.14f, 0.13f), ring(1.03f, 0f)), W, 16)
+            lathe(listOf(
+                ring(-0.04f, 0f), ring(0f, 0.34f, 0.25f), ring(0.14f, 0.36f, 0.26f),
+                ring(0.32f, 0.31f, 0.23f), ring(0.50f, 0.39f, 0.27f),
+                ring(0.70f, 0.48f, 0.29f), ring(0.84f, 0.50f, 0.28f),
+                ring(0.95f, 0.36f, 0.23f), ring(1.02f, 0.14f, 0.13f), ring(1.04f, 0f)
+            ), W, 18)
         }
-        // skull and jaw, centred on the head
+        // Natural human skull & tapered jawline
         m["head"] = mesh {
-            lathe(listOf(ring(-0.52f, 0f), ring(-0.47f, 0.2f, 0.24f), ring(-0.33f, 0.34f, 0.38f), ring(-0.08f, 0.42f, 0.44f), ring(0.18f, 0.45f, 0.48f), ring(0.37f, 0.37f, 0.4f), ring(0.48f, 0.2f, 0.22f), ring(0.52f, 0f)), W, 16)
+            lathe(listOf(
+                ring(-0.50f, 0f), ring(-0.46f, 0.16f, 0.20f), ring(-0.34f, 0.29f, 0.33f),
+                ring(-0.16f, 0.38f, 0.42f), ring(0.08f, 0.41f, 0.45f),
+                ring(0.28f, 0.39f, 0.43f), ring(0.43f, 0.28f, 0.31f), ring(0.51f, 0f)
+            ), W, 18)
+        }
+        // Sculpted athletic running sneaker (points toward -Z)
+        m["shoe"] = mesh {
+            box(0f, -0.05f, -0.09f, 0.24f, 0.08f, 0.48f, 0xF4F7FF) // white midsole
+            box(0f, 0.02f, -0.04f, 0.22f, 0.12f, 0.36f, W) // upper body
+            box(0f, -0.01f, -0.25f, 0.20f, 0.08f, 0.16f, W) // rounded toe box
+            box(0f, 0.07f, 0.10f, 0.22f, 0.14f, 0.12f, W) // heel collar
         }
         // ---- mountain, sea, space, underwater
         m["peak"] = mesh { tube(0f, 0f, 0f, 0f, 7f, 0f, 4.2f, 0f, 7, 0x7C7F8C); tube(0f, 4.6f, 0f, 0f, 7.05f, 0f, 1.45f, 0f, 7, 0xF2F6FF) }

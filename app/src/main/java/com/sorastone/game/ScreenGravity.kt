@@ -445,6 +445,7 @@ private fun GameView.gravPlay(c: Canvas) {
     val wd = (cat?.optJSONArray("worlds")).bgObjs().getOrNull(v.optInt("world_idx"))
     val s1 = parseColor(wd?.optString("sky1"), th.pageBg)
     val s2 = parseColor(wd?.optString("sky2"), th.surfaceBg)
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, 0f, 0f, h, bgMix(s1, Color.BLACK, 0.2f), bgMix(s1, s2, 0.55f), Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null

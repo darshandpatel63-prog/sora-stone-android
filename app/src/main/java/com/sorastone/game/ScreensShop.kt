@@ -8,15 +8,14 @@ import org.json.JSONObject
 import kotlin.math.min
 
 private fun GameView.tabs(c: Canvas, y: Float, names: List<String>, cur: Int, onPick: (Int) -> Unit) {
-    val th = theme
     val gap = 6f * u
     val tw = (w - 24f * u - gap * (names.size - 1)) / names.size
     for ((i, n) in names.withIndex()) {
         val r = RectF(12f * u + i * (tw + gap), y, 12f * u + i * (tw + gap) + tw, y + 34f * u)
         val on = i == cur
-        fillRR(c, r, 17f * u, if (on) th.accent else th.surfaceBg)
-        strokeRR(c, r, 17f * u, if (on) th.accent else th.surfaceBorder, 1.2f * u)
-        textC(c, n, r.centerX(), r.centerY(), fit(n, 12f * u, tw - 6f * u, true), if (on) th.accentText else th.text, true)
+        fillRR(c, r, 17f * u, if (on) SpaceColors.GOLD else SpaceColors.CARD)
+        strokeRR(c, r, 17f * u, if (on) SpaceColors.GOLD else SpaceColors.BORDER, 1.2f * u)
+        textC(c, n, r.centerX(), r.centerY(), fit(n, 11.5f * u, tw - 6f * u, true), if (on) SpaceColors.GOLD_DARK else SpaceColors.TEXT, true)
         addHit(r) { onPick(i) }
     }
 }
@@ -25,7 +24,7 @@ private fun JSONArray.strings(): List<String> = (0 until length()).map { getStri
 
 fun GameView.drawShop(c: Canvas) {
     val th = theme
-    val top = drawHeader(c, "Shop")
+    val top = drawHeader(c, tr("Shop", "શોપ"))
     tabs(c, top, listOf("Themes", "Frames", "Blocks", "🐦 Birds", "✨ Skins", "🐣 Chirps"), shopTab) { shopTab = it }
     if (shopTab >= 3) { drawAeroShop(c, top + 44f * u); return }
     val cat = game.catalog
@@ -41,8 +40,8 @@ fun GameView.drawShop(c: Canvas) {
     var y = viewport.top
     for (item in items) {
         val r = RectF(12f * u, y, w - 12f * u, y + rowH - 10f * u)
-        fillRR(c, r, 18f * u, th.surfaceBg)
-        strokeRR(c, r, 18f * u, if (item.id == active) th.accent else th.surfaceBorder, if (item.id == active) 2.5f * u else 1.2f * u)
+        fillRR(c, r, 18f * u, SpaceColors.CARD)
+        strokeRR(c, r, 18f * u, if (item.id == active) SpaceColors.GOLD else SpaceColors.BORDER, if (item.id == active) 2.2f * u else 1.2f * u)
 
         // preview swatch
         val sw = RectF(r.left + 10f * u, r.top + 10f * u, r.left + 74f * u, r.top + 74f * u)
@@ -69,10 +68,10 @@ fun GameView.drawShop(c: Canvas) {
         }
         val tx = r.left + 86f * u
         val tw = r.width() - 96f * u
-        textL(c, item.name, tx, r.top + 22f * u, fit(item.name, 15f * u, tw, true), th.text, true)
-        val rc = when (item.rarity) { "ultra" -> "#B26CFF"; "premium" -> "#E8A317"; "rare" -> "#3A9BE0"; else -> "#7C8A82" }
+        textL(c, item.name, tx, r.top + 22f * u, fit(item.name, 15f * u, tw, true), SpaceColors.TEXT, true)
+        val rc = when (item.rarity) { "ultra" -> "#C48AFF"; "premium" -> "#FFD166"; "rare" -> "#56DCFF"; else -> "#9EB0D0" }
         textL(c, item.rarity.uppercase(), tx, r.top + 42f * u, 10.5f * u, Color.parseColor(rc), true)
-        textL(c, ellipsize(item.subtitle, 11f * u, tw), tx, r.top + 60f * u, 11f * u, th.muted)
+        textL(c, ellipsize(item.subtitle, 11f * u, tw), tx, r.top + 60f * u, 11f * u, SpaceColors.MUTED)
 
         // action row
         val by0 = r.bottom - 42f * u
@@ -82,12 +81,12 @@ fun GameView.drawShop(c: Canvas) {
         if (isOwned || left > 0L) {
             val b = RectF(r.left + 10f * u, by0, r.left + 10f * u + (r.width() - 20f * u) * 0.5f, by0 + 32f * u)
             if (id == active) {
-                fillRR(c, b, b.height() / 2.6f, al(th.accent, 0.2f))
-                textC(c, "✓ Equipped", b.centerX(), b.centerY(), 13f * u, th.text, true)
+                fillRR(c, b, b.height() / 2.6f, al(SpaceColors.EMERALD, 0.22f))
+                textC(c, tr("✓ Equipped", "✓ ચાલુ છે"), b.centerX(), b.centerY(), 13f * u, SpaceColors.EMERALD, true)
             } else {
-                button(c, b, "Equip", th.accent, th.accentText, true, 13f * u) { cmd("equip", args("category" to category, "id" to id)) }
+                button(c, b, tr("Equip", "વાપરો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 13f * u) { cmd("equip", args("category" to category, "id" to id)) }
             }
-            if (!isOwned) textL(c, "Trial " + minutesText(left), b.right + 10f * u, b.centerY(), 12f * u, th.muted, true)
+            if (!isOwned) textL(c, "Trial " + minutesText(left), b.right + 10f * u, b.centerY(), 12f * u, SpaceColors.MUTED, true)
         }
         if (!isOwned) {
             val coin = item.coinCost ?: 0
@@ -95,18 +94,18 @@ fun GameView.drawShop(c: Canvas) {
             var x = r.left + 10f * u
             val bw = (r.width() - 20f * u - 8f * u * 2f) / 3f
             if (left <= 0L) {
-                val tr = RectF(x, by0, x + bw, by0 + 32f * u)
-                button(c, tr, "Try ▶", al(th.accent, 0.18f), th.text, true, 12.5f * u) { cmd("request_ad", args("purpose" to "trial:$category:$id")) }
+                val trR = RectF(x, by0, x + bw, by0 + 32f * u)
+                button(c, trR, "Try ▶", SpaceColors.BTN_IDLE, SpaceColors.CYAN, true, 12.5f * u) { cmd("request_ad", args("purpose" to "trial:$category:$id")) }
                 x += bw + 8f * u
             } else x = r.left + 10f * u + (r.width() - 20f * u) * 0.5f + 8f * u + 88f * u
             if (coin > 0) {
                 val b = RectF(x, by0, x + bw, by0 + 32f * u)
-                button(c, b, "🪙 $coin", th.accent, th.accentText, prof.getLong("coins") >= coin, 12.5f * u) { cmd("buy", args("category" to category, "id" to id, "currency" to "coins")) }
+                button(c, b, "🪙 $coin", SpaceColors.GOLD, SpaceColors.GOLD_DARK, prof.getLong("coins") >= coin, 12.5f * u) { cmd("buy", args("category" to category, "id" to id, "currency" to "coins")) }
                 x += bw + 8f * u
             }
             if (dia > 0) {
                 val b = RectF(x, by0, x + bw, by0 + 32f * u)
-                button(c, b, "💎 $dia", th.accent, th.accentText, prof.getLong("diamonds") >= dia, 12.5f * u) { cmd("buy", args("category" to category, "id" to id, "currency" to "diamonds")) }
+                button(c, b, "💎 $dia", SpaceColors.CYAN, SpaceColors.GOLD_DARK, prof.getLong("diamonds") >= dia, 12.5f * u) { cmd("buy", args("category" to category, "id" to id, "currency" to "diamonds")) }
             }
         }
         y += rowH
@@ -115,35 +114,33 @@ fun GameView.drawShop(c: Canvas) {
 }
 
 fun GameView.drawTaskRow(c: Canvas, y: Float, t0: JSONObject, claimId: String, rewardText: String, mult: Boolean): Float {
-    val th = theme
     val rowH = 120f * u
     val r = RectF(12f * u, y, w - 12f * u, y + rowH - 10f * u)
-    fillRR(c, r, 16f * u, th.surfaceBg); strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
+    fillRR(c, r, 16f * u, SpaceColors.CARD); strokeRR(c, r, 16f * u, SpaceColors.BORDER, 1.2f * u)
     val prog = t0.getLong("progress")
     val target = t0.getLong("target")
     val claimed = t0.optBoolean("claimed", false)
-    textL(c, ellipsize(t0.getString("title"), 13.5f * u, r.width() - 24f * u), r.left + 12f * u, r.top + 18f * u, 13.5f * u, th.text, true)
-    progressBar(c, RectF(r.left + 12f * u, r.top + 32f * u, r.right - 12f * u, r.top + 42f * u), if (target > 0) prog.toFloat() / target else 0f, th.accent)
-    textL(c, "${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", r.left + 12f * u, r.top + 58f * u, fit("${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", 11.5f * u, r.width() - 24f * u), th.muted)
+    textL(c, ellipsize(t0.getString("title"), 13.5f * u, r.width() - 24f * u), r.left + 12f * u, r.top + 18f * u, 13.5f * u, SpaceColors.TEXT, true)
+    progressBar(c, RectF(r.left + 12f * u, r.top + 32f * u, r.right - 12f * u, r.top + 42f * u), if (target > 0) prog.toFloat() / target else 0f, SpaceColors.EMERALD)
+    textL(c, "${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", r.left + 12f * u, r.top + 58f * u, fit("${fmt(min(prog, target))} / ${fmt(target)}   ·   $rewardText", 11.5f * u, r.width() - 24f * u), SpaceColors.MUTED)
     val ready = !claimed && prog >= target
     val bw = (r.width() - 24f * u - 8f * u) / 2f
     val b1 = RectF(r.left + 12f * u, r.bottom - 40f * u, r.left + 12f * u + bw, r.bottom - 8f * u)
     if (claimed) {
-        fillRR(c, b1, b1.height() / 2.6f, al(th.divider, 0.2f))
-        textC(c, "✓ Claimed", b1.centerX(), b1.centerY(), 12f * u, th.muted, true)
+        fillRR(c, b1, b1.height() / 2.6f, SpaceColors.BTN_IDLE)
+        textC(c, tr("✓ Claimed", "✓ લીધું"), b1.centerX(), b1.centerY(), 12f * u, SpaceColors.EMERALD, true)
     } else {
-        button(c, b1, "Claim", th.accent, th.accentText, ready, 12.5f * u) { cmd("claim_task", args("id" to claimId)) }
+        button(c, b1, tr("Claim", "લો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, ready, 12.5f * u) { cmd("claim_task", args("id" to claimId)) }
         if (mult) {
             val b2 = RectF(b1.right + 8f * u, b1.top, b1.right + 8f * u + bw, b1.bottom)
-            button(c, b2, "2× ▶ ad", al(th.accent, 0.18f), th.text, ready, 12.5f * u) { cmd("request_ad", args("purpose" to "double_task:$claimId")) }
+            button(c, b2, "2× ▶ ad", SpaceColors.BTN_IDLE, SpaceColors.CYAN, ready, 12.5f * u) { cmd("request_ad", args("purpose" to "double_task:$claimId")) }
         }
     }
     return rowH
 }
 
 fun GameView.drawMissions(c: Canvas) {
-    val th = theme
-    val top = drawHeader(c, "Missions")
+    val top = drawHeader(c, tr("Missions", "મિશન"))
     tabs(c, top, listOf("Login", "Goals", "Daily", "Weekly", "Monthly", "🎮 Games"), missionTab) { missionTab = it }
     val viewport = RectF(0f, top + 44f * u, w, h)
     when (missionTab) {
@@ -173,7 +170,7 @@ fun GameView.drawMissions(c: Canvas) {
             val a = prof.getJSONArray(key)
             val ready = (0 until a.length()).map { a.getJSONObject(it) }.filter { !it.getBoolean("claimed") && it.getLong("progress") >= it.getLong("target") }
             val cb = RectF(12f * u, viewport.top, w - 12f * u, viewport.top + 38f * u)
-            button(c, cb, "Collect all" + if (ready.isNotEmpty()) " (${ready.size})" else "", th.accent, th.accentText, ready.isNotEmpty(), 13f * u) {
+            button(c, cb, tr("Collect all", "બધું લો") + if (ready.isNotEmpty()) " (${ready.size})" else "", SpaceColors.GOLD, SpaceColors.GOLD_DARK, ready.isNotEmpty(), 13f * u) {
                 for (tk in ready) cmd("claim_task", args("id" to tk.getString("id")))
             }
             val vp2 = RectF(0f, viewport.top + 44f * u, w, viewport.bottom)
@@ -189,7 +186,6 @@ fun GameView.drawMissions(c: Canvas) {
 }
 
 fun GameView.drawLogin(c: Canvas, viewport: RectF) {
-    val th = theme
     val cal = prof.getJSONObject("loginCalendar")
     val cur = cal.getInt("currentDay")
     val claimedDays = cal.getJSONArray("claimedDays")
@@ -200,17 +196,17 @@ fun GameView.drawLogin(c: Canvas, viewport: RectF) {
     for ((i, d) in game.catalog.login.withIndex()) {
         val r = RectF(12f * u, y, w - 12f * u, y + 66f * u)
         val isCur = d.day == cur
-        fillRR(c, r, 16f * u, th.surfaceBg)
-        strokeRR(c, r, 16f * u, if (isCur) th.accent else th.surfaceBorder, if (isCur) 2.5f * u else 1.2f * u)
-        textL(c, "Day ${d.day}", r.left + 14f * u, r.top + 20f * u, 14f * u, th.text, true)
-        textL(c, d.title, r.left + 14f * u, r.top + 40f * u, fit(d.title, 12f * u, r.width() - 110f * u, true), th.muted, true)
-        textL(c, ellipsize(d.subtitle, 10.5f * u, r.width() - 110f * u), r.left + 14f * u, r.top + 56f * u, 10.5f * u, th.muted)
-        textR(c, "🪙${d.coins}" + (if (d.diamonds > 0) "  💎${d.diamonds}" else ""), r.right - 12f * u, r.top + 24f * u, 12f * u, th.text, true)
-        if (claimed.contains(d.day) && d.day < cur) textR(c, "✓", r.right - 12f * u, r.top + 48f * u, 20f * u, th.accent, true)
+        fillRR(c, r, 16f * u, SpaceColors.CARD)
+        strokeRR(c, r, 16f * u, if (isCur) SpaceColors.GOLD else SpaceColors.BORDER, if (isCur) 2.2f * u else 1.2f * u)
+        textL(c, "Day ${d.day}", r.left + 14f * u, r.top + 20f * u, 14f * u, SpaceColors.TEXT, true)
+        textL(c, d.title, r.left + 14f * u, r.top + 40f * u, fit(d.title, 12f * u, r.width() - 110f * u, true), SpaceColors.CYAN, true)
+        textL(c, ellipsize(d.subtitle, 10.5f * u, r.width() - 110f * u), r.left + 14f * u, r.top + 56f * u, 10.5f * u, SpaceColors.MUTED)
+        textR(c, "🪙${d.coins}" + (if (d.diamonds > 0) "  💎${d.diamonds}" else ""), r.right - 12f * u, r.top + 24f * u, 12f * u, SpaceColors.GOLD, true)
+        if (claimed.contains(d.day) && d.day < cur) textR(c, "✓", r.right - 12f * u, r.top + 48f * u, 20f * u, SpaceColors.EMERALD, true)
         y += 74f * u
         if (i == 6) y += 0f
     }
     val b = RectF(24f * u, y + 6f * u, w - 24f * u, y + 56f * u)
-    button(c, b, if (can) "🎁  Claim Day $cur" else "Come back tomorrow", th.accent, th.accentText, can, 16f * u) { cmd("claim_login") }
+    button(c, b, if (can) "🎁  Claim Day $cur" else tr("Come back tomorrow", "કાલે ફરી આવો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, can, 16f * u) { cmd("claim_login") }
     endScroll(c)
 }

@@ -70,19 +70,23 @@ fun GameView.openExternalUrl(url: String) {
     }
 }
 
-/** Common cosmic UI colors shared by Onboarding, Home, and 3D Space HUD. */
+/** Common cosmic UI colors shared across Onboarding, Home, Settings, Shop, Missions, Daily, Room, and 3D Space HUD. */
 object SpaceColors {
     const val BG_TOP = 0xFF060A16.toInt()
     const val BG_MID = 0xFF0B142C.toInt()
     const val BG_BOT = 0xFF101C3D.toInt()
-    const val CARD = 0xD40F172F.toInt()
-    const val CARD_SOFT = 0xA8131E3A.toInt()
-    const val BORDER = 0x5575C8FF.toInt()
+    const val CARD = 0xE6101933.toInt()
+    const val CARD_SOFT = 0xCC142040.toInt()
+    const val BORDER = 0x6675C8FF.toInt()
+    const val BORDER_SOFT = 0x33A4B4D4.toInt()
+    const val DIVIDER = 0x448EA6D6.toInt()
     const val CYAN = 0xFF56DCFF.toInt()
     const val GOLD = 0xFFFFCA4B.toInt()
+    const val GOLD_DARK = 0xFF1A1200.toInt()
     const val EMERALD = 0xFF39E09B.toInt()
     const val CORAL = 0xFFFF6B7A.toInt()
     const val VIOLET = 0xFFAE7BFF.toInt()
     const val TEXT = 0xFFF3F7FF.toInt()
-    const val MUTED = 0xFFA4B4D4.toInt()
+    const val MUTED = 0xFFB0C0DF.toInt()
+    const val BTN_IDLE = 0xFF1B294B.toInt()
 }

@@ -161,5 +161,46 @@ object SpaceMeshes {
                 tube(-0.55f, ry, 0f, 0.55f, ry, 0f, 0.06f, 0.06f, 5, 0xFFE38A)
             }
         }
+
+        // Grand Host Mothership / Flagship (for Friends Room host!)
+        m["sp_flagship"] = make {
+            // Long armored hull
+            box(0f, 0f, 0f, 2.2f, 0.9f, 5.4f, 0xDCE6F5)
+            // Tapered command prow
+            tube(0f, 0f, -2.6f, 0f, -0.05f, -4.6f, 1.1f, 0.25f, 8, 0x56DCFF)
+            // Elevated golden command bridge
+            box(0f, 0.85f, -0.6f, 1.25f, 0.9f, 1.9f, 0x1A2C4E)
+            box(0f, 1.38f, -0.6f, 1.4f, 0.16f, 2.05f, 0xFFCA4B)
+            // Twin side hangar wings
+            box(-2.45f, -0.08f, 0.6f, 2.7f, 0.36f, 2.6f, 0x9BB0D4)
+            box(2.45f, -0.08f, 0.6f, 2.7f, 0.36f, 2.6f, 0x9BB0D4)
+            box(-3.65f, 0.12f, 1.3f, 0.35f, 0.9f, 1.8f, 0xFFCA4B)
+            box(3.65f, 0.12f, 1.3f, 0.35f, 0.9f, 1.8f, 0xFFCA4B)
+            // Triple rear engine cores
+            for (ex in floatArrayOf(-1.25f, 0f, 1.25f)) {
+                tube(ex, -0.08f, 2.4f, ex, -0.08f, 3.2f, 0.42f, 0.48f, 8, 0x33405E)
+                ball(ex, -0.08f, 3.25f, 0.36f, 0.36f, 0.22f, 0x56DCFF, 5, 8)
+            }
+        }
+
+        // Large 16:9 Native / Video Ad Billboard pedestal
+        m["sp_adbill"] = make {
+            box(0f, 0.45f, 0f, 8.2f, 0.9f, 2.4f, 0x1D2842)
+            box(-3.2f, 3.0f, 0f, 0.48f, 5.2f, 0.55f, 0x6A7A9E)
+            box(3.2f, 3.0f, 0f, 0.48f, 5.2f, 0.55f, 0x6A7A9E)
+            // 16:9 glowing video display frame
+            box(0f, 6.2f, 0f, 9.8f, 5.6f, 0.65f, 0x0E162B)
+            box(0f, 6.2f, 0.38f, 9.0f, 4.9f, 0.08f, W)
+            box(0f, 9.25f, 0f, 10.2f, 0.42f, 0.9f, 0xFFCA4B)
+        }
+
+        // Rewarded Ad Kiosk (+coins / +gem)
+        m["sp_kiosk"] = make {
+            box(0f, 0.4f, 0f, 4.4f, 0.8f, 4.4f, 0x1B2742)
+            box(0f, 2.9f, 0f, 2.6f, 4.4f, 1.4f, 0x263B66)
+            box(0f, 3.2f, 0.78f, 2.0f, 2.8f, 0.1f, 0xFFCA4B)
+            box(0f, 5.45f, 0f, 3.2f, 0.55f, 1.9f, 0x39E09B)
+            ball(0f, 6.9f, 0f, 0.75f, 0.75f, 0.75f, 0xFFD166, 6, 9)
+        }
     }
 }

@@ -716,6 +716,15 @@ impl Session {
                     guests: vec![],
                     host_name: String::new(),
                     coop: false,
+                    bots: true,
+                    limit_sec: Some(st.match_time as f64),
+                    kill_target: if st.kill_limit > 0 {
+                        Some(st.kill_limit as u32)
+                    } else if st.match_time == 0 {
+                        Some(12)
+                    } else {
+                        None
+                    },
                 };
                 let run = CRun::new(&cfg);
                 let out = json!({"cb": {
@@ -755,6 +764,20 @@ impl Session {
                     return self.cb_pack(false);
                 }
                 let kind = s(args, "mode");
+                let bots = args
+                    .get("bots")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(kind == "coop");
+                let limit_sec = args
+                    .get("limit_sec")
+                    .and_then(|x| x.as_f64())
+                    .or(Some(st.match_time as f64));
+                let kill_target = args
+                    .get("kill_target")
+                    .and_then(|x| x.as_u64())
+                    .map(|v| v as u32)
+                    .filter(|&v| v > 0)
+                    .or_else(|| if st.kill_limit > 0 { Some(st.kill_limit as u32) } else { None });
                 let cfg = CConfig {
                     mode: CMode::parse(if kind == "ffa" { "ffa" } else { "tdm" }),
                     map: args
@@ -775,6 +798,9 @@ impl Session {
                     guests,
                     host_name: name(args.get("name")),
                     coop: kind == "coop",
+                    bots,
+                    limit_sec,
+                    kill_target,
                 };
                 let run = CRun::new(&cfg);
                 let out = json!({"cb": {
@@ -890,6 +916,15 @@ impl Session {
                 }
                 if let Some(v) = args.get("shake").and_then(|x| x.as_bool()) {
                     st.shake = v;
+                }
+                if let Some(v) = args.get("match_time").and_then(|x| x.as_u64()) {
+                    st.match_time = v.min(1800) as u16;
+                }
+                if let Some(v) = args.get("kill_limit").and_then(|x| x.as_u64()) {
+                    st.kill_limit = v.min(100) as u16;
+                }
+                if let Some(v) = args.get("room_bots").and_then(|x| x.as_bool()) {
+                    st.room_bots = v;
                 }
                 self.cb_pack(true)
             }

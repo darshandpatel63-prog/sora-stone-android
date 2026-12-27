@@ -534,6 +534,7 @@ private fun GameView.combatMenu(c: Canvas) {
     val g = cbt
     val s = csave() ?: return
     val cat = ccat() ?: return
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, 0f, 0f, h, 0xFF141B45.toInt(), C_BG, Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null
@@ -610,21 +611,55 @@ private fun GameView.combatMenu(c: Canvas) {
                 title("BOT LEVEL")
                 grid(listOf("Easy", "Normal", "Hard").mapIndexed { i, n -> n to (s.optInt("difficulty") == i) }, 3) { setting("difficulty", it) }
             }
+            if (mode == "tdm" || mode == "ffa") {
+                title("MATCH TIME LIMIT")
+                val tOpts = listOf(60 to "1m", 120 to "2m", 180 to "3m", 300 to "5m", 600 to "10m", 0 to "None")
+                val curT = s.optInt("match_time", 180)
+                grid(tOpts.map { it.second to (curT == it.first) }, 6) { setting("match_time", tOpts[it].first) }
+                title("KILL LIMIT (OPTIONAL)")
+                val kOpts = listOf(0 to "Auto", 5 to "5", 10 to "10", 15 to "15", 20 to "20", 30 to "30")
+                val curK = s.optInt("kill_limit", 0)
+                grid(kOpts.map { it.second to (curK == it.first) }, 6) { setting("kill_limit", kOpts[it].first) }
+            }
             title("YOUR RECORD")
             note("Matches ${s.optInt("matches")}  ·  Wins ${s.optInt("wins")}  ·  Kills ${s.optLong("kills")}")
             note("Headshots ${s.optLong("headshots")}  ·  Best streak ${s.optInt("best_streak")}")
             note("Offline vs bots. Coins: max 40 a match, 150 a day.")
-            note("Play with friends: Friends → Create room → Combat Arena.")
+            note("Defeated enemies drop guns, ammo, medkits & grenades.")
         }
         1 -> {
-            title("MAIN WEAPON (sidearm: Kite Pistol)")
-            val weapons = cat.getJSONArray("weapons").list().filter { it.getString("id") != "pistol" }
-            grid(weapons.map { it.getString("name") to (s.optString("primary") == it.getString("id")) }, 2, 40f * u) { equipC("primary", weapons[it].getString("id")) }
-            weapons.firstOrNull { it.getString("id") == s.optString("primary") }?.let {
-                val kills = s.optJSONObject("mastery")?.optLong(it.getString("id")) ?: 0L
-                note("Damage ${it.optInt("dmg")} · ${it.optDouble("rate")}/s · Mag ${it.optInt("mag")} · Range ${it.optInt("range")}")
-                note("Mastery level ${masteryLevel(kills)}  ($kills kills)")
+            val allWeapons = cat.getJSONArray("weapons").list()
+            val curId = s.optString("primary")
+            val curIdx = allWeapons.indexOfFirst { it.getString("id") == curId }.coerceAtLeast(1)
+            val curW = allWeapons.getOrNull(curIdx)
+            val wskinIdx = cat.getJSONArray("wskins").list().indexOfFirst { it.getString("id") == s.optString("wskin") }.coerceAtLeast(0)
+            val attachIdx = cat.getJSONArray("attachments").list().indexOfFirst { it.getString("id") == s.optString("attach") }.coerceAtLeast(0)
+            if (curW != null) {
+                val pRect = RectF(pad, y, w - pad, y + 104f * u)
+                drawGunPreview(c, pRect, curIdx, wskinIdx, attachIdx, curW.getString("name"))
+                y += 112f * u
+                val bars = listOf(
+                    Triple("DMG", (curW.optDouble("dmg") / 100.0).toFloat(), curW.optInt("dmg").toString()),
+                    Triple("ROF", (curW.optDouble("rate") / 16.0).toFloat(), "${curW.optDouble("rate")}/s"),
+                    Triple("MAG", (curW.optInt("mag") / 100.0).toFloat(), curW.optInt("mag").toString()),
+                    Triple("RNG", (curW.optDouble("range") / 1300.0).toFloat(), curW.optInt("range").toString())
+                )
+                val bw4 = (w - 2f * pad - 18f * u) / 4f
+                for ((i, b) in bars.withIndex()) {
+                    val bx = pad + i * (bw4 + 6f * u)
+                    textL(c, b.first, bx, y + 7f * u, 9.5f * u, C_DIM, true)
+                    textR(c, b.third, bx + bw4, y + 7f * u, 9.5f * u, Color.WHITE, true)
+                    fillRR(c, RectF(bx, y + 14f * u, bx + bw4, y + 20f * u), 3f * u, 0xFF1E294A.toInt())
+                    fillRR(c, RectF(bx, y + 14f * u, bx + bw4 * b.second.coerceIn(0.08f, 1f), y + 20f * u), 3f * u, C_CYAN)
+                }
+                y += 28f * u
+                val kills = s.optJSONObject("mastery")?.optLong(curW.getString("id")) ?: 0L
+                val extra = if (curW.optDouble("blast") > 0.0) " · Splash ${curW.optInt("blast")}" else ""
+                note("Reload ${curW.optDouble("reload")}s$extra · Mastery Lv ${masteryLevel(kills)} ($kills kills)")
             }
+            title("MAIN WEAPON (sidearm: Kite Pistol)")
+            val weapons = allWeapons.filter { it.getString("id") != "pistol" }
+            grid(weapons.map { it.getString("name") to (s.optString("primary") == it.getString("id")) }, 2, 40f * u) { equipC("primary", weapons[it].getString("id")) }
             title("ATTACHMENT (main weapon)")
             val atts = cat.getJSONArray("attachments").list()
             grid(atts.map { it.getString("name") to (s.optString("attach") == it.getString("id")) }, 2) { equipC("attach", atts[it].getString("id")) }

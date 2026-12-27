@@ -40,6 +40,8 @@ val ROOM_DURS = listOf(3, 5, 10, 15)
 
 class ChatMsg(val from: Int, val name: String, val text: String, val toAll: Boolean)
 
+class FleetShip(val id: Int, var name: String, var x: Float, var y: Float, var z: Float, var yaw: Float, var pitch: Float, var planetId: String)
+
 class RoomUi {
     var screen = "menu" // menu | host | join | lobby
     var role = 0 // 1 host, 2 guest
@@ -52,6 +54,13 @@ class RoomUi {
     var msg = ""
     var votes: Map<String, Int> = emptyMap() // Combat Arena arena votes
     var myVote = ""
+    var combatBots = false // default OFF for friends-only matches
+    var combatLimitSec = 180 // 0 = no time limit
+    var combatKillTarget = 0 // 0 = auto (or no kill limit when time > 0)
+    val fleet = HashMap<Int, FleetShip>()
+    var fleetTargetGame = ""
+    var fleetBoarded = false
+    var lastFleetSend = 0L
     var hub: RoomHub? = null
     var client: RoomClient? = null
     var joining = false
@@ -197,9 +206,28 @@ private fun GameView.startHost() {
     val (wc, wd) = wallet()
     if (wc < r.stakeC || wd < r.stakeD) { r.msg = "You need ${stakeText(r.stakeC, r.stakeD)} for this stake (you have $wc 🪙 $wd 💎)."; return }
     val tbl0 = isTableGame(r.game)
-    val hub = RoomHub(r.token, RoomSettings(r.game, if (r.game == "chess") 0 else if (tbl0) 120 else r.durMin, r.allowSpec, CH_TC[ROOM_CHESS_TC[r.chTc]].second, CH_TC[ROOM_CHESS_TC[r.chTc]].third, r.stakeC, r.stakeD, if (tbl0) tableSeatMax(r.game) else if (combat) 8 else 100, r.aeroMode, r.aeroRounds), r.name) { m -> post { roomOnMsg(m) } }
-    if (!hub.open()) { r.msg = "Could not open a room on this network."; return }
+    val hub = RoomHub(
+        r.token,
+        RoomSettings(
+            r.game,
+            if (r.game == "chess") 0 else if (tbl0) 120 else r.durMin,
+            r.allowSpec,
+            CH_TC[ROOM_CHESS_TC[r.chTc]].second,
+            CH_TC[ROOM_CHESS_TC[r.chTc]].third,
+            r.stakeC,
+            r.stakeD,
+            if (tbl0) tableSeatMax(r.game) else if (combat) 8 else 100,
+            r.aeroMode,
+            r.aeroRounds,
+            r.combatBots,
+            r.combatLimitSec,
+            r.combatKillTarget
+        ),
+        r.name
+    ) { m -> post { roomOnMsg(m) } }
+    if (!hub.open()) { r.msg = "Could not open a room on this network (port busy). Wait a second and try again."; return }
     r.chBase = CH_TC[ROOM_CHESS_TC[r.chTc]].second; r.chInc = CH_TC[ROOM_CHESS_TC[r.chTc]].third; r.rounds = emptyList(); r.champ = -1; r.swapSel = -1
+    r.startEp = 0; r.fleet.clear(); r.fleetTargetGame = ""; r.fleetBoarded = false
     r.hub = hub; r.role = 1; r.spectator = false; r.myId = 0; r.state = "lobby"; r.players = listOf(RPlayer(0, r.name)); r.screen = "lobby"; r.msg = ""
     r.chat.clear(); r.targets.clear(); r.unread = 0
     if (!roomLockStake()) { r.hub?.close(); r.hub = null; r.screen = "host"; r.msg = "Could not lock the stake." }
@@ -234,9 +262,67 @@ private fun GameView.roomOnState(st: String) {
 private fun GameView.roomOnMsg(m: JSONObject) {
     val r = room
     when (m.optString("t")) {
-        "welcome" -> { r.myId = m.optInt("id"); r.game = m.optString("game", "block"); r.durMin = m.optInt("durMin", 5); r.joining = false; r.spectator = m.optBoolean("spec"); r.allowSpec = m.optBoolean("allowSpec", true); r.stakeC = m.optInt("sc"); r.stakeD = m.optInt("sd"); r.chBase = m.optInt("cBase", 3); r.chInc = m.optInt("cInc", 0); r.aeroMode = m.optString("mode", "score"); r.aeroRounds = m.optInt("rounds", 1); r.rounds = emptyList(); r.champ = -1; r.screen = if (r.spectator) (if (r.game == "chess") "bracket" else "spectate") else "lobby"; r.state = "lobby"; r.snaps.clear(); r.watchId = -1; r.watch = r.spectator; r.chat.clear(); r.targets.clear(); r.unread = 0
+        "welcome" -> {
+            r.myId = m.optInt("id"); r.game = m.optString("game", "block"); r.durMin = m.optInt("durMin", 5)
+            r.joining = false; r.spectator = m.optBoolean("spec"); r.allowSpec = m.optBoolean("allowSpec", true)
+            r.stakeC = m.optInt("sc"); r.stakeD = m.optInt("sd")
+            r.chBase = m.optInt("cBase", 3); r.chInc = m.optInt("cInc", 0)
+            r.aeroMode = m.optString("mode", "score"); r.aeroRounds = m.optInt("rounds", 1)
+            r.combatBots = m.optBoolean("bots", false); r.combatLimitSec = m.optInt("cLimit", 180); r.combatKillTarget = m.optInt("cKill", 0)
+            r.startEp = m.optInt("ep", 0)
+            r.rounds = emptyList(); r.champ = -1; r.fleet.clear(); r.fleetTargetGame = ""; r.fleetBoarded = false
+            r.screen = if (r.spectator) (if (r.game == "chess") "bracket" else "spectate") else "lobby"
+            r.state = "lobby"; r.snaps.clear(); r.watchId = -1; r.watch = r.spectator; r.chat.clear(); r.targets.clear(); r.unread = 0
             if (!r.spectator && !roomLockStake()) { r.msg = "Not enough for the stake: " + stakeText(r.stakeC, r.stakeD); roomExitToMenu() }
-            else if (!r.spectator && r.game == "combat") combatRoomHello() }
+            else if (!r.spectator && r.game == "combat") combatRoomHello()
+        }
+        "cfg" -> {
+            val ng = m.optString("game", r.game)
+            val changed = ng != r.game
+            r.game = ng
+            r.durMin = m.optInt("durMin", r.durMin)
+            r.aeroMode = m.optString("mode", r.aeroMode)
+            r.aeroRounds = m.optInt("rounds", r.aeroRounds)
+            r.combatBots = m.optBoolean("bots", r.combatBots)
+            r.combatLimitSec = m.optInt("cLimit", r.combatLimitSec)
+            r.combatKillTarget = m.optInt("cKill", r.combatKillTarget)
+            r.stakeC = m.optInt("sc", r.stakeC)
+            r.stakeD = m.optInt("sd", r.stakeD)
+            r.fleetTargetGame = ""
+            if (changed) {
+                r.votes = emptyMap(); r.myVote = ""
+                if (!r.spectator && r.game == "combat") combatRoomHello()
+                val gn = ROOM_GAMES.firstOrNull { it.first == r.game }?.second ?: r.game
+                notice = tr("Host switched game to ", "હોસ્ટે ગેમ બદલીને ") + gn
+                noticeAt = SystemClock.uptimeMillis()
+            }
+        }
+        "fps" -> {
+            val arr = m.optJSONArray("p") ?: return
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONArray(i) ?: continue
+                val id = e.optInt(0, -1)
+                if (id < 0 || id == r.myId) continue
+                val x = e.optDouble(1, 0.0).toFloat()
+                val y = e.optDouble(2, 0.0).toFloat()
+                val z = e.optDouble(3, 0.0).toFloat()
+                val yaw = e.optDouble(4, 0.0).toFloat()
+                val pitch = e.optDouble(5, 0.0).toFloat()
+                val pl = e.optString(6, "")
+                val nm = e.optString(7, "P$id")
+                val old = r.fleet[id]
+                if (old == null) r.fleet[id] = FleetShip(id, nm, x, y, z, yaw, pitch, pl)
+                else { old.name = nm; old.x = x; old.y = y; old.z = z; old.yaw = yaw; old.pitch = pitch; old.planetId = pl }
+            }
+        }
+        "fleet_go" -> {
+            val tg = m.optString("game", r.game)
+            r.game = tg
+            r.fleetTargetGame = m.optString("pl", tg)
+            if (ui == "space") {
+                spaceFleetLaunchTo(r.fleetTargetGame)
+            }
+        }
         "info" -> {
             r.client?.close(); r.client = null; r.joining = false; r.peeking = false
             if (m.optInt("sc") == 0 && m.optInt("sd") == 0) { joinRoom(false) } else r.preview = m
@@ -250,7 +336,22 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "closed" -> { if (r.role == 2) { roomEndStake(true); r.msg = "The host closed the room."; roomExitToMenu() } }
         "cv" -> combatRoomView(m)
         "votes" -> { val o = m.optJSONObject("v"); if (o != null) r.votes = o.keys().asSequence().map { it.toString() }.associateWith { o.optInt(it) } }
-        "start" -> if (isTableGame(m.optString("game", r.game))) roomTableOnStart(m) else if (m.optString("game") == "combat") { r.startEp = m.optInt("ep", r.startEp); r.game = "combat"; r.state = "playing"; combatRoomBegin(m) } else { r.startEp = m.optInt("ep", r.startEp); r.game = m.optString("game", r.game); r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.aeroMode = m.optString("mode", r.aeroMode); if (r.game == "chess") { r.screen = "bracket"; ui = "room"; r.dash = false } else if (!r.spectator) roomBeginGame() }
+        "start" -> {
+            val sg = m.optString("game", r.game).ifEmpty { r.game }
+            r.game = sg
+            r.aeroMode = m.optString("mode", r.aeroMode)
+            r.combatBots = m.optBoolean("bots", r.combatBots)
+            r.combatLimitSec = m.optInt("cLimit", r.combatLimitSec)
+            r.combatKillTarget = m.optInt("cKill", r.combatKillTarget)
+            r.startEp = m.optInt("ep", r.startEp)
+            r.fleetTargetGame = ""
+            when {
+                isTableGame(sg) -> runFade(sg.uppercase()) { roomTableOnStart(m) }
+                sg == "combat" -> { r.state = "playing"; runFade("COMBAT ARENA") { combatRoomBegin(m) } }
+                sg == "chess" -> { r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.screen = "bracket"; ui = "room"; r.dash = false }
+                else -> { r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); if (!r.spectator) runFade(ROOM_GAMES.firstOrNull { it.first == sg }?.second ?: sg.uppercase()) { roomBeginGame() } }
+            }
+        }
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
             val from = m.optInt("from"); val seat = r.seatIds.indexOf(from)
             if (seat < 0 || !tableHostApply(seat, m.optJSONObject("a") ?: JSONObject())) roomTableSendTo(from, null)
@@ -294,6 +395,12 @@ private fun GameView.roomOnMsg(m: JSONObject) {
                 list.add(p)
             }
             r.players = list
+            if (m.has("game")) r.game = m.optString("game", r.game)
+            if (m.has("mode")) r.aeroMode = m.optString("mode", r.aeroMode)
+            if (m.has("durMin")) r.durMin = m.optInt("durMin", r.durMin)
+            if (m.has("bots")) r.combatBots = m.optBoolean("bots", r.combatBots)
+            if (m.has("cLimit")) r.combatLimitSec = m.optInt("cLimit", r.combatLimitSec)
+            if (m.has("cKill")) r.combatKillTarget = m.optInt("cKill", r.combatKillTarget)
             val st = m.getString("state")
             r.tourRound = m.optInt("tr"); r.tourRounds = m.optInt("trs", 1)
             r.tourPts.clear(); m.optJSONArray("tp")?.let { ta -> for (k in 0 until ta.length()) { val e = ta.getJSONArray(k); r.tourPts[e.getInt(0)] = e.getInt(1) } }
@@ -328,13 +435,18 @@ private fun GameView.roomBeginGame() {
     val r = room
     r.playing = true; r.myOver = false; r.watch = false; r.deadPrompt = false; r.picker = false; r.snaps.clear(); r.dash = false; r.confirmLeave = false; r.lastScore = -1L; r.lastOver = false; r.lastReport = 0L
     when (r.game) {
+        "block" -> { r_leaving { cmd("new_run", args("mode" to "zen")) }; ui = "play" }
         "2048" -> { g2048.reset(); r_leaving { cmd("2048_open"); cmd("2048_new") }; ui = "g2048" }
         "nm" -> { nm.reset(); r_leaving { cmd("nm_open"); cmd("nm_new") }; ui = "nm" }
         "aero" -> { r_leaving { aeroStartRoom(r.seed) }; ui = "aero" }
         "bottle" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { bottleRoomStart(r.seed.toLong()) }; ui = "bottle" }
         "gravity" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { gravRoomStart(r.seed.toLong()) }; ui = "gravity" }
         "runner" -> { r.bgScore = 0L; r.bgOver = false; r_leaving { runnerRoomStart(r.seed.toLong()) }; ui = "runner" }
-        else -> { r_leaving { cmd("new_run", args("mode" to "zen")) }; ui = "play" }
+        else -> {
+            r.playing = false; r.screen = "lobby"; ui = "room"
+            notice = "Unknown room game: ${r.game}"; noticeAt = SystemClock.uptimeMillis()
+            return
+        }
     }
     roomReport(true)
 }
@@ -445,8 +557,49 @@ private fun GameView.roomCleanup(toMenu: Boolean) {
     r.hub = null; r.client = null; r.playing = false; r.state = "idle"; r.dash = false; r.confirmLeave = false; r.joining = false; r.myOver = false
     r.votes = emptyMap(); r.myVote = ""
     r.players = emptyList(); r.role = 0; r.spectator = false; r.watch = false; r.watchId = -1; r.picker = false; r.deadPrompt = false; r.snaps.clear(); r.life = 0; r.lifeOk = false; r.lifeAd = false; r.asks.clear(); r.rounds = emptyList(); r.champ = -1
+    r.startEp = 0; r.peeking = false; r.offerWatch = false; r.joinWatch = false; r.preview = null
+    r.tableUp = false; r.seatIds = emptyList(); r.bgScore = 0L; r.bgOver = false
+    r.tourRound = 0; r.tourRounds = 1; r.tourPts.clear(); r.seed = 1
+    r.stakeActive = false; r.stakeC = 0; r.stakeD = 0
+    r.lastScore = -1L; r.lastOver = false; r.lastReport = 0L
+    r.fleet.clear(); r.fleetTargetGame = ""; r.fleetBoarded = false
     if (chs.roomMid > 0) { chs.roomMid = 0; chs.net = null; cmd("chess_menu", args("end" to true)) }
     if (toMenu) r.screen = "menu"
+}
+
+/** Host: switch the room's selected game even after friends have joined. */
+fun GameView.roomSwitchGameDialog() {
+    val r = room
+    val hub = r.hub ?: return
+    if (hub.state != "lobby") return
+    val labels = ROOM_GAMES.map { it.second }.toTypedArray()
+    try {
+        AlertDialog.Builder(context)
+            .setTitle(tr("Switch Room Game", "રૂમની ગેમ બદલો"))
+            .setItems(labels) { _, i ->
+                val ng = ROOM_GAMES[i].first
+                val nm = if (isTableGame(ng)) TABLE_MODES[ng]!!.first().first else if (ng == "combat") "tdm" else "score"
+                hub.switchGame(ng, nm, r.durMin, r.combatBots, r.combatLimitSec, r.combatKillTarget)
+                if (ng == "combat") combatRoomHello()
+                invalidate()
+            }
+            .setNegativeButton(tr("Cancel", "રદ કરો"), null)
+            .show()
+    } catch (_: Exception) {}
+}
+
+/** Launch the currently selected room game from either the Lobby OR the 3D Space Fleet! */
+fun GameView.roomHostLaunchNow() {
+    val r = room
+    val hub = r.hub ?: return
+    if (hub.state != "lobby") return
+    val connected = r.players.count { it.connected }
+    when {
+        r.game == "chess" -> if (connected >= 2) hub.chessStartRound() else { notice = "Need at least 2 players"; noticeAt = t }
+        isTableGame(r.game) -> roomStartTable()
+        r.game == "combat" -> if (connected >= 2) combatRoomStart() else { notice = "Need at least 2 players"; noticeAt = t }
+        else -> hub.start()
+    }
 }
 
 private fun GameView.roomExitToMenu() {
@@ -511,20 +664,18 @@ private fun GameView.remainingMs(): Long = max(0L, room.remMs - (SystemClock.upt
 private fun clockText(ms: Long): String { val s = (ms + 999) / 1000; return String.format("%d:%02d", s / 60, s % 60) }
 
 private fun GameView.rHeader(c: Canvas, title: String) {
-    val th = theme
     drawBackdrop(c)
     val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
-    fillRR(c, back, 14f * u, th.surfaceBg); strokeRR(c, back, 14f * u, th.surfaceBorder, 1.2f * u)
-    textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, th.text, true)
+    fillRR(c, back, 14f * u, SpaceColors.CARD); strokeRR(c, back, 14f * u, SpaceColors.BORDER, 1.2f * u)
+    textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, SpaceColors.TEXT, true)
     addHit(back) { roomBack() }
-    textL(c, title, 66f * u, 32f * u, 22f * u, th.text, true)
+    textL(c, title, 66f * u, 32f * u, 21f * u, SpaceColors.TEXT, true)
 }
 
 private fun GameView.rChip(c: Canvas, r: RectF, label: String, on: Boolean, tap: () -> Unit) {
-    val th = theme
-    fillRR(c, r, r.height() / 2.6f, if (on) th.accent else th.surfaceBg)
-    if (!on) strokeRR(c, r, r.height() / 2.6f, th.surfaceBorder, 1.2f * u)
-    textC(c, label, r.centerX(), r.centerY(), fit(label, 13f * u, r.width() - 8f * u, true), if (on) th.accentText else th.text, true)
+    fillRR(c, r, r.height() / 2.6f, if (on) SpaceColors.CYAN else SpaceColors.CARD)
+    strokeRR(c, r, r.height() / 2.6f, if (on) SpaceColors.CYAN else SpaceColors.BORDER_SOFT, 1.2f * u)
+    textC(c, label, r.centerX(), r.centerY(), fit(label, 12.5f * u, r.width() - 8f * u, true), if (on) SpaceColors.GOLD_DARK else SpaceColors.TEXT, true)
     addHit(r, tap)
 }
 
@@ -533,57 +684,73 @@ fun GameView.drawRoom(c: Canvas) {
     val r = room
     hits.clear()
     val cx = w / 2f
-    val bw = min(w - 40f * u, 320f * u)
+    val bw = min(w - 40f * u, 340f * u)
     when (r.screen) {
         "menu" -> {
-            rHeader(c, "👥  Play with friends")
+            rHeader(c, tr("👥  Play with friends", "👥  મિત્રો સાથે રમો"))
             var y = 84f * u
-            val nr = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 50f * u)
-            fillRR(c, nr, 14f * u, th.surfaceBg); strokeRR(c, nr, 14f * u, th.surfaceBorder, 1.2f * u)
-            textL(c, "Your name", nr.left + 14f * u, nr.centerY() - 8f * u, 11f * u, th.muted)
-            textL(c, r.name, nr.left + 14f * u, nr.centerY() + 9f * u, 16f * u, th.text, true)
-            textR(c, "✎", nr.right - 14f * u, nr.centerY(), 18f * u, th.accent, true)
-            addHit(nr) { askText("Your name", r.name, 14) { setName(it) } }
-            y += 66f * u
-            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), "🏠  Create a room", th.accent, th.accentText, true, 17f * u) { r.screen = "host"; r.msg = "" }
+            val nr = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 54f * u)
+            fillRR(c, nr, 16f * u, SpaceColors.CARD); strokeRR(c, nr, 16f * u, SpaceColors.BORDER, 1.2f * u)
+            textL(c, tr("YOUR NAME", "તમારું નામ"), nr.left + 14f * u, nr.centerY() - 10f * u, 10.5f * u, SpaceColors.MUTED, true)
+            textL(c, r.name, nr.left + 14f * u, nr.centerY() + 10f * u, 16.5f * u, SpaceColors.TEXT, true)
+            textR(c, "✎", nr.right - 14f * u, nr.centerY(), 18f * u, SpaceColors.CYAN, true)
+            addHit(nr) { askText(tr("Your name", "તમારું નામ"), r.name, 14) { setName(it) } }
+            y += 70f * u
+            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), tr("🏠  Create a room", "🏠  રૂમ બનાવો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 17f * u) { r.screen = "host"; r.msg = "" }
             y += 68f * u
-            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), "🔑  Join a room", th.surfaceBg, th.text, true, 17f * u) { r.screen = "join"; r.entry = ""; r.msg = ""; r.joinWatch = false; r.offerWatch = false }
-            y += 64f * u
-            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 48f * u), "👀  Watch a room (spectator)", th.surfaceBg, th.text, true, 16f * u) { r.screen = "join"; r.entry = ""; r.msg = ""; r.joinWatch = true; r.offerWatch = false }
-            y += 64f * u
+            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), tr("🔑  Join a room", "🔑  રૂમમાં જોડાઓ"), SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 17f * u) { r.screen = "join"; r.entry = ""; r.msg = ""; r.joinWatch = false; r.offerWatch = false }
+            y += 66f * u
+            val watchBtn = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 48f * u)
+            button(c, watchBtn, tr("👀  Watch a room (spectator)", "👀  રૂમ જુઓ (પ્રેક્ષક)"), SpaceColors.CARD, SpaceColors.TEXT, true, 15f * u) { r.screen = "join"; r.entry = ""; r.msg = ""; r.joinWatch = true; r.offerWatch = false }
+            strokeRR(c, watchBtn, watchBtn.height() / 2.2f, SpaceColors.BORDER, 1.2f * u)
+            y += 68f * u
             val notes = listOf(
-                "Same Wi-Fi or hotspot, no internet play, no account.",
-                "Phone hotspots usually allow only ~8–10 friends;",
-                "a Wi-Fi router can hold many more.",
-                "Race games: everyone plays their own board, live ranking on top.",
-                "Spectators can join any time with the same code."
+                tr("Same Wi-Fi or hotspot — no internet play, no account.", "એક જ Wi-Fi અથવા હોટસ્પોટ — ઇન્ટરનેટ વગર રમો."),
+                tr("In the lobby, launch 3D Space Fleet to fly with friends!", "લોબીમાં 3D સ્પેસ ફ્લીટ શરૂ કરીને મિત્રો સાથે ઉડો!"),
+                tr("Host pilots the Flagship & can switch games anytime.", "હોસ્ટ મેઇન ફ્લેગશિપ ચલાવે છે અને ગમે ત્યારે ગેમ બદલી શકે છે."),
+                tr("Spectators can join any time with the same code.", "પ્રેક્ષકો એ જ કોડથી ગમે ત્યારે જોઈ શકે છે.")
             )
-            for (n in notes) { textC(c, ellipsize(n, 11.5f * u, w - 30f * u), cx, y, 11.5f * u, th.muted); y += 20f * u }
-            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 12f * u, w - 24f * u), cx, y + 14f * u, 12f * u, Color.rgb(255, 120, 120), true)
+            for (n in notes) { textC(c, ellipsize(n, 11.5f * u, w - 30f * u), cx, y, 11.5f * u, SpaceColors.MUTED); y += 21f * u }
+            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 12f * u, w - 24f * u), cx, y + 14f * u, 12f * u, SpaceColors.CORAL, true)
         }
         "host" -> {
-            rHeader(c, "🏠  Create a room")
+            rHeader(c, tr("🏠  Create a room", "🏠  રૂમ બનાવો"))
             val hvp = RectF(0f, 66f * u, w, h)
-            beginScroll(c, "roomhost", hvp, hvp.top + (if (r.game == "aero") 1500f else 1150f) * u)
+            val estH = if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f
+            beginScroll(c, "roomhost", hvp, hvp.top + estH * u)
             var y = 84f * u
-            textL(c, "GAME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+            textL(c, tr("GAME", "ગેમ"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
             for ((i, g) in ROOM_GAMES.withIndex()) { rChip(c, RectF(cx - bw / 2f, y + i * 46f * u, cx + bw / 2f, y + i * 46f * u + 40f * u), g.second, r.game == g.first) { r.game = g.first; r.aeroMode = if (isTableGame(g.first)) TABLE_MODES[g.first]!!.first().first else if (g.first == "combat") "tdm" else "score" } }
-            y += ROOM_GAMES.size * 46f * u + 6f * u
+            y += ROOM_GAMES.size * 46f * u + 8f * u
             if (r.game == "chess") {
-                textL(c, "CLOCK", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "CLOCK", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 val cw3 = (bw - 2f * 8f * u) / 3f
                 for ((i, ix) in ROOM_CHESS_TC.withIndex()) rChip(c, RectF(cx - bw / 2f + (i % 3) * (cw3 + 8f * u), y + (i / 3) * 44f * u, cx - bw / 2f + (i % 3) * (cw3 + 8f * u) + cw3, y + (i / 3) * 44f * u + 38f * u), CH_TC[ix].first, r.chTc == i) { r.chTc = i }
                 y += 92f * u
             } else if (isTableGame(r.game)) {
                 val modes = TABLE_MODES[r.game] ?: emptyList()
-                textL(c, "RULES  ·  max ${tableSeatMax(r.game)} players", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "RULES  ·  max ${tableSeatMax(r.game)} players", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 val mw = (bw - (modes.size - 1) * 8f * u) / modes.size
                 for ((i, mo) in modes.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (mw + 8f * u), y, cx - bw / 2f + i * (mw + 8f * u) + mw, y + 40f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
                 y += 52f * u
             } else if (r.game == "combat") {
-                textL(c, "MODE  ·  2 to 8 players, bots fill the rest", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
-                for ((i, mo) in listOf("tdm" to "⚔ Friends vs friends (teams)", "coop" to "🤝 All friends vs bots", "ffa" to "🔥 Free for all").withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
-                y += 3 * 44f * u + 8f * u
+                textL(c, tr("MODE  ·  2 to 8 players", "મોડ  ·  2 થી 8 ખેલાડી"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
+                for ((i, mo) in listOf("tdm" to "⚔ Friends vs friends (teams)", "coop" to "🤝 All friends vs bots", "ffa" to "🔥 Free for all").withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first; if (mo.first == "coop") r.combatBots = true }
+                y += 3 * 44f * u + 10f * u
+                textL(c, tr("BOTS", "બોટ્સ"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
+                val bh = (bw - 8f * u) / 2f
+                rChip(c, RectF(cx - bw / 2f, y, cx - bw / 2f + bh, y + 38f * u), tr("Friends only (No bots)", "ફક્ત મિત્રો (બોટ્સ બંધ)"), !r.combatBots) { if (r.aeroMode != "coop") r.combatBots = false }
+                rChip(c, RectF(cx + 4f * u, y, cx + bw / 2f, y + 38f * u), tr("Fill with bots", "બોટ્સ ઉમેરો"), r.combatBots) { r.combatBots = true }
+                y += 48f * u
+                textL(c, tr("MATCH TIME LIMIT", "મેચ સમય મર્યાદા"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
+                val tOpts = listOf(60 to "1m", 120 to "2m", 180 to "3m", 300 to "5m", 600 to "10m", 0 to "None")
+                val tw6 = (bw - 5f * 5f * u) / 6f
+                for ((i, opt) in tOpts.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (tw6 + 5f * u), y, cx - bw / 2f + i * (tw6 + 5f * u) + tw6, y + 36f * u), opt.second, r.combatLimitSec == opt.first) { r.combatLimitSec = opt.first }
+                y += 46f * u
+                textL(c, tr("KILL LIMIT (OPTIONAL)", "કિલ લિમિટ (વૈકલ્પિક)"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
+                val kOpts = listOf(0 to "Auto", 5 to "5", 10 to "10", 15 to "15", 20 to "20", 30 to "30")
+                for ((i, opt) in kOpts.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (tw6 + 5f * u), y, cx - bw / 2f + i * (tw6 + 5f * u) + tw6, y + 36f * u), opt.second, r.combatKillTarget == opt.first) { r.combatKillTarget = opt.first }
+                y += 48f * u
                 val cs = csave()
                 val maps = ccat()?.optJSONArray("maps")
                 if (cs != null && maps != null && maps.length() > 0) {
@@ -595,67 +762,67 @@ fun GameView.drawRoom(c: Canvas) {
                     y += 50f * u
                 }
             } else {
-                textL(c, "ROOM TIME", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "ROOM TIME", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 val cw = (bw - 3f * 8f * u) / 4f
                 for ((i, d) in ROOM_DURS.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (cw + 8f * u), y, cx - bw / 2f + i * (cw + 8f * u) + cw, y + 40f * u), "$d min", r.durMin == d) { r.durMin = d }
                 y += 52f * u
             }
             if (r.game == "aero") {
-                textL(c, "MODE", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "MODE", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 for ((i, mo) in AERO_MODES.withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
                 y += AERO_MODES.size * 44f * u + 6f * u
-                textL(c, "ROUNDS (more than 1 = tournament, no revives)", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "ROUNDS (more than 1 = tournament, no revives)", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 val rw3 = (bw - 2f * 8f * u) / 3f
                 for ((i, n) in intArrayOf(1, 3, 5).withIndex()) rChip(c, RectF(cx - bw / 2f + i * (rw3 + 8f * u), y, cx - bw / 2f + i * (rw3 + 8f * u) + rw3, y + 38f * u), if (n == 1) "1 round" else "$n rounds", r.aeroRounds == n) { r.aeroRounds = n }
                 y += 52f * u
             }
             if (r.game == "runner") {
-                textL(c, "MODE", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "MODE", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 for ((i, mo) in RUNNER_MODES.withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
                 y += RUNNER_MODES.size * 44f * u + 8f * u
             }
             rChip(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 40f * u), if (r.allowSpec) "👀 Spectators: allowed" else "👀 Spectators: not allowed", r.allowSpec) { r.allowSpec = !r.allowSpec }
             y += 54f * u
             if (r.game != "combat") {
-                textL(c, "BET — winner takes the pot", 24f * u, y, 11.5f * u, th.muted, true); y += 14f * u
+                textL(c, "BET — winner takes the pot", 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 val sw5 = (bw - 4f * 6f * u) / 5f
                 for ((i, v) in ROOM_STAKE_C.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (sw5 + 6f * u), y, cx - bw / 2f + i * (sw5 + 6f * u) + sw5, y + 36f * u), if (v == 0) "Free" else "$v🪙", r.setC == i) { r.setC = i }
                 y += 42f * u
                 for ((i, v) in ROOM_STAKE_D.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (sw5 + 6f * u), y, cx - bw / 2f + i * (sw5 + 6f * u) + sw5, y + 36f * u), if (v == 0) "0💎" else "$v💎", r.setD == i) { r.setD = i }
                 y += 44f * u
                 val sumTxt = "Each player stakes: " + stakeText(ROOM_STAKE_C[r.setC], ROOM_STAKE_D[r.setD])
-                textC(c, sumTxt, cx, y + 4f * u, fit(sumTxt, 12.5f * u, w - 24f * u, true), th.accent, true); y += 22f * u
-                if (r.setC > 0 || r.setD > 0) { val n2 = "Left early = stake lost. Nobody joins / lobby closed = refund."; textC(c, n2, cx, y + 2f * u, fit(n2, 10.5f * u, w - 20f * u), th.muted); y += 20f * u }
+                textC(c, sumTxt, cx, y + 4f * u, fit(sumTxt, 12.5f * u, w - 24f * u, true), SpaceColors.GOLD, true); y += 22f * u
+                if (r.setC > 0 || r.setD > 0) { val n2 = "Left early = stake lost. Nobody joins / lobby closed = refund."; textC(c, n2, cx, y + 2f * u, fit(n2, 10.5f * u, w - 20f * u), SpaceColors.MUTED); y += 20f * u }
             }
             val tips = if (isTableGame(r.game)) listOf("Turn-based: the host's phone runs the rules.", "Players = everyone in the lobby when you press start.", "No coins are paid in rooms; only the bet above.")
             else if (r.game == "chess") listOf("Single elimination: winners advance until one is left.", "Draws are replayed with colours swapped.", "Host orders the pairs and starts each round.")
-            else if (r.game == "combat") listOf("The host's phone runs the match; keep it open.", "A strong Wi-Fi or the host's hotspot works best.", "Friends matches pay no coins.")
+            else if (r.game == "combat") listOf("Host phone runs the match; keep it open.", "Defeated fighters drop guns, ammo, medkits & grenades.", "No bots by default in Friends vs Friends!")
             else listOf("Everyone starts a fresh game of this type.", "Your saved solo game of it will be replaced.", "Ranks: highest score · fastest score per minute.")
-            for (n in tips) { textC(c, ellipsize(n, 11.5f * u, w - 30f * u), cx, y, 11.5f * u, th.muted); y += 19f * u }
+            for (n in tips) { textC(c, ellipsize(n, 11.5f * u, w - 30f * u), cx, y, 11.5f * u, SpaceColors.MUTED); y += 19f * u }
             y += 10f * u
-            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), "✔  Create room", th.accent, th.accentText, true, 17f * u) { startHost() }
-            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 12f * u, w - 24f * u), cx, y + 76f * u, 12f * u, Color.rgb(255, 120, 120), true)
+            button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 56f * u), tr("✔  Create room", "✔  રૂમ બનાવો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 17f * u) { startHost() }
+            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 12f * u, w - 24f * u), cx, y + 76f * u, 12f * u, SpaceColors.CORAL, true)
             endScroll(c)
         }
         "join" -> {
-            rHeader(c, "🔑  Join a room")
+            rHeader(c, tr("🔑  Join a room", "🔑  રૂમમાં જોડાઓ"))
             var y = 80f * u
-            textC(c, if (r.joining) "Connecting…" else if (r.joinWatch) "Type the code to watch" else "Type the host's code", cx, y, 17f * u, th.text, true); y += 20f * u
+            textC(c, if (r.joining) tr("Connecting…", "જોડાઈ રહ્યું છે…") else if (r.joinWatch) tr("Type the code to watch", "જોવા માટે કોડ લખો") else tr("Type the host's code", "હોસ્ટનો કોડ લખો"), cx, y, 17f * u, SpaceColors.TEXT, true); y += 22f * u
             val hw2 = (bw - 8f * u) / 2f
-            rChip(c, RectF(cx - bw / 2f, y, cx - bw / 2f + hw2, y + 34f * u), "🎮 Player", !r.joinWatch) { r.joinWatch = false }
-            rChip(c, RectF(cx + 4f * u, y, cx + 4f * u + hw2, y + 34f * u), "👀 Spectator", r.joinWatch) { r.joinWatch = true }
-            y += 44f * u
+            rChip(c, RectF(cx - bw / 2f, y, cx - bw / 2f + hw2, y + 36f * u), "🎮 Player", !r.joinWatch) { r.joinWatch = false }
+            rChip(c, RectF(cx + 4f * u, y, cx + 4f * u + hw2, y + 36f * u), "👀 Spectator", r.joinWatch) { r.joinWatch = true }
+            y += 46f * u
             val shown = r.entry.padEnd(7, '·')
             val code = shown.substring(0, 3) + "  " + shown.substring(3)
-            val box = RectF(cx - 130f * u, y, cx + 130f * u, y + 62f * u)
-            fillRR(c, box, 16f * u, th.surfaceBg); strokeRR(c, box, 16f * u, th.accent, 2f * u)
-            textC(c, code, box.centerX(), box.centerY(), 32f * u, th.accent, true)
-            y += 70f * u
-            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 11.5f * u, w - 20f * u), cx, y, 11.5f * u, Color.rgb(255, 120, 120), true)
+            val box = RectF(cx - 134f * u, y, cx + 134f * u, y + 62f * u)
+            fillRR(c, box, 16f * u, SpaceColors.CARD); strokeRR(c, box, 16f * u, SpaceColors.CYAN, 2f * u)
+            textC(c, code, box.centerX(), box.centerY(), 32f * u, SpaceColors.GOLD, true)
+            y += 72f * u
+            if (r.msg.isNotEmpty()) textC(c, ellipsize(r.msg, 11.5f * u, w - 20f * u), cx, y, 11.5f * u, SpaceColors.CORAL, true)
             y += 14f * u
             if (r.offerWatch && !r.joining) {
-                button(c, RectF(cx - 120f * u, y - 6f * u, cx + 120f * u, y + 28f * u), "👀  Watch instead (spectator)", th.accent, th.accentText, true, 13f * u) { r.joinWatch = true; r.offerWatch = false; joinRoom(false) }
-                y += 36f * u
+                button(c, RectF(cx - 125f * u, y - 6f * u, cx + 125f * u, y + 30f * u), "👀  Watch instead (spectator)", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 13f * u) { r.joinWatch = true; r.offerWatch = false; joinRoom(false) }
+                y += 38f * u
             }
             val kw = 72f * u; val kh = 48f * u; val gap = 9f * u
             val x0 = cx - (3 * kw + 2 * gap) / 2f
@@ -663,9 +830,10 @@ fun GameView.drawRoom(c: Canvas) {
             for ((i, k) in keys.withIndex()) {
                 val kr = RectF(x0 + (i % 3) * (kw + gap), y + (i / 3) * (kh + gap), x0 + (i % 3) * (kw + gap) + kw, y + (i / 3) * (kh + gap) + kh)
                 val ok = k == "OK"
-                button(c, kr, k, if (ok) th.accent else th.surfaceBg, if (ok) th.accentText else th.text, !r.joining && (!ok || r.entry.length == 7), 20f * u) {
+                button(c, kr, k, if (ok) SpaceColors.GOLD else SpaceColors.CARD, if (ok) SpaceColors.GOLD_DARK else SpaceColors.TEXT, !r.joining && (!ok || r.entry.length == 7), 20f * u) {
                     when (k) { "⌫" -> if (r.entry.isNotEmpty()) r.entry = r.entry.dropLast(1); "OK" -> joinRoom(); else -> if (r.entry.length < 7) r.entry += k }
                 }
+                if (!ok) strokeRR(c, kr, kr.height() / 2.2f, SpaceColors.BORDER_SOFT, 1.1f * u)
             }
             r.preview?.let { drawJoinPreview(c, th, it) }
         }
@@ -678,54 +846,74 @@ fun GameView.drawRoom(c: Canvas) {
 private fun GameView.drawLobby(c: Canvas, th: ThemeData, bw: Float) {
     val r = room
     val cx = w / 2f
-    rHeader(c, "👥  Room")
-    var y = 76f * u
+    rHeader(c, tr("👥  Room Lobby", "👥  રૂમ લોબી"))
+    var y = 74f * u
     val gname = ROOM_GAMES.firstOrNull { it.first == r.game }?.second ?: r.game
-    val sub = if (r.game == "combat") (when (r.aeroMode) { "coop" -> "friends vs bots"; "ffa" -> "free for all"; else -> "team match" }) else if (r.game == "chess") (if (r.chBase == 0) "unlimited" else "${r.chBase}+${r.chInc}") else "${r.durMin} min" + (if (r.game == "aero") " · " + aeroModeLabel(r.aeroMode) + (if (r.aeroRounds > 1) " · ${r.aeroRounds}-round tournament" else "") else "") + (if (r.game == "runner") " · " + runnerModeName(r.aeroMode) else "")
-    textC(c, "$gname  ·  $sub", cx, y + 8f * u, 14f * u, th.text, true); y += 22f * u
-    if (r.stakeC > 0 || r.stakeD > 0) { val n = r.players.count { it.staked }; textC(c, "💰 Pot: " + stakeText(r.stakeC * n, r.stakeD * n) + "  ($n staked)", cx, y + 6f * u, 12.5f * u, th.accent, true); y += 20f * u }
+    val sub = if (r.game == "combat") {
+        val mLabel = when (r.aeroMode) { "coop" -> "vs bots"; "ffa" -> "FFA"; else -> "teams" }
+        val bLabel = if (r.combatBots) "bots ON" else "no bots"
+        val tLabel = if (r.combatLimitSec == 0) "∞" else "${r.combatLimitSec / 60}m"
+        val kLabel = if (r.combatKillTarget > 0) " · ${r.combatKillTarget} kills" else ""
+        "$mLabel · $bLabel · $tLabel$kLabel"
+    } else if (r.game == "chess") (if (r.chBase == 0) "unlimited" else "${r.chBase}+${r.chInc}")
+    else "${r.durMin} min" + (if (r.game == "aero") " · " + aeroModeLabel(r.aeroMode) + (if (r.aeroRounds > 1) " · ${r.aeroRounds}R" else "") else "") + (if (r.game == "runner") " · " + runnerModeName(r.aeroMode) else "")
+    textC(c, "$gname  ·  $sub", cx, y + 8f * u, fit("$gname · $sub", 13.5f * u, w - 24f * u, true), SpaceColors.TEXT, true); y += 22f * u
+    if (r.stakeC > 0 || r.stakeD > 0) { val n = r.players.count { it.staked }; textC(c, "💰 Pot: " + stakeText(r.stakeC * n, r.stakeD * n) + "  ($n staked)", cx, y + 6f * u, 12.5f * u, SpaceColors.GOLD, true); y += 20f * u }
     if (r.role == 1) {
         val octet = r.ip.substringAfterLast('.').toIntOrNull() ?: 0
-        val box = RectF(cx - 120f * u, y, cx + 120f * u, y + 58f * u)
-        fillRR(c, box, 16f * u, th.surfaceBg); strokeRR(c, box, 16f * u, th.accent, 2f * u)
-        textC(c, String.format("%03d", octet) + "  " + r.token, box.centerX(), box.centerY(), 30f * u, th.accent, true)
-        y += 66f * u
-        textC(c, "Friends: Friends → Join a room → type this code", cx, y, 11f * u, th.muted); y += 18f * u
-        if (r.allowSpec) { textC(c, "👀 Spectators: Friends → Watch a room → same code (also after start)", cx, y, fit("👀 Spectators: Friends → Watch a room → same code (also after start)", 10.5f * u, w - 20f * u), th.muted); y += 18f * u }
-    } else { textC(c, "Waiting for the host to start…", cx, y + 6f * u, 13f * u, th.muted); y += 30f * u }
+        val box = RectF(cx - 122f * u, y, cx + 122f * u, y + 54f * u)
+        fillRR(c, box, 16f * u, SpaceColors.CARD); strokeRR(c, box, 16f * u, SpaceColors.CYAN, 2f * u)
+        textC(c, String.format("%03d", octet) + "  " + r.token, box.centerX(), box.centerY(), 29f * u, SpaceColors.GOLD, true)
+        y += 62f * u
+        textC(c, tr("Friends: Play with Friends → Join → enter code", "મિત્રો: મિત્રો સાથે રમો → જોડાઓ → કોડ નાખો"), cx, y, fit("Friends: Play with Friends → Join → enter code", 10.5f * u, w - 20f * u), SpaceColors.MUTED); y += 18f * u
+        // Host can switch game even after friends joined!
+        val hw = (bw - 8f * u) / 2f
+        rChip(c, RectF(cx - bw / 2f, y, cx - bw / 2f + hw, y + 34f * u), tr("🔄 Change Game", "🔄 ગેમ બદલો"), false) { roomSwitchGameDialog() }
+        rChip(c, RectF(cx + 4f * u, y, cx + bw / 2f, y + 34f * u), tr("🚀 3D Space Fleet", "🚀 3D સ્પેસ ફ્લીટ"), true) { spaceOpen() }
+        y += 42f * u
+    } else {
+        textC(c, tr("Waiting for host to start…", "હોસ્ટ શરૂ કરે તેની રાહ…"), cx, y + 6f * u, 13f * u, SpaceColors.MUTED); y += 26f * u
+        button(c, RectF(cx - bw / 2f, y, cx + bw / 2f, y + 36f * u), tr("🚀 Roam in 3D Space Fleet", "🚀 3D સ્પેસ ફ્લીટમાં ઉડો"), SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 13f * u) { spaceOpen() }
+        y += 44f * u
+    }
     val listTop = y
-    val listBottom = h - (if (r.game == "combat") 170f else 130f) * u
+    val listBottom = h - (if (r.game == "combat") 176f else 136f) * u
     val vp = RectF(cx - bw / 2f, listTop, cx + bw / 2f, listBottom)
     val ps = r.players
     beginScroll(c, "roomlobby", vp, listTop + ps.size * 44f * u + 4f * u)
     for ((i, p) in ps.withIndex()) {
         val rr = RectF(vp.left, listTop + i * 44f * u, vp.right, listTop + i * 44f * u + 38f * u)
-        fillRR(c, rr, 12f * u, th.surfaceBg)
+        fillRR(c, rr, 12f * u, SpaceColors.CARD)
+        strokeRR(c, rr, 12f * u, if (p.id == r.myId) SpaceColors.CYAN else SpaceColors.BORDER_SOFT, if (p.id == r.myId) 1.5f * u else 1f * u)
         if (r.game == "chess") {
-            textR(c, "M${i / 2 + 1}" + (if (i == ps.size - 1 && ps.size % 2 == 1) " (bye)" else ""), rr.right - 12f * u, rr.centerY(), 11f * u, th.accent, true)
-            if (r.swapSel == p.id) strokeRR(c, rr, 12f * u, th.accent, 2.4f * u)
+            textR(c, "M${i / 2 + 1}" + (if (i == ps.size - 1 && ps.size % 2 == 1) " (bye)" else ""), rr.right - 12f * u, rr.centerY(), 11f * u, SpaceColors.GOLD, true)
+            if (r.swapSel == p.id) strokeRR(c, rr, 12f * u, SpaceColors.GOLD, 2.4f * u)
             if (r.role == 1) addHit(rr) { if (r.swapSel < 0) r.swapSel = p.id else { if (r.swapSel != p.id) r.hub?.handle(0, JSONObject().put("t", "swap").put("a", r.swapSel).put("b", p.id)); r.swapSel = -1 } }
         }
-        textL(c, (if (p.id == 0) "👑 " else "🙂 ") + p.name + (if (p.id == r.myId) "  (you)" else ""), rr.left + 12f * u, rr.centerY(), fit(p.name, 14f * u, rr.width() - 70f * u, true), if (p.connected) th.text else th.muted, true)
-        if (!p.connected) textR(c, "left", rr.right - 52f * u, rr.centerY(), 11f * u, th.muted)
+        textL(c, (if (p.id == 0) "👑 " else "🙂 ") + p.name + (if (p.id == r.myId) "  (you)" else ""), rr.left + 12f * u, rr.centerY(), fit(p.name, 14f * u, rr.width() - 70f * u, true), if (p.connected) SpaceColors.TEXT else SpaceColors.MUTED, true)
+        if (!p.connected) textR(c, "left", rr.right - 52f * u, rr.centerY(), 11f * u, SpaceColors.CORAL)
     }
     endScroll(c)
-    textC(c, "${ps.size} player${if (ps.size == 1) "" else "s"} in the room", cx, listBottom + 14f * u, 11.5f * u, th.muted)
+    textC(c, "${ps.size} player${if (ps.size == 1) "" else "s"} in the room", cx, listBottom + 14f * u, 11.5f * u, SpaceColors.MUTED)
     var by = listBottom + 28f * u
     if (r.game == "combat") {
         val tally = combatVoteText()
         val label = if (tally.isEmpty()) "🗺 Vote for an arena" else "🗺 $tally"
-        button(c, RectF(cx - bw / 2f, by - 6f * u, cx + bw / 2f, by + 28f * u), ellipsize(label, 12.5f * u, bw - 16f * u), th.surfaceBg, th.text, true, 12.5f * u) { combatVoteDialog() }
+        val vb = RectF(cx - bw / 2f, by - 6f * u, cx + bw / 2f, by + 28f * u)
+        button(c, vb, ellipsize(label, 12.5f * u, bw - 16f * u), SpaceColors.CARD, SpaceColors.TEXT, true, 12.5f * u) { combatVoteDialog() }
+        strokeRR(c, vb, vb.height() / 2.2f, SpaceColors.BORDER_SOFT, 1f * u)
         by += 40f * u
     }
     if (r.role == 1) {
-        if (r.game == "chess") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START BRACKET  (tap two players to swap)", th.accent, th.accentText, ps.size >= 2, 13f * u) { r.hub?.chessStartRound() }
-        else if (isTableGame(r.game)) button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START  (${ps.count { it.connected }}/${tableSeatMax(r.game)} players, min 2)", th.accent, th.accentText, ps.count { it.connected } >= 2, 15f * u) { roomStartTable() }
-        else if (r.game == "combat") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START MATCH  (${ps.count { it.connected }}/8, min 2)", th.accent, th.accentText, ps.count { it.connected } >= 2, 15f * u) { combatRoomStart() }
-        else button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START GAME", th.accent, th.accentText, ps.size >= 1, 16f * u) { r.hub?.start() }
+        if (r.game == "chess") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START BRACKET  (tap two to swap)", SpaceColors.GOLD, SpaceColors.GOLD_DARK, ps.size >= 2, 13f * u) { r.hub?.chessStartRound() }
+        else if (isTableGame(r.game)) button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START  (${ps.count { it.connected }}/${tableSeatMax(r.game)} players, min 2)", SpaceColors.GOLD, SpaceColors.GOLD_DARK, ps.count { it.connected } >= 2, 15f * u) { roomStartTable() }
+        else if (r.game == "combat") button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START MATCH  (${ps.count { it.connected }}/8, min 2)", SpaceColors.GOLD, SpaceColors.GOLD_DARK, ps.count { it.connected } >= 2, 15f * u) { combatRoomStart() }
+        else button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 50f * u), "▶  START GAME", SpaceColors.GOLD, SpaceColors.GOLD_DARK, ps.size >= 1, 16f * u) { r.hub?.start() }
         by += 58f * u
     }
-    button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 40f * u), "Leave room", th.surfaceBg, th.text, true, 14f * u) { roomBack() }
+    val lb = RectF(cx - bw / 2f, by, cx + bw / 2f, by + 40f * u)
+    button(c, lb, tr("Leave room", "રૂમ છોડો"), SpaceColors.BTN_IDLE, SpaceColors.TEXT, true, 14f * u) { roomBack() }
+    strokeRR(c, lb, lb.height() / 2.2f, SpaceColors.BORDER_SOFT, 1f * u)
 }
 
 // ============================================================================ strip + overlays (game screens)
@@ -751,13 +939,13 @@ fun GameView.drawRoomStrip(c: Canvas, inset: Float) {
         val p = sorted.getOrNull(i) ?: continue
         val x = 68f * u + i * slotW
         val mine = p.id == r.myId
-        if (mine) fillRR(c, RectF(x - 2f * u, 5f * u, x + slotW - 4f * u, inset - 5f * u), 8f * u, al(th.accent, 0.35f))
+        if (mine) fillRR(c, RectF(x - 2f * u, 5f * u, x + slotW - 4f * u, inset - 5f * u), 8f * u, al(SpaceColors.CYAN, 0.35f))
         val label = medals[i] + ellipsize(p.name, 10f * u, slotW - 52f * u) + " " + (if (room.game == "runner") scoreText(p.score) else short(p.score))
         textL(c, label, x, inset / 2f, fit(label, 10f * u, slotW - 6f * u, true), Color.WHITE, true)
     }
     val btn = RectF(w - 36f * u, 3f * u, w - 4f * u, inset - 3f * u)
-    fillRR(c, btn, 10f * u, al(th.accent, 0.9f))
-    textC(c, if (r.unread > 0) "💬" + r.unread else "📊", btn.centerX(), btn.centerY(), 13f * u, th.accentText, true)
+    fillRR(c, btn, 10f * u, al(SpaceColors.CYAN, 0.9f))
+    textC(c, if (r.unread > 0) "💬" + r.unread else "📊", btn.centerX(), btn.centerY(), 13f * u, SpaceColors.GOLD_DARK, true)
     if (me > 3) textR(c, "#$me", w - 40f * u, inset - 2f * u, 8.5f * u, Color.WHITE, true)
 }
 
@@ -775,11 +963,11 @@ fun GameView.drawRoomOverlays(c: Canvas) {
         val th = theme
         rDim(c)
         val card = RectF(24f * u, h * 0.3f, w - 24f * u, h * 0.3f + 190f * u)
-        fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
-        textC(c, "Leave the room?", card.centerX(), card.top + 34f * u, 20f * u, th.text, true)
-        textC(c, "Your game stops and you drop out of the ranking.", card.centerX(), card.top + 64f * u, fit("Your game stops and you drop out of the ranking.", 12.5f * u, card.width() - 20f * u), th.muted)
+        fillRR(c, card, 22f * u, SpaceColors.CARD); strokeRR(c, card, 22f * u, SpaceColors.CYAN, 2f * u)
+        textC(c, "Leave the room?", card.centerX(), card.top + 34f * u, 20f * u, SpaceColors.TEXT, true)
+        textC(c, "Your game stops and you drop out of the ranking.", card.centerX(), card.top + 64f * u, fit("Your game stops and you drop out of the ranking.", 12.5f * u, card.width() - 20f * u), SpaceColors.MUTED)
         val hw = (card.width() - 48f * u) / 2f
-        button(c, RectF(card.left + 16f * u, card.top + 104f * u, card.left + 16f * u + hw, card.top + 152f * u), "Keep playing", th.accent, th.accentText, true, 14f * u) { r.confirmLeave = false }
+        button(c, RectF(card.left + 16f * u, card.top + 104f * u, card.left + 16f * u + hw, card.top + 152f * u), "Keep playing", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 14f * u) { r.confirmLeave = false }
         button(c, RectF(card.right - 16f * u - hw, card.top + 104f * u, card.right - 16f * u, card.top + 152f * u), "Leave", Color.rgb(200, 60, 60), Color.WHITE, true, 14f * u) { roomLeave() }
     }
 }
@@ -789,12 +977,12 @@ private fun GameView.drawDashboard(c: Canvas) {
     val r = room
     rDim(c, 200)
     val card = RectF(10f * u, 8f * u, w - 10f * u, h - 8f * u)
-    fillRR(c, card, 20f * u, th.surfaceBg); strokeRR(c, card, 20f * u, th.accent, 2f * u)
+    fillRR(c, card, 20f * u, SpaceColors.CARD); strokeRR(c, card, 20f * u, SpaceColors.CYAN, 2f * u)
     val rem = if (r.state == "playing") remainingMs() else 0L
-    textL(c, "Dashboard", card.left + 16f * u, card.top + 26f * u, 18f * u, th.text, true)
-    textR(c, "⏱ " + clockText(rem) + "  (game paused, clock runs)", card.right - 52f * u, card.top + 26f * u, fit("⏱ 0:00  (game paused, clock runs)", 10.5f * u, card.width() * 0.5f), th.muted, true)
+    textL(c, "Dashboard", card.left + 16f * u, card.top + 26f * u, 18f * u, SpaceColors.TEXT, true)
+    textR(c, "⏱ " + clockText(rem) + "  (game paused, clock runs)", card.right - 52f * u, card.top + 26f * u, fit("⏱ 0:00  (game paused, clock runs)", 10.5f * u, card.width() * 0.5f), SpaceColors.MUTED, true)
     val close = RectF(card.right - 44f * u, card.top + 6f * u, card.right - 8f * u, card.top + 44f * u)
-    textC(c, "✕", close.centerX(), close.centerY(), 20f * u, th.text, true)
+    textC(c, "✕", close.centerX(), close.centerY(), 20f * u, SpaceColors.TEXT, true)
     addHit(close) { r.dash = false }
     if (r.game == "chess") r.tab = 2
     val tabs = listOf("🏆 Score", "⚡ Speed", "💬 Chat" + if (r.unread > 0) " ${r.unread}" else "")
@@ -807,22 +995,22 @@ private fun GameView.drawDashboard(c: Canvas) {
 private fun GameView.drawRanks(c: Canvas, th: ThemeData, body: RectF) {
     val r = room
     val sorted = if (r.tab == 0) RoomLogic.byScore(r.players) else RoomLogic.bySpeed(r.players)
-    textL(c, "#   PLAYER", body.left + 6f * u, body.top + 8f * u, 10.5f * u, th.muted, true)
-    textR(c, if (r.tab == 0) "SCORE" else "PTS / MIN", body.right - 6f * u, body.top + 8f * u, 10.5f * u, th.muted, true)
+    textL(c, "#   PLAYER", body.left + 6f * u, body.top + 8f * u, 10.5f * u, SpaceColors.MUTED, true)
+    textR(c, if (r.tab == 0) "SCORE" else "PTS / MIN", body.right - 6f * u, body.top + 8f * u, 10.5f * u, SpaceColors.MUTED, true)
     val vp = RectF(body.left, body.top + 20f * u, body.right, body.bottom)
     val rowH = 38f * u
     beginScroll(c, "roomrank" + r.tab, vp, vp.top + sorted.size * rowH + 4f * u)
     for ((i, p) in sorted.withIndex()) {
         val rr = RectF(vp.left, vp.top + i * rowH, vp.right, vp.top + i * rowH + rowH - 4f * u)
         val mine = p.id == r.myId
-        fillRR(c, rr, 11f * u, if (mine) al(th.accent, 0.28f) else al(th.divider, 0.14f))
-        if (r.targets.contains(p.id)) strokeRR(c, rr, 11f * u, th.accent, 2f * u)
+        fillRR(c, rr, 11f * u, if (mine) al(SpaceColors.CYAN, 0.28f) else al(SpaceColors.DIVIDER, 0.14f))
+        if (r.targets.contains(p.id)) strokeRR(c, rr, 11f * u, SpaceColors.CYAN, 2f * u)
         val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${i + 1}" }
-        textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, th.text, true)
+        textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, SpaceColors.TEXT, true)
         val nm = p.name + (if (mine) " (you)" else "") + (if (p.over) " ☠" else "") + (if (!p.connected) " ✖" else "")
-        textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 140f * u, true), th.text, true)
+        textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 140f * u, true), SpaceColors.TEXT, true)
         val v = if (r.tab == 0) scoreText(p.score) else RoomLogic.rate(p).toLong().toString()
-        textR(c, v, rr.right - 10f * u, rr.centerY(), 14f * u, th.accent, true)
+        textR(c, v, rr.right - 10f * u, rr.centerY(), 14f * u, SpaceColors.CYAN, true)
         if (p.id != r.myId && p.connected) addHit(rr) { if (!r.targets.add(p.id)) r.targets.remove(p.id) }
     }
     endScroll(c)
@@ -837,22 +1025,22 @@ private fun GameView.drawChat(c: Canvas, th: ThemeData, body: RectF, card: RectF
     beginScroll(c, "roomchat", vp, vp.top + contentH)
     val s = scrolls["roomchat"]
     if (s != null && s.offset == 0f && s.max > 0f && r.chat.size != lastChatCount) { s.offset = s.max; lastChatCount = r.chat.size }
-    if (lines.isEmpty()) textC(c, "No messages yet. Tap names on the Score tab to pick who you write to.", vp.centerX(), vp.top + 40f * u, 12f * u, th.muted)
+    if (lines.isEmpty()) textC(c, "No messages yet. Tap names on the Score tab to pick who you write to.", vp.centerX(), vp.top + 40f * u, 12f * u, SpaceColors.MUTED)
     for ((i, m) in lines.withIndex()) {
         val y = vp.top + i * rowH + rowH / 2f
         val mine = m.from == r.myId
         val head = (if (mine) "You" else m.name) + (if (m.toAll) "" else " 🔒") + ": "
         val txt = head + m.text
-        textL(c, ellipsize(txt, 12.5f * u, vp.width() - 12f * u), vp.left + 6f * u, y, 12.5f * u, if (mine) th.accent else th.text, mine)
+        textL(c, ellipsize(txt, 12.5f * u, vp.width() - 12f * u), vp.left + 6f * u, y, 12.5f * u, if (mine) SpaceColors.CYAN else SpaceColors.TEXT, mine)
     }
     endScroll(c)
     val to = if (r.targets.isEmpty()) "Everyone" else r.players.filter { r.targets.contains(it.id) }.joinToString(", ") { it.name }
     val bar = RectF(card.left + 10f * u, card.bottom - 50f * u, card.right - 10f * u, card.bottom - 8f * u)
     val toR = RectF(bar.left, bar.top, bar.left + bar.width() * 0.42f, bar.bottom)
-    fillRR(c, toR, 12f * u, al(th.divider, 0.2f))
-    textC(c, "To: " + ellipsize(to, 11.5f * u, toR.width() - 20f * u), toR.centerX(), toR.centerY(), 11.5f * u, th.text, true)
+    fillRR(c, toR, 12f * u, al(SpaceColors.DIVIDER, 0.2f))
+    textC(c, "To: " + ellipsize(to, 11.5f * u, toR.width() - 20f * u), toR.centerX(), toR.centerY(), 11.5f * u, SpaceColors.TEXT, true)
     addHit(toR) { r.targets.clear() }
-    button(c, RectF(toR.right + 8f * u, bar.top, bar.right, bar.bottom), "✎  Write a message", th.accent, th.accentText, true, 13f * u) {
+    button(c, RectF(toR.right + 8f * u, bar.top, bar.right, bar.bottom), "✎  Write a message", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 13f * u) {
         askText("Message", "", 200) { txt ->
             val clean = RoomLogic.cleanChat(txt)
             if (clean.isNotEmpty()) {
@@ -871,46 +1059,46 @@ private fun GameView.drawResults(c: Canvas) {
     rDim(c, 205)
     val tall = (r.game == "aero" && r.tourRounds > 1) || ((r.game == "aero" || r.game == "runner") && r.aeroMode == "team")
     val card = RectF(16f * u, 14f * u, w - 16f * u, min(h - 14f * u, 14f * u + (if (tall) 560f else 440f) * u))
-    fillRR(c, card, 24f * u, th.surfaceBg); strokeRR(c, card, 24f * u, th.accent, 2.2f * u)
+    fillRR(c, card, 24f * u, SpaceColors.CARD); strokeRR(c, card, 24f * u, SpaceColors.CYAN, 2.2f * u)
     val tourDone = r.game == "aero" && r.tourRounds > 1 && r.tourRound >= r.tourRounds
-    textC(c, if (r.game == "aero" && r.tourRounds > 1) (if (tourDone) "🏆  Tournament over" else "🏁  Round ${r.tourRound}/${r.tourRounds}") else "🏁  Time's up!", card.centerX(), card.top + 36f * u, 26f * u, th.text, true)
+    textC(c, if (r.game == "aero" && r.tourRounds > 1) (if (tourDone) "🏆  Tournament over" else "🏁  Round ${r.tourRound}/${r.tourRounds}") else "🏁  Time's up!", card.centerX(), card.top + 36f * u, 26f * u, SpaceColors.TEXT, true)
     val byS = RoomLogic.byScore(r.players)
     val byR = RoomLogic.bySpeed(r.players)
     var y = card.top + 70f * u
     if ((r.game == "aero" || r.game == "runner") && r.aeroMode == "team") {
         val ta = r.players.filter { it.id % 2 == 0 }.sumOf { it.score }; val tb = r.players.filter { it.id % 2 == 1 }.sumOf { it.score }
         val mine = if (r.myId % 2 == 0) "A" else "B"
-        textC(c, "Team A $ta  vs  Team B $tb  —  " + (if (ta == tb) "draw" else if (ta > tb) "A wins" else "B wins") + "   (you: $mine)", card.centerX(), y - 6f * u, 13f * u, th.accent, true)
+        textC(c, "Team A $ta  vs  Team B $tb  —  " + (if (ta == tb) "draw" else if (ta > tb) "A wins" else "B wins") + "   (you: $mine)", card.centerX(), y - 6f * u, 13f * u, SpaceColors.CYAN, true)
         y += 18f * u
     }
     if (r.game == "aero" && r.tourRounds > 1) {
-        textL(c, "🏅 TOURNAMENT POINTS", card.left + 18f * u, y, 12f * u, th.accent, true); y += 18f * u
+        textL(c, "🏅 TOURNAMENT POINTS", card.left + 18f * u, y, 12f * u, SpaceColors.CYAN, true); y += 18f * u
         val tl = r.players.sortedByDescending { r.tourPts[it.id] ?: 0 }
-        for (i in 0 until min(3, tl.size)) { val p = tl[i]; textL(c, listOf("🥇", "🥈", "🥉")[i] + " " + p.name, card.left + 24f * u, y + 8f * u, 14f * u, th.text, true); textR(c, "${r.tourPts[p.id] ?: 0} pts", card.right - 22f * u, y + 8f * u, 14f * u, th.text, true); y += 24f * u }
+        for (i in 0 until min(3, tl.size)) { val p = tl[i]; textL(c, listOf("🥇", "🥈", "🥉")[i] + " " + p.name, card.left + 24f * u, y + 8f * u, 14f * u, SpaceColors.TEXT, true); textR(c, "${r.tourPts[p.id] ?: 0} pts", card.right - 22f * u, y + 8f * u, 14f * u, SpaceColors.TEXT, true); y += 24f * u }
         y += 8f * u
     }
     // "points per minute" means nothing for distance or time races
     for (k in 0 until (if (r.game == "runner" && r.aeroMode != "score") 1 else 2)) {
         val list = if (k == 0) byS else byR
-        textL(c, if (k == 0) (if (r.game == "aero") "🏆 " + aeroModeLabel(r.aeroMode).uppercase() else if (r.game == "runner") "🏆 " + runnerModeName(r.aeroMode).uppercase() else "🏆 HIGHEST SCORE") else "⚡ FASTEST (pts/min)", card.left + 18f * u, y, 12f * u, th.accent, true)
+        textL(c, if (k == 0) (if (r.game == "aero") "🏆 " + aeroModeLabel(r.aeroMode).uppercase() else if (r.game == "runner") "🏆 " + runnerModeName(r.aeroMode).uppercase() else "🏆 HIGHEST SCORE") else "⚡ FASTEST (pts/min)", card.left + 18f * u, y, 12f * u, SpaceColors.CYAN, true)
         y += 18f * u
         for (i in 0 until min(3, list.size)) {
             val p = list[i]
             val v = if (k == 0) (if (r.game == "aero" && r.aeroMode == "survival") "${p.score / 10}s" else scoreText(p.score)) else RoomLogic.rate(p).toLong().toString()
             val line = listOf("🥇", "🥈", "🥉")[i] + " " + p.name + (if (p.id == r.myId) " (you)" else "")
-            textL(c, line, card.left + 24f * u, y + 10f * u, fit(line, 14f * u, card.width() - 130f * u, true), th.text, true)
-            textR(c, v, card.right - 22f * u, y + 10f * u, 14f * u, th.text, true)
+            textL(c, line, card.left + 24f * u, y + 10f * u, fit(line, 14f * u, card.width() - 130f * u, true), SpaceColors.TEXT, true)
+            textR(c, v, card.right - 22f * u, y + 10f * u, 14f * u, SpaceColors.TEXT, true)
             y += 26f * u
         }
         val mine = RoomLogic.rankOf(list, r.myId)
-        textL(c, "You: #$mine of ${list.size}", card.left + 24f * u, y + 6f * u, 12.5f * u, th.muted, true)
+        textL(c, "You: #$mine of ${list.size}", card.left + 24f * u, y + 6f * u, 12.5f * u, SpaceColors.MUTED, true)
         y += 34f * u
     }
     val bw = card.width() - 36f * u
-    button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 42f * u), "📊  Full dashboard & chat", th.surfaceBg, th.text, true, 13.5f * u) { r.dash = true }
+    button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 42f * u), "📊  Full dashboard & chat", SpaceColors.CARD, SpaceColors.TEXT, true, 13.5f * u) { r.dash = true }
     y += 50f * u
-    if (r.role == 1) { button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 44f * u), if (r.game == "aero" && r.tourRounds > 1 && !tourDone) "▶  Next round (back to lobby)" else "🔁  Play again (back to lobby)", th.accent, th.accentText, true, 14f * u) { r.hub?.reset() }; y += 52f * u }
-    button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 44f * u), "Leave room", th.surfaceBg, th.text, true, 14f * u) { roomLeave() }
+    if (r.role == 1) { button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 44f * u), if (r.game == "aero" && r.tourRounds > 1 && !tourDone) "▶  Next round (back to lobby)" else "🔁  Play again (back to lobby)", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 14f * u) { r.hub?.reset() }; y += 52f * u }
+    button(c, RectF(card.left + 18f * u, y, card.left + 18f * u + bw, y + 44f * u), "Leave room", SpaceColors.CARD, SpaceColors.TEXT, true, 14f * u) { roomLeave() }
 }
 
 
@@ -919,30 +1107,30 @@ private fun GameView.drawDeadPrompt(c: Canvas) {
     val r = room
     rDim(c, 185)
     val card = RectF(22f * u, h * 0.22f, w - 22f * u, h * 0.22f + 300f * u)
-    fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
+    fillRR(c, card, 22f * u, SpaceColors.CARD); strokeRR(c, card, 22f * u, SpaceColors.CYAN, 2f * u)
     val me = r.players.firstOrNull { it.id == r.myId }
-    textC(c, if (r.life == 2) "🙏 A friend allowed it!" else "Game over", card.centerX(), card.top + 36f * u, 22f * u, th.text, true)
-    textC(c, "Your score: " + scoreText(me?.score ?: 0L), card.centerX(), card.top + 66f * u, 15f * u, th.accent, true)
+    textC(c, if (r.life == 2) "🙏 A friend allowed it!" else "Game over", card.centerX(), card.top + 36f * u, 22f * u, SpaceColors.TEXT, true)
+    textC(c, "Your score: " + scoreText(me?.score ?: 0L), card.centerX(), card.top + 66f * u, 15f * u, SpaceColors.CYAN, true)
     val sub = when (r.life) {
         1 -> r.lifeMsg
         2 -> "Watch one short ad and continue exactly where you ended."
         3 -> r.lifeMsg
         else -> "Your friends are still playing."
     }
-    textC(c, sub, card.centerX(), card.top + 92f * u, fit(sub, 12.5f * u, card.width() - 24f * u), th.muted)
+    textC(c, sub, card.centerX(), card.top + 92f * u, fit(sub, 12.5f * u, card.width() - 24f * u), SpaceColors.MUTED)
     val bw = card.width() - 40f * u
     var y = card.top + 116f * u
     val used = r.players.size
     when (r.life) {
-        2 -> { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "▶  Watch ad & continue", th.accent, th.accentText, true, 15f * u) { roomStartLifeAd() }; y += 58f * u }
-        1 -> { textC(c, "…", card.centerX(), y + 20f * u, 26f * u, th.accent, true); room.let { }; y += 58f * u }
-        else -> if (used > 1) { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "🙏  Ask friends for a life", th.accent, th.accentText, true, 15f * u) { roomAskLife() }; y += 58f * u }
+        2 -> { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "▶  Watch ad & continue", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 15f * u) { roomStartLifeAd() }; y += 58f * u }
+        1 -> { textC(c, "…", card.centerX(), y + 20f * u, 26f * u, SpaceColors.CYAN, true); room.let { }; y += 58f * u }
+        else -> if (used > 1) { button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 50f * u), "🙏  Ask friends for a life", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 15f * u) { roomAskLife() }; y += 58f * u }
     }
-    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 46f * u), "👀  Watch the others live", th.surfaceBg, th.text, true, 14f * u) {
+    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 46f * u), "👀  Watch the others live", SpaceColors.CARD, SpaceColors.TEXT, true, 14f * u) {
         r.deadPrompt = false; r.watch = true; r.screen = "spectate"; r.watchId = -1; ui = "room"; roomAutoWatch()
     }
     y += 54f * u
-    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 40f * u), "Leave room", th.surfaceBg, th.text, true, 13f * u) { roomLeave() }
+    button(c, RectF(card.left + 20f * u, y, card.left + 20f * u + bw, y + 40f * u), "Leave room", SpaceColors.CARD, SpaceColors.TEXT, true, 13f * u) { roomLeave() }
 }
 
 private fun GameView.drawAsk(c: Canvas) {
@@ -951,19 +1139,19 @@ private fun GameView.drawAsk(c: Canvas) {
     val ask = r.asks.firstOrNull() ?: return
     rDim(c, 190)
     val card = RectF(22f * u, h * 0.3f, w - 22f * u, h * 0.3f + 210f * u)
-    fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
-    textC(c, "🙏 One more life?", card.centerX(), card.top + 34f * u, 20f * u, th.text, true)
+    fillRR(c, card, 22f * u, SpaceColors.CARD); strokeRR(c, card, 22f * u, SpaceColors.CYAN, 2f * u)
+    textC(c, "🙏 One more life?", card.centerX(), card.top + 34f * u, 20f * u, SpaceColors.TEXT, true)
     val t1 = "${ask.second} lost and wants one more life."
-    textC(c, t1, card.centerX(), card.top + 66f * u, fit(t1, 13f * u, card.width() - 24f * u), th.text)
-    textC(c, "Your game is paused; the room clock keeps running.", card.centerX(), card.top + 90f * u, fit("Your game is paused; the room clock keeps running.", 11f * u, card.width() - 24f * u), th.muted)
+    textC(c, t1, card.centerX(), card.top + 66f * u, fit(t1, 13f * u, card.width() - 24f * u), SpaceColors.TEXT)
+    textC(c, "Your game is paused; the room clock keeps running.", card.centerX(), card.top + 90f * u, fit("Your game is paused; the room clock keeps running.", 11f * u, card.width() - 24f * u), SpaceColors.MUTED)
     val hw = (card.width() - 48f * u) / 2f
     fun answer(ok: Boolean) {
         r.asks.removeAll { it.first == ask.first }
         val m = JSONObject().put("t", "life_ans").put("rid", ask.first).put("ok", ok)
         r.hub?.handle(0, m) ?: r.client?.send(m)
     }
-    button(c, RectF(card.left + 16f * u, card.top + 120f * u, card.left + 16f * u + hw, card.top + 170f * u), "✔ Allow", th.accent, th.accentText, true, 15f * u) { answer(true) }
-    button(c, RectF(card.right - 16f * u - hw, card.top + 120f * u, card.right - 16f * u, card.top + 170f * u), "✖ Deny", th.surfaceBg, th.text, true, 15f * u) { answer(false) }
+    button(c, RectF(card.left + 16f * u, card.top + 120f * u, card.left + 16f * u + hw, card.top + 170f * u), "✔ Allow", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 15f * u) { answer(true) }
+    button(c, RectF(card.right - 16f * u - hw, card.top + 120f * u, card.right - 16f * u, card.top + 170f * u), "✖ Deny", SpaceColors.CARD, SpaceColors.TEXT, true, 15f * u) { answer(false) }
 }
 
 private fun GameView.drawPicker(c: Canvas) {
@@ -971,22 +1159,22 @@ private fun GameView.drawPicker(c: Canvas) {
     val r = room
     rDim(c, 200)
     val card = RectF(14f * u, 10f * u, w - 14f * u, h - 10f * u)
-    fillRR(c, card, 20f * u, th.surfaceBg); strokeRR(c, card, 20f * u, th.accent, 2f * u)
-    textL(c, "Who do you want to watch?", card.left + 16f * u, card.top + 26f * u, 16f * u, th.text, true)
+    fillRR(c, card, 20f * u, SpaceColors.CARD); strokeRR(c, card, 20f * u, SpaceColors.CYAN, 2f * u)
+    textL(c, "Who do you want to watch?", card.left + 16f * u, card.top + 26f * u, 16f * u, SpaceColors.TEXT, true)
     val close = RectF(card.right - 44f * u, card.top + 6f * u, card.right - 8f * u, card.top + 44f * u)
-    textC(c, "✕", close.centerX(), close.centerY(), 20f * u, th.text, true)
+    textC(c, "✕", close.centerX(), close.centerY(), 20f * u, SpaceColors.TEXT, true)
     addHit(close) { r.picker = false }
     val list = RoomLogic.byScore(r.players.filter { it.connected })
     val vp = RectF(card.left + 10f * u, card.top + 54f * u, card.right - 10f * u, card.bottom - 10f * u)
     beginScroll(c, "roompick", vp, vp.top + list.size * 42f * u + 4f * u)
     for ((i, p) in list.withIndex()) {
         val rr = RectF(vp.left, vp.top + i * 42f * u, vp.right, vp.top + i * 42f * u + 38f * u)
-        fillRR(c, rr, 11f * u, if (p.id == r.watchId) al(th.accent, 0.3f) else al(th.divider, 0.14f))
+        fillRR(c, rr, 11f * u, if (p.id == r.watchId) al(SpaceColors.CYAN, 0.3f) else al(SpaceColors.DIVIDER, 0.14f))
         val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${i + 1}" }
-        textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, th.text, true)
+        textL(c, medal, rr.left + 8f * u, rr.centerY(), 14f * u, SpaceColors.TEXT, true)
         val nm = p.name + (if (p.id == r.myId) " (you)" else "") + (if (p.over) " ☠" else "")
-        textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 130f * u, true), th.text, true)
-        textR(c, scoreText(p.score), rr.right - 10f * u, rr.centerY(), 14f * u, th.accent, true)
+        textL(c, nm, rr.left + 44f * u, rr.centerY(), fit(nm, 13.5f * u, rr.width() - 130f * u, true), SpaceColors.TEXT, true)
+        textR(c, scoreText(p.score), rr.right - 10f * u, rr.centerY(), 14f * u, SpaceColors.CYAN, true)
         addHit(rr) { roomWatch(p.id); r.picker = false }
     }
     endScroll(c)
@@ -1000,37 +1188,37 @@ private fun GameView.drawSpectate(c: Canvas, th: ThemeData) {
     // one interstitial per 15 min (the shared cooldown lives in the Rust core) — spectators only, never during their own play
     if (now - r.lastBreakPoll > 30_000L) { r.lastBreakPoll = now; post { cmd("room_break") } }
     val back = RectF(10f * u, 8f * u, 52f * u, 50f * u)
-    fillRR(c, back, 14f * u, th.surfaceBg); strokeRR(c, back, 14f * u, th.surfaceBorder, 1.2f * u)
-    textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 28f * u, th.text, true)
+    fillRR(c, back, 14f * u, SpaceColors.CARD); strokeRR(c, back, 14f * u, SpaceColors.BORDER_SOFT, 1.2f * u)
+    textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 28f * u, SpaceColors.TEXT, true)
     addHit(back) { roomBack() }
     val rem = if (r.state == "playing") remainingMs() else 0L
     val pill = RectF(60f * u, 12f * u, 132f * u, 46f * u)
-    fillRR(c, pill, 12f * u, if (rem in 1..30_000L) Color.rgb(200, 50, 50) else th.surfaceBg)
-    textC(c, "⏱ " + clockText(rem), pill.centerX(), pill.centerY(), 13f * u, th.text, true)
+    fillRR(c, pill, 12f * u, if (rem in 1..30_000L) Color.rgb(200, 50, 50) else SpaceColors.CARD)
+    textC(c, "⏱ " + clockText(rem), pill.centerX(), pill.centerY(), 13f * u, SpaceColors.TEXT, true)
     val dash = RectF(w - 52f * u, 8f * u, w - 10f * u, 50f * u)
-    fillRR(c, dash, 14f * u, th.accent)
-    textC(c, if (r.unread > 0) "💬${r.unread}" else "📊", dash.centerX(), dash.centerY(), 17f * u, th.accentText, true)
+    fillRR(c, dash, 14f * u, SpaceColors.CYAN)
+    textC(c, if (r.unread > 0) "💬${r.unread}" else "📊", dash.centerX(), dash.centerY(), 17f * u, SpaceColors.GOLD_DARK, true)
     addHit(dash) { r.dash = true; r.unread = 0 }
-    textC(c, "👀 Watching", (pill.right + dash.left) / 2f, 30f * u, 14f * u, th.muted, true)
+    textC(c, "👀 Watching", (pill.right + dash.left) / 2f, 30f * u, 14f * u, SpaceColors.MUTED, true)
     if (r.state != "playing") {
-        textC(c, if (r.state == "ended") "The game has finished." else "Waiting for the host to start…", w / 2f, h * 0.4f, 16f * u, th.text, true)
-        textC(c, "${r.players.size} player${if (r.players.size == 1) "" else "s"} in the room", w / 2f, h * 0.4f + 28f * u, 12.5f * u, th.muted)
+        textC(c, if (r.state == "ended") "The game has finished." else "Waiting for the host to start…", w / 2f, h * 0.4f, 16f * u, SpaceColors.TEXT, true)
+        textC(c, "${r.players.size} player${if (r.players.size == 1) "" else "s"} in the room", w / 2f, h * 0.4f + 28f * u, 12.5f * u, SpaceColors.MUTED)
         return
     }
     val who = r.players.firstOrNull { it.id == r.watchId }
     val sn = r.snaps[r.watchId]
     val hdr = if (sn != null && sn.has("n")) sn.getString("n") + "  ·  move " + sn.optInt("score", 1) else if (who == null) "Pick a player" else who.name + "  ·  " + scoreText(who.score) + (if (who.over) "  ☠ out" else "")
-    textC(c, ellipsize(hdr, 16f * u, w - 30f * u), w / 2f, 72f * u, fit(hdr, 16f * u, w - 30f * u, true), th.text, true)
+    textC(c, ellipsize(hdr, 16f * u, w - 30f * u), w / 2f, 72f * u, fit(hdr, 16f * u, w - 30f * u, true), SpaceColors.TEXT, true)
     val bs = min(w - 28f * u, h - 72f * u - 14f * u - 56f * u - 52f * u - 16f * u)
     val box = RectF((w - bs) / 2f, 86f * u, (w + bs) / 2f, 86f * u + bs)
-    fillRR(c, RectF(box.left - 4f * u, box.top - 4f * u, box.right + 4f * u, box.bottom + 4f * u), 12f * u, al(th.divider, 0.35f))
-    if (sn == null) textC(c, "Waiting for the board…", box.centerX(), box.centerY(), 14f * u, th.muted, true)
+    fillRR(c, RectF(box.left - 4f * u, box.top - 4f * u, box.right + 4f * u, box.bottom + 4f * u), 12f * u, al(SpaceColors.DIVIDER, 0.35f))
+    if (sn == null) textC(c, "Waiting for the board…", box.centerX(), box.centerY(), 14f * u, SpaceColors.MUTED, true)
     else drawSnap(c, sn, box, th)
     val by = box.bottom + 14f * u
     val sw = (w - 28f * u - 16f * u) / 3f
-    button(c, RectF(14f * u, by, 14f * u + sw, by + 46f * u), "◀  Prev", th.surfaceBg, th.text, true, 14f * u) { cycleWatch(-1) }
-    button(c, RectF(22f * u + sw, by, 22f * u + 2 * sw, by + 46f * u), "👥 Players", th.accent, th.accentText, true, 14f * u) { r.picker = true }
-    button(c, RectF(30f * u + 2 * sw, by, 30f * u + 3 * sw, by + 46f * u), "Next  ▶", th.surfaceBg, th.text, true, 14f * u) { cycleWatch(1) }
+    button(c, RectF(14f * u, by, 14f * u + sw, by + 46f * u), "◀  Prev", SpaceColors.CARD, SpaceColors.TEXT, true, 14f * u) { cycleWatch(-1) }
+    button(c, RectF(22f * u + sw, by, 22f * u + 2 * sw, by + 46f * u), "👥 Players", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 14f * u) { r.picker = true }
+    button(c, RectF(30f * u + 2 * sw, by, 30f * u + 3 * sw, by + 46f * u), "Next  ▶", SpaceColors.CARD, SpaceColors.TEXT, true, 14f * u) { cycleWatch(1) }
 }
 
 private fun GameView.cycleWatch(d: Int) {
@@ -1046,9 +1234,9 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
     val g = sn.optString("g")
     if (g == "aero") { aeroSnapDraw(c, sn, box); return }
     if (g == "runner") {
-        fillRR(c, box, 14f * u, th.surfaceBg)
-        textC(c, "🏃 ${sn.optInt("d")} m", box.centerX(), box.centerY() - 14f * u, 24f * u, th.text, true)
-        textC(c, scoreText(sn.optLong("score")), box.centerX(), box.centerY() + 18f * u, 15f * u, th.muted, true)
+        fillRR(c, box, 14f * u, SpaceColors.CARD)
+        textC(c, "🏃 ${sn.optInt("d")} m", box.centerX(), box.centerY() - 14f * u, 24f * u, SpaceColors.TEXT, true)
+        textC(c, scoreText(sn.optLong("score")), box.centerX(), box.centerY() + 18f * u, 15f * u, SpaceColors.MUTED, true)
         return
     }
     val cells = sn.getJSONArray("c")
@@ -1065,7 +1253,7 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
             fillP.shader = null
             fillP.color = if ((sq % 8 + sq / 8) % 2 == 1) cth.light else cth.dark
             c.drawRect(rr, fillP)
-            if (sq == lf || sq == lt) { fillP.color = al(cth.accent, 0.38f); c.drawRect(rr, fillP) }
+            if (sq == lf || sq == lt) { fillP.color = al(cSpaceColors.CYAN, 0.38f); c.drawRect(rr, fillP) }
             val v = cells.getInt(sq)
             if (v != 0) drawChessPiece(c, kotlin.math.abs(v), v > 0, rr.centerX(), rr.centerY(), cs8 * 0.92f, pset)
         }
@@ -1085,17 +1273,17 @@ private fun GameView.drawSnap(c: Canvas, sn: JSONObject, box: RectF, th: ThemeDa
         when (g) {
             "2048" -> {
                 val v = cells.getInt(i)
-                fillRR(c, rr, 6f * u, if (v == 0) al(th.divider, 0.25f) else g48.tileColor(v))
+                fillRR(c, rr, 6f * u, if (v == 0) al(SpaceColors.DIVIDER, 0.25f) else g48.tileColor(v))
                 if (v != 0) textC(c, v.toString(), rr.centerX(), rr.centerY(), fit(v.toString(), 20f * u, rr.width() - 6f * u, true), Color.WHITE, true)
             }
             "nm" -> {
                 val v = cells.getLong(i)
-                fillRR(c, rr, 6f * u, if (v <= 0L) al(th.divider, 0.25f) else nmTileColor(v, 0))
+                fillRR(c, rr, 6f * u, if (v <= 0L) al(SpaceColors.DIVIDER, 0.25f) else nmTileColor(v, 0))
                 if (v > 0L && labels != null) { val l = labels.getString(i); textC(c, l, rr.centerX(), rr.centerY(), fit(l, 14f * u, rr.width() - 4f * u, true), Color.BLACK, true) }
             }
             else -> {
                 val v = cells.getInt(i)
-                fillRR(c, rr, 4f * u, if (v == 0) al(th.divider, 0.22f) else tl[((v - 1) % 10).coerceIn(0, tl.size - 1)].base)
+                fillRR(c, rr, 4f * u, if (v == 0) al(SpaceColors.DIVIDER, 0.22f) else tl[((v - 1) % 10).coerceIn(0, tl.size - 1)].base)
             }
         }
     }
@@ -1124,7 +1312,7 @@ private fun GameView.drawBracket(c: Canvas, th: ThemeData, bw: Float) {
         else if (last.w >= 0 && last.w != r.myId) status = "😢 You are out — watch the live matches"
         else if (last.started) status = "♟ Your match is live"
     } else if (r.champ >= 0) status = "🏆 Champion: " + nm(r.champ)
-    textC(c, status, cx, y + 8f * u, fit(status, 15f * u, w - 24f * u, true), th.accent, true); y += 30f * u
+    textC(c, status, cx, y + 8f * u, fit(status, 15f * u, w - 24f * u, true), SpaceColors.CYAN, true); y += 30f * u
     val bottom = h - (if (r.role == 1) 150f else 100f) * u
     val vp = RectF(12f * u, y, w - 12f * u, bottom)
     var rows = 0
@@ -1133,36 +1321,36 @@ private fun GameView.drawBracket(c: Canvas, th: ThemeData, bw: Float) {
     var yy = vp.top
     for ((ri, rd) in r.rounds.withIndex()) {
         val title = if (rd.size == 1 && ri == r.rounds.size - 1) "FINAL" else "ROUND ${ri + 1}"
-        textL(c, title, vp.left + 6f * u, yy + 12f * u, 11.5f * u, th.muted, true); yy += 24f * u
+        textL(c, title, vp.left + 6f * u, yy + 12f * u, 11.5f * u, SpaceColors.MUTED, true); yy += 24f * u
         for (m in rd) {
             val rr = RectF(vp.left, yy, vp.right, yy + 40f * u)
             val mine = m.a == r.myId || m.b == r.myId
-            fillRR(c, rr, 12f * u, if (mine) al(th.accent, 0.22f) else th.surfaceBg)
+            fillRR(c, rr, 12f * u, if (mine) al(SpaceColors.CYAN, 0.22f) else SpaceColors.CARD)
             val live = m.started && m.w == -2 && m.b >= 0
             val icon = if (m.b < 0) "➡" else if (m.w != -2) "✔" else if (live) "♟" else "⏳"
             val a = nm(m.a) + (if (m.w == m.a) " 🏆" else "")
             val b = if (m.b < 0) "bye" else nm(m.b) + (if (m.w == m.b) " 🏆" else "")
             val line = "$icon  $a  vs  $b"
-            textL(c, line, rr.left + 10f * u, rr.centerY(), fit(line, 12.5f * u, rr.width() - (if (live && !mine) 84f * u else 20f * u), true), th.text, true)
+            textL(c, line, rr.left + 10f * u, rr.centerY(), fit(line, 12.5f * u, rr.width() - (if (live && !mine) 84f * u else 20f * u), true), SpaceColors.TEXT, true)
             if (live && !mine) {
                 val wb = RectF(rr.right - 74f * u, rr.top + 6f * u, rr.right - 6f * u, rr.bottom - 6f * u)
-                button(c, wb, "👀 Watch", th.accent, th.accentText, true, 11.5f * u) { r.watch = true; r.screen = "spectate"; r.picker = false; roomWatchPublic(m.a) }
+                button(c, wb, "👀 Watch", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 11.5f * u) { r.watch = true; r.screen = "spectate"; r.picker = false; roomWatchPublic(m.a) }
             }
             yy += 46f * u
         }
     }
-    if (r.rounds.isEmpty()) textC(c, "Waiting for the host…", cx, vp.top + 40f * u, 14f * u, th.muted)
+    if (r.rounds.isEmpty()) textC(c, "Waiting for the host…", cx, vp.top + 40f * u, 14f * u, SpaceColors.MUTED)
     endScroll(c)
     var by = bottom + 8f * u
     if (r.role == 1) {
         val label = if (r.champ >= 0) "🔁  New bracket (back to lobby)" else if (r.roundDone) "▶  Start next round" else "Round in progress…"
         val on = r.champ >= 0 || r.roundDone
-        button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 46f * u), label, if (on) th.accent else th.surfaceBg, if (on) th.accentText else th.muted, on, 14.5f * u) { if (r.champ >= 0) r.hub?.chessReset() else r.hub?.chessStartRound() }
+        button(c, RectF(cx - bw / 2f, by, cx + bw / 2f, by + 46f * u), label, if (on) SpaceColors.CYAN else SpaceColors.CARD, if (on) SpaceColors.GOLD_DARK else SpaceColors.MUTED, on, 14.5f * u) { if (r.champ >= 0) r.hub?.chessReset() else r.hub?.chessStartRound() }
         by += 54f * u
     }
     val hw = (bw - 10f * u) / 2f
-    button(c, RectF(cx - bw / 2f, by, cx - bw / 2f + hw, by + 42f * u), if (r.unread > 0) "💬 Chat ${r.unread}" else "💬 Chat", th.surfaceBg, th.text, true, 13.5f * u) { r.dash = true; r.tab = 2; r.unread = 0 }
-    button(c, RectF(cx + 5f * u, by, cx + bw / 2f, by + 42f * u), "Leave room", th.surfaceBg, th.text, true, 13.5f * u) { r.confirmLeave = true }
+    button(c, RectF(cx - bw / 2f, by, cx - bw / 2f + hw, by + 42f * u), if (r.unread > 0) "💬 Chat ${r.unread}" else "💬 Chat", SpaceColors.CARD, SpaceColors.TEXT, true, 13.5f * u) { r.dash = true; r.tab = 2; r.unread = 0 }
+    button(c, RectF(cx + 5f * u, by, cx + bw / 2f, by + 42f * u), "Leave room", SpaceColors.CARD, SpaceColors.TEXT, true, 13.5f * u) { r.confirmLeave = true }
 }
 
 fun GameView.roomWatchPublic(id: Int) { room.watchId = id; val m = JSONObject().put("t", "watch").put("id", id); roomSend(m) }
@@ -1175,19 +1363,19 @@ private fun GameView.drawJoinPreview(c: Canvas, th: ThemeData, info: JSONObject)
     val (wc, wd) = wallet()
     val can = wc >= sc && wd >= sd
     val card = RectF(18f * u, h * 0.2f, w - 18f * u, h * 0.2f + 330f * u)
-    fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
+    fillRR(c, card, 22f * u, SpaceColors.CARD); strokeRR(c, card, 22f * u, SpaceColors.CYAN, 2f * u)
     val gname = ROOM_GAMES.firstOrNull { it.first == info.optString("game") }?.second ?: info.optString("game")
-    textC(c, "Room found", card.centerX(), card.top + 34f * u, 20f * u, th.text, true)
-    textC(c, gname, card.centerX(), card.top + 64f * u, 15f * u, th.accent, true)
-    textC(c, "${info.optInt("n")} player(s) inside", card.centerX(), card.top + 86f * u, 12f * u, th.muted)
+    textC(c, "Room found", card.centerX(), card.top + 34f * u, 20f * u, SpaceColors.TEXT, true)
+    textC(c, gname, card.centerX(), card.top + 64f * u, 15f * u, SpaceColors.CYAN, true)
+    textC(c, "${info.optInt("n")} player(s) inside", card.centerX(), card.top + 86f * u, 12f * u, SpaceColors.MUTED)
     val sRow = RectF(card.left + 20f * u, card.top + 104f * u, card.right - 20f * u, card.top + 164f * u)
-    fillRR(c, sRow, 14f * u, al(th.accent, 0.18f))
-    textC(c, "STAKE TO PLAY", sRow.centerX(), sRow.top + 16f * u, 10.5f * u, th.muted, true)
-    textC(c, stakeText(sc, sd), sRow.centerX(), sRow.top + 40f * u, 22f * u, th.text, true)
-    textC(c, "You have $wc 🪙  $wd 💎  ·  winner takes the pot", card.centerX(), card.top + 184f * u, fit("You have $wc 🪙  $wd 💎  ·  winner takes the pot", 11.5f * u, card.width() - 20f * u), if (can) th.muted else Color.rgb(255, 120, 120))
+    fillRR(c, sRow, 14f * u, al(SpaceColors.CYAN, 0.18f))
+    textC(c, "STAKE TO PLAY", sRow.centerX(), sRow.top + 16f * u, 10.5f * u, SpaceColors.MUTED, true)
+    textC(c, stakeText(sc, sd), sRow.centerX(), sRow.top + 40f * u, 22f * u, SpaceColors.TEXT, true)
+    textC(c, "You have $wc 🪙  $wd 💎  ·  winner takes the pot", card.centerX(), card.top + 184f * u, fit("You have $wc 🪙  $wd 💎  ·  winner takes the pot", 11.5f * u, card.width() - 20f * u), if (can) SpaceColors.MUTED else Color.rgb(255, 120, 120))
     val bw = card.width() - 40f * u
-    button(c, RectF(card.left + 20f * u, card.top + 204f * u, card.left + 20f * u + bw, card.top + 252f * u), if (can) "✔  Join & stake" else "Not enough to stake", th.accent, th.accentText, can, 15f * u) { r.preview = null; joinRoom(false) }
-    button(c, RectF(card.left + 20f * u, card.top + 262f * u, card.left + 20f * u + bw, card.top + 306f * u), "Cancel", th.surfaceBg, th.text, true, 14f * u) { r.preview = null }
+    button(c, RectF(card.left + 20f * u, card.top + 204f * u, card.left + 20f * u + bw, card.top + 252f * u), if (can) "✔  Join & stake" else "Not enough to stake", SpaceColors.CYAN, SpaceColors.GOLD_DARK, can, 15f * u) { r.preview = null; joinRoom(false) }
+    button(c, RectF(card.left + 20f * u, card.top + 262f * u, card.left + 20f * u + bw, card.top + 306f * u), "Cancel", SpaceColors.CARD, SpaceColors.TEXT, true, 14f * u) { r.preview = null }
 }
 
 

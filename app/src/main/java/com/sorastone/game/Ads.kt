@@ -1,14 +1,20 @@
 package com.sorastone.game
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
@@ -18,6 +24,10 @@ import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.RequestConfiguration
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.nativead.MediaView
+import com.google.android.gms.ads.nativead.NativeAd
+import com.google.android.gms.ads.nativead.NativeAdOptions
+import com.google.android.gms.ads.nativead.NativeAdView
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.ump.ConsentInformation
@@ -37,6 +47,12 @@ interface AdHost {
 
     /** Shows an interstitial if one is ready; otherwise this break is skipped. */
     fun showInterstitial()
+
+    /** Returns true when a video-capable Native Ad is ready to display. */
+    fun isNativeReady(): Boolean = false
+
+    /** Shows or hides the 16:9 Native/Video Ad overlay centered inside the active ad modal. */
+    fun showNativeAd(visible: Boolean) {}
 
     val privacyOptionsRequired: Boolean
     fun showPrivacyOptions()
@@ -60,6 +76,11 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
 
     private var banner: AdView? = null
     private var bannerFailed = false
+
+    private var nativeAd: NativeAd? = null
+    private var nativeLoading = false
+    private var nativeOverlay: NativeAdView? = null
+    private var nativeWanted = false
 
     private var interstitial: InterstitialAd? = null
     private var interstitialAt = 0L
@@ -103,8 +124,91 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
                 addBanner()
                 loadInterstitial()
                 loadRewarded()
+                loadNative()
             }
         }.start()
+    }
+
+    // ---------------------------------------------------------------- native / video ad
+    override fun isNativeReady(): Boolean = nativeAd != null
+
+    private fun loadNative() {
+        val id = BuildConfig.ADMOB_NATIVE_ID
+        if (!ready || destroyed || nativeLoading || nativeAd != null || id.isEmpty()) return
+        nativeLoading = true
+        try {
+            val loader = AdLoader.Builder(activity, id)
+                .forNativeAd { ad ->
+                    nativeLoading = false
+                    if (destroyed) { ad.destroy(); return@forNativeAd }
+                    nativeAd?.destroy()
+                    nativeAd = ad
+                    if (nativeWanted) renderNativeOverlay()
+                }
+                .withAdListener(object : AdListener() {
+                    override fun onAdFailedToLoad(error: LoadAdError) { nativeLoading = false }
+                })
+                .withNativeAdOptions(NativeAdOptions.Builder().setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT).build())
+                .build()
+            loader.loadAd(AdRequest.Builder().build())
+        } catch (_: Exception) {
+            nativeLoading = false
+        }
+    }
+
+    override fun showNativeAd(visible: Boolean) {
+        handler.post {
+            nativeWanted = visible
+            if (!visible) {
+                nativeOverlay?.let { root.removeView(it) }
+                nativeOverlay = null
+                return@post
+            }
+            if (nativeAd != null) renderNativeOverlay() else loadNative()
+        }
+    }
+
+    private fun renderNativeOverlay() {
+        val ad = nativeAd ?: return
+        nativeOverlay?.let { root.removeView(it) }
+        val d = activity.resources.displayMetrics.density
+        val pad = (12 * d).toInt()
+        val widthPx = (activity.resources.displayMetrics.widthPixels - 64 * d).toInt().coerceAtLeast((220 * d).toInt())
+        val mediaH = (widthPx * 9f / 16f).toInt().coerceAtMost((230 * d).toInt())
+
+        val adView = NativeAdView(activity).apply {
+            setBackgroundColor(Color.parseColor("#0D152C"))
+            setPadding(pad, pad, pad, pad)
+        }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val media = MediaView(activity)
+        box.addView(media, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mediaH))
+        val head = TextView(activity).apply {
+            text = ad.headline ?: "Sponsored"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(0, (6 * d).toInt(), 0, (2 * d).toInt())
+        }
+        box.addView(head)
+        val cta = Button(activity).apply {
+            text = ad.callToAction ?: "Learn More"
+            setBackgroundColor(Color.parseColor("#FFCA4B"))
+            setTextColor(Color.parseColor("#1A1200"))
+            visibility = if (ad.callToAction.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+        box.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        adView.addView(box)
+        adView.mediaView = media
+        adView.headlineView = head
+        adView.callToActionView = cta
+        adView.setNativeAd(ad)
+
+        val lp = FrameLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
+            topMargin = (activity.resources.displayMetrics.heightPixels * 0.24f).toInt()
+        }
+        root.addView(adView, lp)
+        nativeOverlay = adView
     }
 
     // ---------------------------------------------------------------- banner
@@ -271,6 +375,10 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         destroyed = true
         handler.removeCallbacksAndMessages(null)
         rewardCb = null
+        nativeOverlay?.let { root.removeView(it) }
+        nativeOverlay = null
+        nativeAd?.destroy()
+        nativeAd = null
         banner?.destroy()
         banner = null
     }

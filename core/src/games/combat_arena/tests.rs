@@ -15,6 +15,9 @@ fn cfg(mode: Mode, map: &str, seed: u32) -> Config {
         guests: vec![],
         host_name: String::new(),
         coop: false,
+        bots: true,
+        limit_sec: None,
+        kill_target: None,
         loadout: Loadout::default(),
     }
 }
