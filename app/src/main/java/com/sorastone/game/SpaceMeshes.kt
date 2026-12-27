@@ -188,9 +188,9 @@ object SpaceMeshes {
             box(0f, 0.45f, 0f, 8.2f, 0.9f, 2.4f, 0x1D2842)
             box(-3.2f, 3.0f, 0f, 0.48f, 5.2f, 0.55f, 0x6A7A9E)
             box(3.2f, 3.0f, 0f, 0.48f, 5.2f, 0.55f, 0x6A7A9E)
-            // 16:9 glowing video display frame
+            // 16:9 glowing video display frame (dark backing so live NativeAd or animated showcase blends cleanly)
             box(0f, 6.2f, 0f, 9.8f, 5.6f, 0.65f, 0x0E162B)
-            box(0f, 6.2f, 0.38f, 9.0f, 4.9f, 0.08f, W)
+            box(0f, 6.2f, 0.38f, 9.0f, 4.9f, 0.08f, 0x0B152B)
             box(0f, 9.25f, 0f, 10.2f, 0.42f, 0.9f, 0xFFCA4B)
         }
 

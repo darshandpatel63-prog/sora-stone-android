@@ -246,6 +246,7 @@ fun GameView.spaceFleetLaunchTo(gameId: String) {
 
 /** Opens the Native/Video Ad Planet or Billboard modal. */
 fun GameView.spaceOpenNativeAd(adId: String?) {
+    ads?.hideAllNativeBanners()
     space.activeAdId = adId
     space.panel = "native_ad"
     space.searchOpen = false
@@ -262,6 +263,7 @@ fun GameView.spaceCloseNativeAd() {
 
 /** Launches a game directly from inside a planet with smooth fade-out / fade-in transition. */
 fun GameView.spaceLaunchFromPlanet(id: String, forceDaily: Boolean = false) {
+    ads?.hideAllNativeBanners()
     ads?.showNativeAd(false)
     val p = SpaceCatalog.byId(id)
     val label = if (p != null) "${p.icon}  ${p.name(uiPrefs.isGujarati)}" else id.uppercase()
@@ -290,6 +292,7 @@ fun GameView.spaceLaunchFromPlanet(id: String, forceDaily: Boolean = false) {
 
 /** Opens the real Shop / Loadout / Cosmetics screen for the active game planet! */
 fun GameView.spaceOpenShop(id: String) {
+    ads?.hideAllNativeBanners()
     ads?.showNativeAd(false)
     runFade(tr("🏢 OFFICE SHOP", "🏢 ઓફિસ શોપ")) {
         returnToSpace = id
@@ -315,6 +318,7 @@ fun GameView.spaceBack(): Boolean {
     if (space.panel == "native_ad") { spaceCloseNativeAd(); return true }
     if (space.panel != null) { space.panel = null; return true }
     if (space.planetId != null) { spaceExitPlanet(); return true }
+    ads?.hideAllNativeBanners()
     ads?.showNativeAd(false)
     if (room.active()) { runFade(tr("ROOM LOBBY", "રૂમ લોબી")) { ui = "room"; room.screen = "lobby" } }
     else { goHome() }
@@ -452,13 +456,6 @@ private fun GameView.stepSolarFlight(dt: Float) {
         }
     }
 
-    // Smooth angular rates + banking roll (independent from camera look!)
-    s.shipYaw += steerYaw * 1.65f * dt
-    s.shipPitch = (s.shipPitch + steerPitch * 1.15f * dt).coerceIn(-0.95f, 0.95f)
-    val wantRoll = (steerYaw * 0.48f).coerceIn(-0.55f, 0.55f)
-    s.shipRoll += (wantRoll - s.shipRoll) * (dt * 6f).coerceAtMost(1f)
-
-    // NO camera snapback — Free Fire / BGMI-style independent 360° look!
     val wantSpeed = when {
         s.boostHeld -> 44f
         s.brakeHeld -> -10f
@@ -468,6 +465,35 @@ private fun GameView.stepSolarFlight(dt: Float) {
         else -> 0f
     }
     s.speed += (wantSpeed - s.speed) * (dt * 3.8f).coerceAtMost(1f)
+
+    val isDriving = s.cruise || s.boostHeld || s.brakeHeld || s.autopilot || abs(s.joyX) > 0.12f || abs(s.joyY) > 0.12f || abs(s.speed) > 1.8f
+
+    if (isDriving && !s.autopilot && s.lookId != -1) {
+        // Steering/cruising while rotating the screen: aircraft smoothly follows the screen direction!
+        var dyawCam = s.camYaw - s.shipYaw
+        while (dyawCam > PI.toFloat()) dyawCam -= 2f * PI.toFloat()
+        while (dyawCam < -PI.toFloat()) dyawCam += 2f * PI.toFloat()
+        val dpitchCam = s.camPitch - s.shipPitch
+        steerYaw = (dyawCam * 2.4f + steerYaw * 0.45f).coerceIn(-1.2f, 1.2f)
+        steerPitch = (dpitchCam * 2.4f + steerPitch * 0.45f).coerceIn(-1.1f, 1.1f)
+    }
+
+    // Smooth angular rates + banking roll
+    s.shipYaw += steerYaw * 1.65f * dt
+    s.shipPitch = (s.shipPitch + steerPitch * 1.15f * dt).coerceIn(-0.95f, 0.95f)
+    val wantRoll = (steerYaw * 0.48f).coerceIn(-0.55f, 0.55f)
+    s.shipRoll += (wantRoll - s.shipRoll) * (dt * 6f).coerceAtMost(1f)
+
+    // When flying/steering/cruising and NOT dragging camera: smoothly keep camera behind aircraft!
+    // When stationary (idle): free 360° look around the ship with zero snapback!
+    if (isDriving && s.lookId == -1) {
+        var cdy = s.shipYaw - s.camYaw
+        while (cdy > PI.toFloat()) cdy -= 2f * PI.toFloat()
+        while (cdy < -PI.toFloat()) cdy += 2f * PI.toFloat()
+        s.camYaw += cdy * (dt * 5.2f).coerceAtMost(1f)
+        val wantPitch = (s.shipPitch - 0.08f).coerceIn(-0.92f, 0.92f)
+        s.camPitch += (wantPitch - s.camPitch) * (dt * 4.5f).coerceAtMost(1f)
+    }
 
     val cp = cos(s.shipPitch)
     val fx = -sin(s.shipYaw) * cp
@@ -563,21 +589,51 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
     val shipPos = space.shipPos()
     val inRoom = room.active() && room.state == "lobby"
 
-    // 4 Holographic Ad Planet badges
-    for (ap in SpaceCatalog.adPlanets) {
-        val pos = SpaceCatalog.adPlanetPos(ap, space.timeSec)
-        val d = SpaceCatalog.dist(shipPos, pos)
-        val pt = SpaceCatalog.project(V3(pos.x, pos.y + ap.radius * 2.5f, pos.z), vp, w, h)
-        if (!pt.visible || pt.behind || d > 135f) continue
-        val px = pt.x.coerceIn(38f * u, w - 38f * u)
-        val py = pt.y.coerceIn(66f * u, h - 140f * u)
-        val lbl = if (gu) ap.labelGu else ap.labelEn
-        val pw = measure("📺 $lbl", 9.2f * u, true) + 14f * u
-        val pill = RectF(px - pw / 2f, py - 11f * u, px + pw / 2f, py + 11f * u)
-        fillRR(c, pill, 11f * u, 0xDF1E1404.toInt())
-        strokeRR(c, pill, 11f * u, ap.color or (0xFF shl 24), 1.3f * u)
-        textC(c, "📺 $lbl", pill.centerX(), pill.centerY(), 9.2f * u, ap.accent or (0xFF shl 24), true)
-        addHit(pill) { spaceOpenNativeAd(ap.id) }
+    // 4 Holographic Ad Planets with LIVE always-on Native/Video Ads directly on their floating screens!
+    val showLiveAdBanners = !space.searchOpen && space.panel == null && ui == "space"
+    val placedSlots = booleanArrayOf(false, false)
+    val visibleAdPlanets = SpaceCatalog.adPlanets
+        .map { ap ->
+            val pos = SpaceCatalog.adPlanetPos(ap, space.timeSec)
+            Triple(ap, pos, SpaceCatalog.dist(shipPos, pos))
+        }
+        .sortedBy { it.third }
+
+    for ((ap, pos, d) in visibleAdPlanets) {
+        val scY = pos.y + ap.radius * 1.95f
+        val pt = SpaceCatalog.project(V3(pos.x, scY, pos.z), vp, w, h)
+        if (!pt.visible || pt.behind || d > 145f) continue
+        val scale = (42f / d.coerceIn(14f, 145f)).coerceIn(0.45f, 1.55f)
+        val sw = (98f * scale * u).coerceIn(76f * u, 186f * u)
+        val sh = sw * 9f / 16f
+        val px = pt.x.coerceIn(sw / 2f + 8f * u, w - sw / 2f - 8f * u)
+        val py = pt.y.coerceIn(66f * u + sh / 2f, h - 148f * u - sh / 2f)
+        val screen = RectF(px - sw / 2f, py - sh / 2f, px + sw / 2f, py + sh / 2f)
+
+        // Rich animated video-ad frame behind live NativeAdView (never an empty white square!)
+        drawLiveAdScreenCard(c, screen, ap.color or (0xFF shl 24), ap.accent or (0xFF shl 24), if (gu) ap.labelGu else ap.labelEn)
+        addHit(screen) { spaceOpenNativeAd(ap.id) }
+
+        if (showLiveAdBanners && d < 120f) {
+            val freeSlot = placedSlots.indexOfFirst { !it }
+            if (freeSlot >= 0) {
+                placedSlots[freeSlot] = true
+                // Convert canvas coords (offset by topInset) to root FrameLayout px
+                val topOff = topInset.toInt()
+                val padPx = (2f * u).toInt()
+                ads?.setNativeBannerRect(
+                    freeSlot,
+                    (screen.left + padPx).toInt(),
+                    (screen.top + topOff + padPx).toInt(),
+                    (screen.width() - padPx * 2f).toInt(),
+                    (screen.height() - padPx * 2f).toInt(),
+                    true
+                )
+            }
+        }
+    }
+    for (sIdx in 0..1) {
+        if (!placedSlots[sIdx]) ads?.setNativeBannerRect(sIdx, 0, 0, 0, 0, false)
     }
 
     // Remote Friends Fleet name badges in 3D space
@@ -800,7 +856,9 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
     textC(c, tr("BOOST", "બૂસ્ટ"), space.boostRect.centerX(), space.boostRect.centerY(), 11.5f * u, if (space.boostHeld) SpaceColors.GOLD_DARK else SpaceColors.GOLD, true)
 
     val sunD = SpaceCatalog.dist(shipPos, V3(0f, 0f, 0f)).toInt()
-    textC(c, "${abs(space.speed.toInt())} m/s · ☀ ${sunD}m · " + tr("Drag to look 360°", "360° જોવા ખેંચો"), w * 0.5f, h - 18f * u, 9.2f * u, SpaceColors.MUTED, true)
+    val flyingNow = space.cruise || space.boostHeld || abs(space.speed) > 1.8f
+    val camHint = if (flyingNow) tr("Drag screen to steer", "સ્ક્રીન ફેરવી દિશા બદલો") else tr("Free look 360°", "360° ફ્રી વ્યૂ")
+    textC(c, "${abs(space.speed.toInt())} m/s · ☀ ${sunD}m · $camHint", w * 0.5f, h - 18f * u, 9.2f * u, SpaceColors.MUTED, true)
 
     if (space.searchOpen) drawPlanetSearchModal(c)
     if (space.panel == "native_ad") drawSpaceNativeAdModal(c)
@@ -928,11 +986,30 @@ private fun GameView.openPlanetSearchDialog() {
 
 // ============================================================================ Planet Interior HUD (360° Living World)
 
+private fun GameView.drawLiveAdScreenCard(c: Canvas, rect: RectF, color: Int, accent: Int, label: String) {
+    fillRR(c, rect, 8f * u, 0xF00B1328.toInt())
+    strokeRR(c, rect, 8f * u, accent, 1.5f * u)
+    // Subtle animated video-showcase bars while live AdMob video loads or when offline
+    val pulse = 0.5f + 0.5f * sin(space.timeSec * 3.2f)
+    val barW = rect.width() - 12f * u
+    fillRR(c, RectF(rect.left + 6f * u, rect.top + 6f * u, rect.right - 6f * u, rect.bottom - 16f * u), 5f * u, al(color, 0.22f + 0.14f * pulse))
+    circle(c, rect.centerX(), rect.centerY() - 5f * u, min(rect.width(), rect.height()) * 0.22f, al(accent, 0.28f + 0.16f * pulse))
+    textC(c, "▶", rect.centerX() + 1f * u, rect.centerY() - 5f * u, fit("▶", min(rect.width(), rect.height()) * 0.28f, rect.width() * 0.5f, true), accent, true)
+    // Animated progress bar at bottom
+    val pFrac = (space.timeSec * 0.22f) % 1f
+    fillRR(c, RectF(rect.left + 6f * u, rect.bottom - 11f * u, rect.left + 6f * u + barW, rect.bottom - 8f * u), 2f * u, al(SpaceColors.TEXT, 0.16f))
+    fillRR(c, RectF(rect.left + 6f * u, rect.bottom - 11f * u, rect.left + 6f * u + barW * pFrac, rect.bottom - 8f * u), 2f * u, accent)
+    // AD badge
+    textC(c, ellipsize("AD · $label", 8.2f * u, rect.width() - 8f * u), rect.centerX(), rect.bottom - 4f * u, 7.8f * u, SpaceColors.TEXT, true)
+}
+
 private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
     val gu = uiPrefs.isGujarati
     val pad = 10f * u
+    val showLiveAdBanners = !space.searchOpen && space.panel == null && ui == "space"
+    val placedSlots = booleanArrayOf(false, false)
 
-    // Project floating interactive labels on all 8 sky/ground monuments & track nearest to walking character
+    // Project floating interactive labels on all 9 monuments & live Native Ad screens on the 2 billboards!
     var nearLm: PlanetLandmark? = null
     var nearDist = 999f
     for (lm in SpaceScene.LANDMARKS) {
@@ -941,6 +1018,36 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
         if (dChar < nearDist) { nearDist = dChar; nearLm = lm }
         val pt = SpaceCatalog.project(lp, vp, w, h)
         if (!pt.visible || pt.behind) continue
+
+        if (lm.id == "native_ad_1" || lm.id == "native_ad_2") {
+            val slot = if (lm.id == "native_ad_1") 0 else 1
+            val scale = (26f / dChar.coerceIn(7f, 65f)).coerceIn(0.45f, 1.45f)
+            val sw = (128f * scale * u).coerceIn(92f * u, min(w * 0.48f, 210f * u))
+            val sh = sw * 9f / 16f
+            val sx = pt.x.coerceIn(sw / 2f + 6f * u, w - sw / 2f - 6f * u)
+            val sy = pt.y.coerceIn(94f * u + sh / 2f, h - 156f * u - sh / 2f)
+            val screen = RectF(sx - sw / 2f, sy - sh / 2f, sx + sw / 2f, sy + sh / 2f)
+
+            // Animated sponsored showcase frame (visible immediately even offline!)
+            drawLiveAdScreenCard(c, screen, lm.color or (0xFF shl 24), lm.color or (0xFF shl 24), lm.label(gu))
+            addHit(screen) { activateLandmark(p, lm.id) }
+
+            if (showLiveAdBanners && dChar < 52f) {
+                placedSlots[slot] = true
+                val topOff = topInset.toInt()
+                val padPx = (2f * u).toInt()
+                ads?.setNativeBannerRect(
+                    slot,
+                    (screen.left + padPx).toInt(),
+                    (screen.top + topOff + padPx).toInt(),
+                    (screen.width() - padPx * 2f).toInt(),
+                    (screen.height() - padPx * 2f).toInt(),
+                    true
+                )
+            }
+            continue
+        }
+
         val sx = pt.x.coerceIn(48f * u, w - 48f * u)
         val sy = pt.y.coerceIn(88f * u, h - 180f * u)
         val title = "${lm.icon} ${lm.label(gu)}"
@@ -950,6 +1057,9 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
         strokeRR(c, pill, 17f * u, lm.color or (0xFF shl 24), if (dChar < 11f) 2.1f * u else 1.4f * u)
         textC(c, title, pill.centerX(), pill.centerY(), 10.5f * u, SpaceColors.TEXT, true)
         addHit(pill) { activateLandmark(p, lm.id) }
+    }
+    for (sIdx in 0..1) {
+        if (!placedSlots[sIdx]) ads?.setNativeBannerRect(sIdx, 0, 0, 0, 0, false)
     }
 
     // Top bar: Return to Orbit + Wallet
@@ -996,28 +1106,29 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
         spaceLaunchFromPlanet(p.id)
     }
 
-    // Bottom scrollable/compact 8-landmark compass bar
+    // Bottom 9-landmark compass bar (includes both live Native Ad billboards!)
     val lms = SpaceScene.LANDMARKS
-    val gap = 3f * u
-    val cw = (w - 12f * u - gap * (lms.size - 1)) / lms.size
+    val gap = 2.5f * u
+    val cw = (w - 10f * u - gap * (lms.size - 1)) / lms.size
     val cy = h - 58f * u
     for ((i, lm) in lms.withIndex()) {
-        val r = RectF(6f * u + i * (cw + gap), cy, 6f * u + i * (cw + gap) + cw, cy + 48f * u)
-        val facing = angleDiffDeg(space.planetYaw * 57.29578f, lm.angleDeg) < 24f
-        fillRR(c, r, 12f * u, if (facing) al(lm.color or (0xFF shl 24), 0.35f) else 0xC80A1124.toInt())
-        strokeRR(c, r, 12f * u, if (facing) lm.color or (0xFF shl 24) else SpaceColors.BORDER_SOFT, if (facing) 1.5f * u else 0.9f * u)
-        textC(c, lm.icon, r.centerX(), r.top + 17f * u, 14.5f * u, Color.WHITE)
+        val r = RectF(5f * u + i * (cw + gap), cy, 5f * u + i * (cw + gap) + cw, cy + 48f * u)
+        val facing = angleDiffDeg(space.planetYaw * 57.29578f, lm.angleDeg) < 22f
+        fillRR(c, r, 11f * u, if (facing) al(lm.color or (0xFF shl 24), 0.35f) else 0xC80A1124.toInt())
+        strokeRR(c, r, 11f * u, if (facing) lm.color or (0xFF shl 24) else SpaceColors.BORDER_SOFT, if (facing) 1.5f * u else 0.9f * u)
+        textC(c, lm.icon, r.centerX(), r.top + 17f * u, 13.5f * u, Color.WHITE)
         val shortLbl = when (lm.id) {
             "play" -> tr("Play", "રમો")
+            "native_ad_1" -> tr("Ad 1", "એડ 1")
+            "native_ad_2" -> tr("Ad 2", "એડ 2")
             "tools" -> tr("Tools", "ટૂલ્સ")
             "shop" -> tr("Shop", "શોપ")
-            "native_ad" -> tr("Ad", "એડ")
             "rules" -> tr("Rules", "નિયમ")
             "how" -> tr("How", "શીખો")
             "reward_ad" -> tr("Gift", "ઈનામ")
             else -> tr("Daily", "ડેઇલી")
         }
-        textC(c, shortLbl, r.centerX(), r.bottom - 9f * u, fit(shortLbl, 8.2f * u, cw - 2f * u, true), if (facing) SpaceColors.TEXT else SpaceColors.MUTED, true)
+        textC(c, shortLbl, r.centerX(), r.bottom - 9f * u, fit(shortLbl, 7.8f * u, cw - 2f * u, true), if (facing) SpaceColors.TEXT else SpaceColors.MUTED, true)
         addHit(r) {
             space.targetYaw = lm.angleDeg * 0.017453292f
             if (facing || lm.id != "play") activateLandmark(p, lm.id)
@@ -1026,11 +1137,11 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
 
     // Active sky monument modal panel
     when (space.panel) {
-        "rules" -> drawPlanetInfoPanel(c, p, tr("📜 Rules · ${p.name(gu)}", "📜 નિયમો · ${p.name(gu)}"), p.rules(gu), SpaceColors.EMERALD)
-        "how" -> drawPlanetInfoPanel(c, p, tr("🎓 How to Play · ${p.name(gu)}", "🎓 કેવી રીતે રમવું · ${p.name(gu)}"), p.how(gu), SpaceColors.CYAN)
-        "tools" -> drawPlanetToolsPanel(c, p)
-        "daily" -> drawPlanetDailyPanel(c, p)
-        "native_ad" -> drawSpaceNativeAdModal(c)
+        "rules" -> { ads?.hideAllNativeBanners(); drawPlanetInfoPanel(c, p, tr("📜 Rules · ${p.name(gu)}", "📜 નિયમો · ${p.name(gu)}"), p.rules(gu), SpaceColors.EMERALD) }
+        "how" -> { ads?.hideAllNativeBanners(); drawPlanetInfoPanel(c, p, tr("🎓 How to Play · ${p.name(gu)}", "🎓 કેવી રીતે રમવું · ${p.name(gu)}"), p.how(gu), SpaceColors.CYAN) }
+        "tools" -> { ads?.hideAllNativeBanners(); drawPlanetToolsPanel(c, p) }
+        "daily" -> { ads?.hideAllNativeBanners(); drawPlanetDailyPanel(c, p) }
+        "native_ad" -> { ads?.hideAllNativeBanners(); drawSpaceNativeAdModal(c) }
     }
 }
 
@@ -1038,9 +1149,10 @@ private fun GameView.activateLandmark(p: GamePlanet, id: String) {
     when (id) {
         "play" -> spaceLaunchFromPlanet(p.id)
         "shop" -> spaceOpenShop(p.id)
-        "native_ad" -> spaceOpenNativeAd("billboard_${p.id}")
-        "reward_ad" -> cmd("request_ad", args("purpose" to "shop_coins"))
-        "rules", "how", "tools", "daily" -> space.panel = id
+        "native_ad_1" -> spaceOpenNativeAd("billboard_1_${p.id}")
+        "native_ad_2" -> spaceOpenNativeAd("billboard_2_${p.id}")
+        "reward_ad" -> { ads?.hideAllNativeBanners(); cmd("request_ad", args("purpose" to "shop_coins")) }
+        "rules", "how", "tools", "daily" -> { ads?.hideAllNativeBanners(); space.panel = id }
     }
 }
 
@@ -1401,7 +1513,7 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
                     if (hypot(dx, dy) > 8f * u) s.lookMoved = true
                     if (s.lookMoved) {
                         s.camYaw -= dx * 0.0052f
-                        s.camPitch = (s.camPitch + dy * 0.0036f).coerceIn(-0.92f, 0.92f)
+                        s.camPitch = (s.camPitch - dy * 0.0036f).coerceIn(-0.92f, 0.92f)
                     }
                     s.lookLastX = px; s.lookLastY = py
                 }

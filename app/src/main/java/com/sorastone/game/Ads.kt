@@ -48,11 +48,17 @@ interface AdHost {
     /** Shows an interstitial if one is ready; otherwise this break is skipped. */
     fun showInterstitial()
 
-    /** Returns true when a video-capable Native Ad is ready to display. */
-    fun isNativeReady(): Boolean = false
+    /** Returns true when a video-capable Native Ad is ready in the given slot (0 or 1). */
+    fun isNativeReady(slot: Int = 0): Boolean = false
 
-    /** Shows or hides the 16:9 Native/Video Ad overlay centered inside the active ad modal. */
+    /** Shows or hides the centered 16:9 Native/Video Ad showcase modal overlay. */
     fun showNativeAd(visible: Boolean) {}
+
+    /** Positions and displays a live always-on Native/Video Ad directly over a 3D billboard or Ad Planet screen rect. */
+    fun setNativeBannerRect(slot: Int, leftPx: Int, topPx: Int, widthPx: Int, heightPx: Int, visible: Boolean) {}
+
+    /** Hides all live in-world Native Ad banners immediately (used when leaving 3D space or opening modals). */
+    fun hideAllNativeBanners() {}
 
     val privacyOptionsRequired: Boolean
     fun showPrivacyOptions()
@@ -77,8 +83,10 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
     private var banner: AdView? = null
     private var bannerFailed = false
 
-    private var nativeAd: NativeAd? = null
-    private var nativeLoading = false
+    private val nativeAds = arrayOfNulls<NativeAd>(2)
+    private val nativeLoading = booleanArrayOf(false, false)
+    private val bannerOverlays = arrayOfNulls<NativeAdView>(2)
+    private val bannerRectKey = arrayOf("", "")
     private var nativeOverlay: NativeAdView? = null
     private var nativeWanted = false
 
@@ -124,36 +132,89 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
                 addBanner()
                 loadInterstitial()
                 loadRewarded()
-                loadNative()
+                loadNative(0)
+                loadNative(1)
             }
         }.start()
     }
 
-    // ---------------------------------------------------------------- native / video ad
-    override fun isNativeReady(): Boolean = nativeAd != null
+    // ---------------------------------------------------------------- native / video ads (2 live always-on slots)
+    override fun isNativeReady(slot: Int): Boolean = nativeAds[slot.coerceIn(0, 1)] != null
 
-    private fun loadNative() {
+    private fun loadNative(slot: Int) {
+        val idx = slot.coerceIn(0, 1)
         val id = BuildConfig.ADMOB_NATIVE_ID
-        if (!ready || destroyed || nativeLoading || nativeAd != null || id.isEmpty()) return
-        nativeLoading = true
+        if (!ready || destroyed || nativeLoading[idx] || nativeAds[idx] != null || id.isEmpty()) return
+        nativeLoading[idx] = true
         try {
             val loader = AdLoader.Builder(activity, id)
                 .forNativeAd { ad ->
-                    nativeLoading = false
+                    nativeLoading[idx] = false
                     if (destroyed) { ad.destroy(); return@forNativeAd }
-                    nativeAd?.destroy()
-                    nativeAd = ad
-                    if (nativeWanted) renderNativeOverlay()
+                    nativeAds[idx]?.destroy()
+                    nativeAds[idx] = ad
+                    bannerOverlays[idx]?.let { root.removeView(it) }
+                    bannerOverlays[idx] = null
+                    bannerRectKey[idx] = ""
+                    if (idx == 0 && nativeWanted) renderNativeOverlay()
                 }
                 .withAdListener(object : AdListener() {
-                    override fun onAdFailedToLoad(error: LoadAdError) { nativeLoading = false }
+                    override fun onAdFailedToLoad(error: LoadAdError) { nativeLoading[idx] = false }
                 })
                 .withNativeAdOptions(NativeAdOptions.Builder().setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT).build())
                 .build()
             loader.loadAd(AdRequest.Builder().build())
         } catch (_: Exception) {
-            nativeLoading = false
+            nativeLoading[idx] = false
         }
+    }
+
+    private fun buildNativeAdView(ad: NativeAd, compact: Boolean): NativeAdView {
+        val d = activity.resources.displayMetrics.density
+        val pad = if (compact) (3 * d).toInt() else (12 * d).toInt()
+        val adView = NativeAdView(activity).apply {
+            setBackgroundColor(Color.parseColor("#0D152C"))
+            setPadding(pad, pad, pad, pad)
+        }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val media = MediaView(activity)
+        val mediaLp = if (compact) {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        } else {
+            val widthPx = (activity.resources.displayMetrics.widthPixels - 64 * d).toInt().coerceAtLeast((220 * d).toInt())
+            val mediaH = (widthPx * 9f / 16f).toInt().coerceAtMost((230 * d).toInt())
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mediaH)
+        }
+        box.addView(media, mediaLp)
+
+        val head = TextView(activity).apply {
+            text = (if (compact) "AD · " else "") + (ad.headline ?: "Sponsored")
+            setTextColor(Color.WHITE)
+            textSize = if (compact) 9.5f else 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, if (compact) (2 * d).toInt() else (6 * d).toInt(), 0, if (compact) 0 else (2 * d).toInt())
+        }
+        box.addView(head)
+
+        val cta = Button(activity).apply {
+            text = ad.callToAction ?: "Learn More"
+            setBackgroundColor(Color.parseColor("#FFCA4B"))
+            setTextColor(Color.parseColor("#1A1200"))
+            textSize = if (compact) 9f else 13f
+            minHeight = 0
+            minimumHeight = 0
+            if (compact) setPadding((4 * d).toInt(), (1 * d).toInt(), (4 * d).toInt(), (1 * d).toInt())
+            visibility = if (ad.callToAction.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+        box.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        adView.addView(box)
+        adView.mediaView = media
+        adView.headlineView = head
+        adView.callToActionView = cta
+        adView.setNativeAd(ad)
+        return adView
     }
 
     override fun showNativeAd(visible: Boolean) {
@@ -164,45 +225,74 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
                 nativeOverlay = null
                 return@post
             }
-            if (nativeAd != null) renderNativeOverlay() else loadNative()
+            if (nativeAds[0] != null) renderNativeOverlay() else loadNative(0)
+        }
+    }
+
+    override fun setNativeBannerRect(slot: Int, leftPx: Int, topPx: Int, widthPx: Int, heightPx: Int, visible: Boolean) {
+        val idx = slot.coerceIn(0, 1)
+        val qLeft = (leftPx / 3) * 3
+        val qTop = (topPx / 3) * 3
+        val qW = (widthPx / 4) * 4
+        val qH = (heightPx / 4) * 4
+        val key = if (visible && qW > 0 && qH > 0) "$qLeft,$qTop,$qW,$qH" else ""
+        if (key == bannerRectKey[idx]) return
+        bannerRectKey[idx] = key
+        handler.post {
+            if (destroyed || nativeWanted) {
+                bannerOverlays[idx]?.visibility = View.GONE
+                return@post
+            }
+            if (key.isEmpty()) {
+                bannerOverlays[idx]?.visibility = View.GONE
+                return@post
+            }
+            val ad = nativeAds[idx]
+            if (ad == null) {
+                bannerOverlays[idx]?.visibility = View.GONE
+                loadNative(idx)
+                return@post
+            }
+            var v = bannerOverlays[idx]
+            if (v == null) {
+                v = buildNativeAdView(ad, compact = true)
+                val lp = FrameLayout.LayoutParams(qW, qH).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    leftMargin = qLeft
+                    topMargin = qTop
+                }
+                root.addView(v, lp)
+                bannerOverlays[idx] = v
+            } else {
+                val lp = (v.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(qW, qH)
+                lp.width = qW
+                lp.height = qH
+                lp.leftMargin = qLeft
+                lp.topMargin = qTop
+                lp.gravity = Gravity.TOP or Gravity.START
+                v.layoutParams = lp
+                v.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    override fun hideAllNativeBanners() {
+        var changed = false
+        for (i in 0..1) {
+            if (bannerRectKey[i].isNotEmpty()) { bannerRectKey[i] = ""; changed = true }
+        }
+        if (!changed) return
+        handler.post {
+            for (i in 0..1) bannerOverlays[i]?.visibility = View.GONE
         }
     }
 
     private fun renderNativeOverlay() {
-        val ad = nativeAd ?: return
+        val ad = nativeAds[0] ?: return
         nativeOverlay?.let { root.removeView(it) }
         val d = activity.resources.displayMetrics.density
-        val pad = (12 * d).toInt()
         val widthPx = (activity.resources.displayMetrics.widthPixels - 64 * d).toInt().coerceAtLeast((220 * d).toInt())
-        val mediaH = (widthPx * 9f / 16f).toInt().coerceAtMost((230 * d).toInt())
-
-        val adView = NativeAdView(activity).apply {
-            setBackgroundColor(Color.parseColor("#0D152C"))
-            setPadding(pad, pad, pad, pad)
-        }
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val media = MediaView(activity)
-        box.addView(media, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mediaH))
-        val head = TextView(activity).apply {
-            text = ad.headline ?: "Sponsored"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(0, (6 * d).toInt(), 0, (2 * d).toInt())
-        }
-        box.addView(head)
-        val cta = Button(activity).apply {
-            text = ad.callToAction ?: "Learn More"
-            setBackgroundColor(Color.parseColor("#FFCA4B"))
-            setTextColor(Color.parseColor("#1A1200"))
-            visibility = if (ad.callToAction.isNullOrEmpty()) View.GONE else View.VISIBLE
-        }
-        box.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        adView.addView(box)
-        adView.mediaView = media
-        adView.headlineView = head
-        adView.callToActionView = cta
-        adView.setNativeAd(ad)
-
+        val adView = buildNativeAdView(ad, compact = false)
         val lp = FrameLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
             topMargin = (activity.resources.displayMetrics.heightPixels * 0.24f).toInt()
@@ -377,8 +467,13 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         rewardCb = null
         nativeOverlay?.let { root.removeView(it) }
         nativeOverlay = null
-        nativeAd?.destroy()
-        nativeAd = null
+        for (i in 0..1) {
+            bannerOverlays[i]?.let { root.removeView(it) }
+            bannerOverlays[i] = null
+            nativeAds[i]?.destroy()
+            nativeAds[i] = null
+            bannerRectKey[i] = ""
+        }
         banner?.destroy()
         banner = null
     }

@@ -32,13 +32,14 @@ class PlanetLandmark(
 object SpaceScene {
     val LANDMARKS: List<PlanetLandmark> = listOf(
         PlanetLandmark("play", 0f, 24f, 6.2f, 0xFFD166, "▶", "PLAY GAME", "ગેમ શરૂ કરો"),
-        PlanetLandmark("tools", 45f, 23f, 8.8f, 0x56DCFF, "⚙", "TOOLS & TIME", "ટૂલ્સ અને સમય"),
-        PlanetLandmark("shop", 92f, 28f, 11.2f, 0xFF9F43, "🏢", "OFFICE SHOP", "ઓફિસ શોપ"),
-        PlanetLandmark("native_ad", 138f, 24f, 7.2f, 0xFFB830, "📺", "SPONSORED AD", "જાહેરાત જુઓ"),
-        PlanetLandmark("rules", 184f, 23f, 7.6f, 0x39E09B, "📜", "RULES", "નિયમો"),
-        PlanetLandmark("how", 228f, 23f, 7.6f, 0x62EFFF, "🎓", "HOW TO PLAY", "કેવી રીતે રમવું"),
-        PlanetLandmark("reward_ad", 272f, 22f, 6.4f, 0x39E09B, "🎁", "FREE COINS AD", "મફત સિક્કા"),
-        PlanetLandmark("daily", 316f, 24f, 8.0f, 0xAE7BFF, "🏆", "DAILY & STATS", "ડેઇલી અને સ્ટેટ્સ"),
+        PlanetLandmark("native_ad_1", 38f, 25f, 6.6f, 0xFFB830, "📺", "LIVE AD 1", "લાઇવ એડ 1"),
+        PlanetLandmark("tools", 78f, 23f, 8.8f, 0x56DCFF, "⚙", "TOOLS & TIME", "ટૂલ્સ અને સમય"),
+        PlanetLandmark("shop", 118f, 28f, 11.2f, 0xFF9F43, "🏢", "OFFICE SHOP", "ઓફિસ શોપ"),
+        PlanetLandmark("rules", 158f, 23f, 7.6f, 0x39E09B, "📜", "RULES", "નિયમો"),
+        PlanetLandmark("how", 198f, 23f, 7.6f, 0x62EFFF, "🎓", "HOW TO PLAY", "કેવી રીતે રમવું"),
+        PlanetLandmark("reward_ad", 238f, 22f, 6.4f, 0x39E09B, "🎁", "FREE COINS AD", "મફત સિક્કા"),
+        PlanetLandmark("daily", 278f, 24f, 8.0f, 0xAE7BFF, "🏆", "DAILY & STATS", "ડેઇલી અને સ્ટેટ્સ"),
+        PlanetLandmark("native_ad_2", 322f, 25f, 6.6f, 0x56DCFF, "📺", "LIVE AD 2", "લાઇવ એડ 2"),
     )
 
     private class DrawList {
@@ -85,7 +86,7 @@ object SpaceScene {
     }
 
     private fun addExplorerCharacter(d: DrawList, x: Float, z: Float, yaw: Float, walkPhase: Float, moving: Boolean) {
-        val base = M4.mul(M4.translate(x, 0f, z), M4.rotY(yaw))
+        val base = M4.mul(M4.translate(x, 0.04f, z), M4.rotY(yaw))
         val swing = if (moving) sin(walkPhase * 9f) * 0.55f else 0f
         val bob = if (moving) kotlin.math.abs(sin(walkPhase * 9f)) * 0.08f else sin(walkPhase * 2f) * 0.025f
         val suit = 0x56DCFF
@@ -219,8 +220,11 @@ object SpaceScene {
             val pos = SpaceCatalog.adPlanetPos(ap, timeSec)
             d.add("sp_planet", trs(pos.x, pos.y, pos.z, 0.1f, timeSec * 0.6f, 0f, ap.radius * 1.65f), ap.color, emis = 0.72f)
             d.add("sp_ring", trs(pos.x, pos.y, pos.z, 0.65f, -timeSec * 0.9f, 0.25f, ap.radius * 2.4f), ap.accent, emis = 1f, alpha = 0.72f)
-            // Rotating 16:9 ad screen frame above the planet
-            d.add("box", trs(pos.x, pos.y + ap.radius * 1.45f, pos.z, 0f, timeSec * 0.5f, 0f, 3.8f, 2.2f, 0.22f), 0xFFFFFF, emis = 0.85f, alpha = 0.88f)
+            // Sleek framed 16:9 live video ad screen above the planet (never a blank white square!)
+            val scY = pos.y + ap.radius * 1.95f
+            val yawToShip = atan2(shipPos.x - pos.x, shipPos.z - pos.z)
+            d.add("box", trs(pos.x, scY, pos.z, 0f, yawToShip, 0f, 5.2f, 3.1f, 0.24f), 0x0E162B, emis = 0.25f)
+            d.add("box", trs(pos.x, scY, pos.z, 0f, yawToShip, 0f, 5.5f, 3.4f, 0.14f), ap.accent, emis = 0.9f, alpha = 0.55f)
         }
 
         // Guiding energy line from aircraft toward targeted planet
@@ -312,17 +316,19 @@ object SpaceScene {
         val d = DrawList()
 
         // Third-person camera orbiting freely 360° around the walking character
-        val pitch = camPitch.coerceIn(-0.06f, 0.62f)
+        // Positive pitch = looking UP into the sky; negative pitch = looking DOWN toward ground
+        val pitch = camPitch.coerceIn(-0.24f, 0.58f)
         val cp = cos(pitch)
         val fx = sin(camYaw) * cp
         val fy = sin(pitch)
         val fz = -cos(camYaw) * cp
-        val camDist = 6.8f
+        val camDist = 6.6f
+        val targetY = 1.65f
         val ex = charX - fx * camDist
-        val ey = 2.65f + fy * camDist * 0.65f
+        val ey = (targetY + 1.15f - fy * camDist * 0.42f).coerceAtLeast(0.85f)
         val ez = charZ - fz * camDist
         val proj = M4.perspective(62f, max(0.45f, aspect), 0.35f, 260f)
-        val view = M4.lookAt(ex, ey, ez, charX + fx * 3f, 1.55f + fy * 3f, charZ + fz * 3f)
+        val view = M4.lookAt(ex, ey, ez, charX + fx * 12f, targetY + fy * 12f, charZ + fz * 12f)
         val vp = M4.mul(proj, view)
 
         // Stars high in the planet sky
@@ -334,39 +340,45 @@ object SpaceScene {
             d.add("box", trs(cos(a) * r, h, sin(a) * r, 0f, a, 0f, 0.55f + spHash(i, 14) * 0.5f), 0xE6F2FF, emis = 1f)
         }
 
-        // Base terrain ground plane + landing pad circle
-        d.add("disc", trs(0f, -0.05f, 0f, 0f, 0f, 0f, 150f), planet.groundColor, emis = 0.08f)
-        d.add("disc", trs(0f, 0.01f, 7.5f, 0f, 0f, 0f, 11f), 0x1D2842, emis = 0.14f)
-        d.add("sp_ring", trs(0f, 0.08f, 7.5f, 0f, 0f, 0f, 10.6f), planet.accent, emis = 0.7f, alpha = 0.65f)
+        // Base terrain ground plane (CRITICAL: sy = 1f! The disc mesh has 0.02 height, so uniform 150f created a 3m slab burying the character!)
+        d.add("disc", trs(0f, -0.02f, 0f, 0f, 0f, 0f, 150f, 1f, 150f), planet.groundColor, emis = 0.08f)
+        d.add("disc", trs(0f, 0.005f, 4.5f, 0f, 0f, 0f, 14f, 1f, 14f), 0x1D2842, emis = 0.14f)
+        d.add("sp_ring", trs(0f, 0.08f, 4.5f, 0f, 0f, 0f, 8.2f), planet.accent, emis = 0.7f, alpha = 0.65f)
 
-        // Player's parked ship on the landing pad (Flagship for host!)
+        // Player's parked ship positioned clearly beside the plaza (never blocking spawn camera!)
         d.add(
             if (isHostFlagship) "sp_flagship" else "sp_ship",
-            trs(0f, if (isHostFlagship) 1.35f else 0.75f, 8.2f, 0f, 0.25f, 0f, if (isHostFlagship) 0.75f else 1.25f),
+            trs(
+                if (isHostFlagship) -7.4f else -5.8f,
+                if (isHostFlagship) 1.35f else 0.78f,
+                if (isHostFlagship) 7.2f else 6.4f,
+                0f, 0.58f, 0f,
+                if (isHostFlagship) 0.72f else 1.15f
+            ),
             0xFFFFFF,
             emis = 0.25f
         )
-        // Friends' parked ships arranged neatly around the landing pad!
+        // Friends' parked ships arranged neatly around the far sides of the landing pad!
         val shipCols = intArrayOf(0x39E09B, 0xFFCA4B, 0xAE7BFF, 0xFF6B7A, 0x56DCFF)
         for (i in 0 until parkedCount.coerceAtMost(6)) {
-            val side = if (i % 2 == 0) -1f else 1f
+            val side = if (i % 2 == 0) 1f else -1f
             val slot = (i / 2) + 1
             d.add(
                 "sp_ship",
-                trs(side * (4.8f + slot * 2.1f), 0.72f, 8.2f + slot * 2.2f, 0f, -side * 0.45f, 0f, 1.0f),
+                trs(side * (6.2f + slot * 2.4f), 0.74f, 6.2f + slot * 2.8f, 0f, -side * 0.52f, 0f, 1.0f),
                 shipCols[i % shipCols.size],
                 emis = 0.25f
             )
         }
 
-        // Third-person walking human explorer!
+        // Third-person walking human explorer standing cleanly on top of the plaza!
         addExplorerCharacter(d, charX, charZ, charYaw, charWalk, charMoving)
 
         // ---- Living game-themed terrain & animated world props ----
         val detail = intArrayOf(1, 2, 3)[quality.coerceIn(0, 2)]
         buildPlanetTerrain(d, planet, timeSec, detail)
 
-        // ---- 8 monumental 360° sky & horizon landmarks ----
+        // ---- 9 monumental 360° sky & horizon landmarks (including 2 live Native Ad Billboards!) ----
         for (lm in LANDMARKS) {
             val p = lm.pos()
             val faceAngle = atan2(-p.x, -p.z) // orient front toward center player
@@ -381,8 +393,11 @@ object SpaceScene {
                     d.add("sp_office", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0xFFFFFF, emis = 0.14f)
                     d.add("sp_ring", trs(p.x, 12.8f + bob * 0.4f, p.z, 0f, timeSec * 0.5f, 0f, 9.8f), planet.accent, emis = 0.9f, alpha = 0.42f)
                 }
-                "native_ad" -> {
-                    d.add("sp_adbill", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.0f), 0xFFB830, emis = 0.65f)
+                "native_ad_1" -> {
+                    d.add("sp_adbill", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0x16223D, emis = 0.25f)
+                }
+                "native_ad_2" -> {
+                    d.add("sp_adbill", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0x132645, emis = 0.25f)
                 }
                 "reward_ad" -> {
                     d.add("sp_kiosk", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0xFFFFFF, emis = 0.35f)
@@ -470,16 +485,16 @@ object SpaceScene {
                 }
             }
             "chess" -> {
-                // Giant marble checkerboard floor + towering pawn monuments
+                // Giant marble checkerboard floor flush with ground + towering pawn monuments
                 for (gx in -3..3) for (gz in -3..3) {
                     val col = if ((gx + gz) and 1 == 0) 0xEFECE6 else 0x222633
-                    d.add("box", trs(gx * 5.2f, 0.15f, gz * 5.2f, 0f, 0f, 0f, 5.1f, 0.3f, 5.1f), col, emis = 0.08f)
+                    d.add("box", trs(gx * 5.2f, 0.01f, gz * 5.2f, 0f, 0f, 0f, 5.1f, 0.06f, 5.1f), col, emis = 0.08f)
                 }
                 for (i in 0 until 8) {
                     val a = i * 0.785f + 0.39f
                     val r = 15.5f
                     val col = if (i % 2 == 0) 0xF5F2EA else 0x2A2F40
-                    d.add("sp_pawn", trs(cos(a) * r, 0.3f, sin(a) * r, 0f, 0f, 0f, 1.85f), col, emis = 0.1f)
+                    d.add("sp_pawn", trs(cos(a) * r, 0.04f, sin(a) * r, 0f, 0f, 0f, 1.85f), col, emis = 0.1f)
                 }
             }
             "aero" -> {
@@ -505,7 +520,7 @@ object SpaceScene {
             "runner" -> {
                 // Jungle/temple runner lane rings + pines + palms + floating coins
                 for (i in -3..3) {
-                    d.add("box", trs(0f, 0.08f, i * 6.5f, 0f, 0f, 0f, 7.2f, 0.16f, 6.2f), 0x8F7F6B, emis = 0.05f)
+                    d.add("box", trs(0f, 0.01f, i * 6.5f, 0f, 0f, 0f, 7.2f, 0.05f, 6.2f), 0x8F7F6B, emis = 0.05f)
                 }
                 for (i in 0 until 12) {
                     val a = i * 0.523f + 0.15f
@@ -586,8 +601,8 @@ object SpaceScene {
                 }
             }
             "gravity" -> {
-                // Floor + floating ceiling ring tunnel + glowing energy hoops!
-                d.add("disc", trs(0f, 21f, 0f, 0f, 0f, 0f, 95f), 0x182552, emis = 0.25f, alpha = 0.55f)
+                // Floor + thin glowing floating ceiling ring + energy hoops!
+                d.add("disc", trs(0f, 22f, 0f, 0f, 0f, 0f, 95f, 1f, 95f), 0x182552, emis = 0.25f, alpha = 0.48f)
                 for (i in 0 until 8) {
                     val a = i * 0.785f + timeSec * 0.2f
                     val r = 16.5f

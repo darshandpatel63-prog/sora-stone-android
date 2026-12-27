@@ -591,6 +591,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         hits.clear()
         scrollAreas.clear()
         if (ui != "runner" && ui != "space") r3?.hide()
+        if (ui != "space") ads?.hideAllNativeBanners()
         combatOrientation()
         for (s in scrolls.values) {
             if (abs(s.vel) > 30f) {
