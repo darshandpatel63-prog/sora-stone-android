@@ -190,7 +190,7 @@ fun GameView.combatBack(): Boolean {
         return true
     }
     if (g.screen == "layout") { g.screen = "menu"; g.dragId = null; return true }
-    ui = "title"
+    goHome()
     return true
 }
 
@@ -547,7 +547,7 @@ private fun GameView.combatMenu(c: Canvas) {
     val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
     fillRR(c, back, 14f * u, C_CARD)
     textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, Color.WHITE, true)
-    addHit(back) { ui = "title" }
+    addHit(back) { goHome() }
     drawWalletAt(c, w - 12f * u, 32f * u)
     textC(c, "COMBAT ARENA", w / 2f, 78f * u, fit("COMBAT ARENA", 32f * u, w - 36f * u, true), Color.WHITE, true)
     textC(c, "S O R A   S T O N E", w / 2f, 102f * u, 11f * u, C_CYAN, true)
@@ -687,7 +687,7 @@ private fun GameView.combatMenu(c: Canvas) {
             grid(listOf("✥ Move buttons" to false), 1, 42f * u) { g.screen = "layout"; g.dragId = null }
         }
         else -> {
-            val help = listOf(
+            val help = if (uiPrefs.isGujarati) listOf(
                 "કેવી રીતે રમવું" to listOf(
                     "ડાબો અંગૂઠો: ખસો. ઉપર ખેંચો = કૂદકો, પકડી રાખો = jetpack.",
                     "નીચે ખેંચો = ઝૂકો. થોડી વાર રાખો = પાતળા platform પરથી ઊતરો.",
@@ -705,6 +705,25 @@ private fun GameView.combatMenu(c: Canvas) {
                     "Duo/Squad: પડેલા સાથી પાસે 3 સેકન્ડ ઊભા રહો = revive.",
                     "4 સેકન્ડ માર ન પડે તો health પાછી આવે (BR સિવાય).",
                     "⬇ બટન દેખાય ત્યારે નવું હથિયાર ઉપાડો.",
+                ),
+            ) else listOf(
+                "How to play" to listOf(
+                    "Left thumb: move. Drag up = jump, hold = jetpack.",
+                    "Drag down = crouch. Hold briefly = drop through thin platforms.",
+                    "Hold the red FIRE button = auto-aim fire at the nearest enemy.",
+                    "Drag FIRE = manual aim. Empty space on the right side also aims.",
+                ),
+                "Close combat" to listOf(
+                    "👊 Tap repeatedly: jab → cross → hook → uppercut.",
+                    "🦵 Kick. While crouching = low kick, in air = side kick.",
+                    "🛡 Hold = block. Tap at the right instant = parry.",
+                ),
+                "Winning tips" to listOf(
+                    "Headshots deal double damage. Crouch to make a smaller target.",
+                    "In Battle Royale, stay out of the shrinking red zone.",
+                    "Duo/Squad: stand near a downed teammate for 3 s to revive.",
+                    "Health regenerates after 4 s without taking hits (except BR).",
+                    "Tap ⬇ whenever it appears to pick up a new weapon.",
                 ),
             )
             for ((head, lines) in help) {

@@ -439,7 +439,7 @@ fun GameView.tableBack(): Boolean {
         }
         "cos" -> { tb.screen = "menu"; return true }
         else -> {
-            ui = if (tb.fromTitle) "title" else "hub"
+            goHome()
             return true
         }
     }

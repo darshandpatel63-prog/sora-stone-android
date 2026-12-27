@@ -1,0 +1,1171 @@
+package com.sorastone.game
+
+import android.app.AlertDialog
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import android.text.InputType
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.widget.EditText
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** State for the 3D Solar System flight menu & living Planet Atmosphere interior. */
+class SpaceUi {
+    var planetId: String? = null // null = flying in solar system, else inside planet atmosphere
+    var timeSec = 0f
+    var lastFrameMs = 0L
+
+    // Aircraft kinematics
+    var shipX = 0f
+    var shipY = 12f
+    var shipZ = 58f
+    var shipYaw = 0f // 0 looks toward -Z (straight at the Sun & planets)
+    var shipPitch = -0.14f
+    var shipRoll = 0f
+    var speed = 10f
+    var cruise = false
+    var boostHeld = false
+    var brakeHeld = false
+    var autopilot = false
+
+    // Camera look-around offset in space / yaw+pitch inside planet
+    var camYawOff = 0f
+    var camPitchOff = 0f
+    var planetYaw = 0f
+    var planetPitch = 0.08f
+    var targetYaw: Float? = null
+    var planetVelYaw = 0f
+
+    // Target lock, sun shield & warp teleport FX
+    var targetId: String? = "block"
+    var shieldPulse = 0f
+    var sunBuzzAt = 0L
+    var warpAt = 0L
+    var warpDest: String? = null
+
+    // Overlays
+    var searchOpen = false
+    var searchQuery = ""
+    var searchFilter = 0 // 0 All, 1 Light, 2 Board, 3 Action, 4 3D
+    var panel: String? = null // null | rules | how | tools | daily
+
+    // Multi-touch controls
+    var joyId = -1
+    var joyCx = 0f
+    var joyCy = 0f
+    var joyX = 0f // -1..1
+    var joyY = 0f // -1..1
+    var lookId = -1
+    var lookLastX = 0f
+    var lookLastY = 0f
+    var lookMoved = false
+    var swallow = false
+    var boostRect = RectF()
+    var brakeRect = RectF()
+    var lastVp: FloatArray? = null
+    var lastTapBlockAt = 0L
+
+    fun shipPos() = V3(shipX, shipY, shipZ)
+
+    fun resetFlight() {
+        planetId = null
+        panel = null
+        searchOpen = false
+        autopilot = false
+        cruise = false
+        boostHeld = false
+        brakeHeld = false
+        joyId = -1; joyX = 0f; joyY = 0f
+        lookId = -1; lookMoved = false
+        camYawOff = 0f; camPitchOff = 0f
+        shipX = 0f; shipY = 12f; shipZ = 60f
+        shipYaw = 0f; shipPitch = -0.14f; shipRoll = 0f; speed = 0f
+        shieldPulse = 0f
+    }
+}
+
+/** Enters the 3D Solar System directly in the player's own aircraft. */
+fun GameView.spaceOpen(initialPlanet: String? = null) {
+    ui = "space"
+    returnToSpace = null
+    space.lastFrameMs = 0L
+    space.searchOpen = false
+    space.panel = null
+    if (initialPlanet == null) {
+        if (space.planetId != null) {
+            // Leaving a planet back into orbit places aircraft right outside that planet
+            val p = SpaceCatalog.byId(space.planetId)
+            space.planetId = null
+            if (p != null) {
+                val pp = SpaceCatalog.planetPos(p, space.timeSec)
+                val out = hypot(pp.x, pp.z).coerceAtLeast(1f)
+                space.shipX = pp.x + (pp.x / out) * (p.warpDistance() + 3f)
+                space.shipY = pp.y + 2.5f
+                space.shipZ = pp.z + (pp.z / out) * (p.warpDistance() + 3f)
+                space.shipYaw = atan2(space.shipX - pp.x, space.shipZ - pp.z)
+                space.shipPitch = -0.08f
+                space.targetId = p.id
+            }
+        } else if (space.shipPos().let { SpaceCatalog.dist(it, V3(0f, 0f, 0f)) } < SpaceCatalog.SUN_SAFE_RADIUS + 2f) {
+            space.resetFlight()
+        }
+    } else {
+        space.planetId = initialPlanet
+        space.planetYaw = 0f
+        space.planetPitch = 0.08f
+        space.targetYaw = null
+        space.targetId = initialPlanet
+    }
+    space.lastTapBlockAt = t + 180L
+    invalidate()
+}
+
+fun GameView.spaceEnterPlanet(id: String) {
+    val p = SpaceCatalog.byId(id) ?: return
+    space.planetId = p.id
+    space.targetId = p.id
+    space.planetYaw = 0f
+    space.planetPitch = 0.08f
+    space.targetYaw = null
+    space.planetVelYaw = 0f
+    space.panel = null
+    space.searchOpen = false
+    space.autopilot = false
+    space.cruise = false
+    space.boostHeld = false
+    space.brakeHeld = false
+    space.joyId = -1; space.joyX = 0f; space.joyY = 0f
+    space.lookId = -1
+    sfx.play("tap")
+    if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    invalidate()
+}
+
+fun GameView.spaceExitPlanet() {
+    val p = SpaceCatalog.byId(space.planetId)
+    space.planetId = null
+    space.panel = null
+    space.searchOpen = false
+    space.planetVelYaw = 0f
+    space.targetYaw = null
+    if (p != null) {
+        val pp = SpaceCatalog.planetPos(p, space.timeSec)
+        val dirLen = sqrt(pp.x * pp.x + pp.z * pp.z).coerceAtLeast(1f)
+        val ux = pp.x / dirLen
+        val uz = pp.z / dirLen
+        val d = p.warpDistance() + 3.5f
+        space.shipX = pp.x + ux * d
+        space.shipY = pp.y + 3.0f
+        space.shipZ = pp.z + uz * d
+        space.shipYaw = atan2(space.shipX - pp.x, space.shipZ - pp.z)
+        space.shipPitch = -0.10f
+        space.targetId = p.id
+    }
+    sfx.play("tap")
+    invalidate()
+}
+
+fun GameView.spaceTeleport(id: String) {
+    val p = SpaceCatalog.byId(id) ?: return
+    space.searchOpen = false
+    space.panel = null
+    space.targetId = p.id
+    space.autopilot = false
+    space.warpAt = t
+    space.warpDest = p.id
+    space.planetId = null
+    val pp = SpaceCatalog.planetPos(p, space.timeSec)
+    val len = sqrt(pp.x * pp.x + pp.z * pp.z).coerceAtLeast(1f)
+    // Arrive safely on the outer sunlit side facing the planet
+    val wx = pp.x + (pp.x / len) * p.warpDistance()
+    val wy = pp.y + 2.0f
+    val wz = pp.z + (pp.z / len) * p.warpDistance()
+    space.shipX = wx
+    space.shipY = wy
+    space.shipZ = wz
+    space.shipYaw = atan2(wx - pp.x, wz - pp.z)
+    space.shipPitch = -0.06f
+    space.shipRoll = 0f
+    space.speed = 6f
+    space.camYawOff = 0f
+    space.camPitchOff = 0f
+    sfx.play("coins")
+    if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    notice = tr("Warped to ${p.name(false)}", "${p.name(true)} પર ટેલિપોર્ટ થયા")
+    noticeAt = t
+    invalidate()
+}
+
+/** Launches a game directly from inside a planet while remembering to return to that planet on back. */
+fun GameView.spaceLaunchFromPlanet(id: String, forceDaily: Boolean = false) {
+    returnToSpace = id
+    space.panel = null
+    space.searchOpen = false
+    if (forceDaily) {
+        launchGame(id)
+        return
+    }
+    when (id) {
+        "block" -> cmd("new_run", args("mode" to "zen"))
+        "2048" -> { cmd("2048_open"); ui = "g2048" }
+        "nm" -> { cmd("nm_open"); ui = "nm" }
+        "chess" -> chessOpen()
+        "aero" -> aeroOpen()
+        "ludo", "isto", "snl", "uno" -> tableOpen(id)
+        "bottle" -> bottleOpen()
+        "gravity" -> gravOpen()
+        "runner" -> runnerOpen()
+        "combat" -> combatOpen()
+    }
+}
+
+/** Opens the real Shop / Loadout / Cosmetics screen for the active game planet! */
+fun GameView.spaceOpenShop(id: String) {
+    returnToSpace = id
+    space.panel = null
+    when (id) {
+        "block" -> { shopTab = 0; ui = "shop" }
+        "aero" -> { shopTab = 3; ui = "shop" }
+        "ludo", "isto", "snl", "uno" -> { tableOpen(id); tbl.screen = "cos" }
+        "bottle" -> { bottleOpen(); bf.screen = "menu"; bf.tab = 0 }
+        "gravity" -> { gravOpen(); gf.screen = "menu"; gf.tab = 0 }
+        "runner" -> { runnerOpen(); rn.screen = "menu"; rn.tab = 1 }
+        "combat" -> { combatOpen(); cbt.screen = "menu"; cbt.tab = 1 }
+        "2048" -> { cmd("2048_open"); ui = "g2048"; g2048.settings = true }
+        "nm" -> { cmd("nm_open"); ui = "nm"; nm.settings = true }
+        "chess" -> { chessOpen(); chs.screen = "menu"; chs.settings = false }
+        else -> { shopTab = 0; ui = "shop" }
+    }
+}
+
+fun GameView.spaceBack(): Boolean {
+    if (space.searchOpen) { space.searchOpen = false; return true }
+    if (space.panel != null) { space.panel = null; return true }
+    if (space.planetId != null) { spaceExitPlanet(); return true }
+    ui = "title"
+    return true
+}
+
+// ============================================================================ main draw + physics
+
+fun GameView.drawSpace(c: Canvas) {
+    val quality = uiPrefs.spaceQuality
+    r3?.show(bannerH.toInt(), quality)
+
+    val dt = if (space.lastFrameMs == 0L) 0.016f else ((t - space.lastFrameMs).coerceIn(1L, 50L) / 1000f)
+    space.lastFrameMs = t
+    space.timeSec += dt
+    val aspect = w / max(1f, h + topInset)
+
+    val pid = space.planetId
+    if (pid == null) {
+        stepSolarFlight(dt)
+        val (frame, vp) = SpaceScene.buildSolarSystem(
+            shipPos = space.shipPos(),
+            shipYaw = space.shipYaw,
+            shipPitch = space.shipPitch,
+            shipRoll = space.shipRoll,
+            camYawOff = space.camYawOff,
+            camPitchOff = space.camPitchOff,
+            speed = space.speed,
+            boosting = space.boostHeld,
+            targetId = space.targetId,
+            timeSec = space.timeSec,
+            aspect = aspect,
+            quality = quality,
+            shieldPulse = space.shieldPulse,
+        )
+        space.lastVp = vp
+        r3?.submit(frame)
+        drawSolarHud(c, vp)
+    } else {
+        val planet = SpaceCatalog.byId(pid) ?: SpaceCatalog.planets.first()
+        stepPlanetLook(dt)
+        val (frame, vp) = SpaceScene.buildPlanetWorld(
+            planet = planet,
+            camYaw = space.planetYaw,
+            camPitch = space.planetPitch,
+            timeSec = space.timeSec,
+            aspect = aspect,
+            quality = quality,
+        )
+        space.lastVp = vp
+        r3?.submit(frame)
+        drawPlanetHud(c, planet, vp)
+    }
+
+    // Hyperspace warp streak overlay when teleporting
+    val warpAge = t - space.warpAt
+    if (space.warpAt > 0L && warpAge in 0L..750L) {
+        val f = 1f - warpAge / 750f
+        fillP.shader = null
+        fillP.color = al(SpaceColors.CYAN, f * 0.28f)
+        c.drawRect(0f, 0f, w, h, fillP)
+        strokeP.color = al(Color.WHITE, f * 0.72f)
+        strokeP.strokeWidth = (2.2f * f + 0.8f) * u
+        val cx = w * 0.5f; val cy = h * 0.5f
+        for (i in 0 until 20) {
+            val a = i * 0.314159f + warpAge * 0.002f
+            val r0 = (40f + (1f - f) * 180f) * u
+            val r1 = (190f + (1f - f) * 280f) * u
+            c.drawLine(cx + cos(a) * r0, cy + sin(a) * r0, cx + cos(a) * r1, cy + sin(a) * r1, strokeP)
+        }
+    }
+}
+
+private fun GameView.stepSolarFlight(dt: Float) {
+    val s = space
+    if (s.searchOpen) return
+
+    var steerYaw = -s.joyX
+    var steerPitch = -s.joyY
+
+    // Optional autopilot steers smoothly straight toward the locked planet
+    if (s.autopilot && s.targetId != null) {
+        val p = SpaceCatalog.byId(s.targetId)
+        if (p != null) {
+            val pp = SpaceCatalog.planetPos(p, s.timeSec)
+            val dx = pp.x - s.shipX
+            val dy = pp.y - s.shipY
+            val dz = pp.z - s.shipZ
+            val dist = sqrt(dx * dx + dy * dy + dz * dz)
+            if (dist <= p.enterRadius()) {
+                spaceEnterPlanet(p.id)
+                return
+            }
+            val wantYaw = atan2(-dx, -dz)
+            val wantPitch = atan2(dy, sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f))
+            var dyaw = wantYaw - s.shipYaw
+            while (dyaw > PI.toFloat()) dyaw -= 2f * PI.toFloat()
+            while (dyaw < -PI.toFloat()) dyaw += 2f * PI.toFloat()
+            steerYaw = (dyaw * 2.2f).coerceIn(-1f, 1f)
+            steerPitch = ((wantPitch - s.shipPitch) * 2.2f).coerceIn(-1f, 1f)
+        }
+    }
+
+    // Smooth angular rates + banking roll
+    s.shipYaw += steerYaw * 1.65f * dt
+    s.shipPitch = (s.shipPitch + steerPitch * 1.15f * dt).coerceIn(-0.95f, 0.95f)
+    val wantRoll = (steerYaw * 0.48f).coerceIn(-0.55f, 0.55f)
+    s.shipRoll += (wantRoll - s.shipRoll) * (dt * 6f).coerceAtMost(1f)
+
+    // Relax look-around offset back behind aircraft when flying
+    if (s.lookId == -1) {
+        s.camYawOff *= (1f - dt * 2.8f).coerceAtLeast(0f)
+        s.camPitchOff *= (1f - dt * 2.8f).coerceAtLeast(0f)
+    }
+
+    val wantSpeed = when {
+        s.boostHeld -> 44f
+        s.brakeHeld -> -10f
+        s.autopilot -> 30f
+        s.cruise || abs(s.joyY) > 0.25f || abs(s.joyX) > 0.25f -> 18f
+        else -> 0f
+    }
+    s.speed += (wantSpeed - s.speed) * (dt * 3.8f).coerceAtMost(1f)
+
+    val cp = cos(s.shipPitch)
+    val fx = -sin(s.shipYaw) * cp
+    val fy = sin(s.shipPitch)
+    val fz = -cos(s.shipYaw) * cp
+    s.shipX += fx * s.speed * dt
+    s.shipY += fy * s.speed * dt
+    s.shipZ += fz * s.speed * dt
+
+    // Hard Sun exclusion shield: spacecraft can NEVER enter the Sun!
+    val sunDist = sqrt(s.shipX * s.shipX + s.shipY * s.shipY + s.shipZ * s.shipZ)
+    if (sunDist < SpaceCatalog.SUN_SAFE_RADIUS) {
+        val inv = if (sunDist < 0.01f) 1f else 1f / sunDist
+        val nx = if (sunDist < 0.01f) 0f else s.shipX * inv
+        val ny = if (sunDist < 0.01f) 0.2f else s.shipY * inv
+        val nz = if (sunDist < 0.01f) 1f else s.shipZ * inv
+        s.shipX = nx * (SpaceCatalog.SUN_SAFE_RADIUS + 0.35f)
+        s.shipY = ny * (SpaceCatalog.SUN_SAFE_RADIUS + 0.35f)
+        s.shipZ = nz * (SpaceCatalog.SUN_SAFE_RADIUS + 0.35f)
+        s.speed = min(s.speed, 4f)
+        s.shieldPulse = 1f
+        if (t - s.sunBuzzAt > 800L) {
+            s.sunBuzzAt = t
+            if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            notice = tr("Solar Heat Shield! Cannot fly closer to the Sun.", "સૂર્ય રક્ષા કવચ! સૂર્યની વધુ નજીક જઈ શકાતું નથી.")
+            noticeAt = t
+        }
+    } else {
+        s.shieldPulse = max(0f, s.shieldPulse - dt * 1.8f)
+    }
+
+    // Outer solar boundary soft clamp
+    val outDist = sqrt(s.shipX * s.shipX + s.shipY * s.shipY + s.shipZ * s.shipZ)
+    if (outDist > SpaceCatalog.MAX_FLIGHT_RADIUS) {
+        val k = SpaceCatalog.MAX_FLIGHT_RADIUS / outDist
+        s.shipX *= k; s.shipY *= k; s.shipZ *= k
+    }
+}
+
+private fun GameView.stepPlanetLook(dt: Float) {
+    val s = space
+    val ty = s.targetYaw
+    if (ty != null) {
+        var diff = ty - s.planetYaw
+        while (diff > PI.toFloat()) diff -= 2f * PI.toFloat()
+        while (diff < -PI.toFloat()) diff += 2f * PI.toFloat()
+        if (abs(diff) < 0.02f) {
+            s.planetYaw = ty
+            s.targetYaw = null
+        } else {
+            s.planetYaw += diff * (dt * 7f).coerceAtMost(1f)
+        }
+        s.planetVelYaw = 0f
+    } else if (s.lookId == -1) {
+        s.planetYaw += s.planetVelYaw * dt
+        s.planetVelYaw *= (1f - dt * 4.5f).coerceAtLeast(0f)
+    }
+}
+
+// ============================================================================ Solar System HUD
+
+private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
+    val gu = uiPrefs.isGujarati
+    val pad = 10f * u
+    val shipPos = space.shipPos()
+
+    // Projected planet badges (game icon + name + color ring)
+    var nearest: Pair<GamePlanet, Float>? = null
+    for (p in SpaceCatalog.planets) {
+        val pp = SpaceCatalog.planetPos(p, space.timeSec)
+        val d = SpaceCatalog.dist(shipPos, pp)
+        if (nearest == null || d < nearest.second) nearest = p to d
+
+        val pt = SpaceCatalog.project(V3(pp.x, pp.y + p.radius + 1.35f, pp.z), vp, w, h)
+        if (!pt.visible || pt.behind) continue
+        val isTgt = p.id == space.targetId
+        val label = p.name(gu)
+        val scale = (36f / d.coerceIn(14f, 120f)).coerceIn(0.68f, 1.15f)
+        val pr = (13f * scale) * u
+        val px = pt.x.coerceIn(28f * u, w - 28f * u)
+        val py = pt.y.coerceIn(66f * u, h - 140f * u)
+
+        // Glowing icon orb above the spherical planet
+        circle(c, px, py, pr + 2.5f * u, al(p.color or (0xFF shl 24), if (isTgt) 0.9f else 0.55f))
+        circle(c, px, py, pr, 0xCC0A1124.toInt())
+        textC(c, p.icon, px, py, pr * 1.15f, Color.WHITE)
+
+        // Name & distance pill (always shown for target or close planets, compact for far ones)
+        val showDetail = isTgt || d < 88f
+        if (showDetail) {
+            val txt = if (isTgt) "$label · ${d.toInt()}m" else label
+            val fs = (if (isTgt) 10.5f else 9.2f) * u
+            val pw = measure(txt, fs, isTgt) + 12f * u
+            val pill = RectF(px - pw / 2f, py + pr + 2f * u, px + pw / 2f, py + pr + 18f * u)
+            fillRR(c, pill, 9f * u, if (isTgt) 0xE60B1A34.toInt() else 0xB8090F22.toInt())
+            strokeRR(c, pill, 9f * u, if (isTgt) SpaceColors.CYAN else al(p.accent or (0xFF shl 24), 0.55f), if (isTgt) 1.5f * u else 0.9f * u)
+            textC(c, txt, pill.centerX(), pill.centerY(), fs, if (isTgt) SpaceColors.CYAN else SpaceColors.TEXT, isTgt)
+        }
+
+        val hitR = RectF(px - max(28f * u, pr + 14f * u), py - 24f * u, px + max(28f * u, pr + 14f * u), py + pr + 22f * u)
+        addHit(hitR) {
+            if (space.targetId == p.id && d <= p.enterRadius() + 4f) {
+                spaceEnterPlanet(p.id)
+            } else {
+                space.targetId = p.id
+                sfx.play("tap")
+            }
+        }
+
+        // Interactive role moons shown around the targeted planet when close
+        if (isTgt && d < 34f) {
+            for (mn in p.moons) {
+                val mp = SpaceCatalog.moonPos(pp, mn, space.timeSec)
+                val mpt = SpaceCatalog.project(V3(mp.x, mp.y + mn.size + 0.5f, mp.z), vp, w, h)
+                if (!mpt.visible || mpt.behind) continue
+                val mx = mpt.x.coerceIn(36f * u, w - 36f * u)
+                val my = mpt.y.coerceIn(72f * u, h - 148f * u)
+                val mLbl = "${mn.icon} ${if (gu) mn.labelGu else mn.labelEn}"
+                val mw = measure(mLbl, 8.8f * u, true) + 12f * u
+                val mpill = RectF(mx - mw / 2f, my - 10f * u, mx + mw / 2f, my + 10f * u)
+                fillRR(c, mpill, 10f * u, 0xCC0A1124.toInt())
+                strokeRR(c, mpill, 10f * u, mn.color or (0xFF shl 24), 1.1f * u)
+                textC(c, mLbl, mpill.centerX(), mpill.centerY(), 8.8f * u, SpaceColors.TEXT, true)
+                addHit(mpill) {
+                    spaceEnterPlanet(p.id)
+                    activateLandmark(p, mn.role)
+                }
+            }
+        }
+    }
+
+    // Subtle Sun marker if visible
+    val sunPt = SpaceCatalog.project(V3(0f, SpaceCatalog.SUN_RADIUS + 2.4f, 0f), vp, w, h)
+    if (sunPt.visible && !sunPt.behind) {
+        val sx = sunPt.x.coerceIn(32f * u, w - 32f * u)
+        val sy = sunPt.y.coerceIn(66f * u, h - 140f * u)
+        val sr = RectF(sx - 44f * u, sy - 11f * u, sx + 44f * u, sy + 11f * u)
+        fillRR(c, sr, 11f * u, al(0xFF3A1A00.toInt(), 0.72f))
+        strokeRR(c, sr, 11f * u, al(SpaceColors.GOLD, 0.7f), 1f * u)
+        textC(c, tr("☀ SORA SUN", "☀ સૂર્ય"), sr.centerX(), sr.centerY(), 9.2f * u, SpaceColors.GOLD, true)
+    }
+
+    // Top cockpit bar: Back, Search, Wallet
+    val back = RectF(pad, pad, pad + 42f * u, pad + 42f * u)
+    fillRR(c, back, 14f * u, SpaceColors.CARD)
+    strokeRR(c, back, 14f * u, SpaceColors.BORDER, 1.2f * u)
+    textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 28f * u, SpaceColors.TEXT, true)
+    addHit(back) { ui = "title" }
+
+    val searchR = RectF(back.right + 8f * u, pad, back.right + 148f * u, pad + 42f * u)
+    fillRR(c, searchR, 14f * u, SpaceColors.CARD)
+    strokeRR(c, searchR, 14f * u, al(SpaceColors.CYAN, 0.7f), 1.3f * u)
+    textC(c, tr("🔍 Search planet", "🔍 ગ્રહ શોધો"), searchR.centerX(), searchR.centerY(), fit(tr("🔍 Search planet", "🔍 ગ્રહ શોધો"), 12f * u, searchR.width() - 12f * u, true), SpaceColors.CYAN, true)
+    addHit(searchR) { space.searchOpen = true }
+
+    drawWalletAt(c, w - pad, pad + 21f * u)
+
+    // Locked target radar strip (top below bar)
+    val tgt = SpaceCatalog.byId(space.targetId)
+    if (tgt != null) {
+        val tp = SpaceCatalog.planetPos(tgt, space.timeSec)
+        val td = SpaceCatalog.dist(shipPos, tp)
+        val card = RectF(pad, back.bottom + 8f * u, w - pad, back.bottom + 72f * u)
+        fillRR(c, card, 16f * u, SpaceColors.CARD)
+        strokeRR(c, card, 16f * u, al(tgt.accent or (0xFF shl 24), 0.7f), 1.3f * u)
+
+        circle(c, card.left + 26f * u, card.centerY(), 18f * u, al(tgt.color or (0xFF shl 24), 0.35f))
+        textC(c, tgt.icon, card.left + 26f * u, card.centerY(), 20f * u, Color.WHITE)
+        val tx = card.left + 50f * u
+        textL(c, tgt.name(gu), tx, card.top + 20f * u, 14f * u, SpaceColors.TEXT, true)
+        val sub = "${tgt.loadTier} · Orbit ${tgt.orbitRadius.toInt()} AU · ${td.toInt()}m"
+        textL(c, ellipsize(sub, 10f * u, card.width() - 210f * u), tx, card.top + 38f * u, 10f * u, SpaceColors.MUTED)
+        textL(c, ellipsize(tgt.storageNote(gu), 9.5f * u, card.width() - 210f * u), tx, card.top + 52f * u, 9.5f * u, SpaceColors.GOLD)
+
+        val bAuto = RectF(card.right - 148f * u, card.centerY() - 18f * u, card.right - 80f * u, card.centerY() + 18f * u)
+        val bWarp = RectF(card.right - 74f * u, card.centerY() - 18f * u, card.right - 8f * u, card.centerY() + 18f * u)
+        button(c, bAuto, if (space.autopilot) tr("STOP", "થોભો") else tr("FLY", "ઉડો"), if (space.autopilot) SpaceColors.CORAL else al(SpaceColors.CYAN, 0.22f), if (space.autopilot) Color.WHITE else SpaceColors.CYAN, true, 11f * u) {
+            space.autopilot = !space.autopilot
+            if (space.autopilot) space.cruise = false
+        }
+        button(c, bWarp, tr("⚡ WARP", "⚡ જાવ"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 10.5f * u) {
+            spaceTeleport(tgt.id)
+        }
+    }
+
+    // Approach button when near any planet!
+    val closePair = nearest?.takeIf { it.second <= it.first.enterRadius() + 5.5f }
+    if (closePair != null) {
+        val cp = closePair.first
+        val ew = min(w - 40f * u, 260f * u)
+        val enterR = RectF(w / 2f - ew / 2f, h - 186f * u, w / 2f + ew / 2f, h - 138f * u)
+        fillRR(c, RectF(enterR.left - 3f * u, enterR.top - 3f * u, enterR.right + 3f * u, enterR.bottom + 3f * u), 22f * u, al(cp.accent or (0xFF shl 24), 0.35f))
+        button(c, enterR, "${cp.icon}  " + tr("ENTER ${cp.name(false).uppercase()}", "${cp.name(true)} માં પ્રવેશ"), SpaceColors.EMERALD, 0xFF041C11.toInt(), true, 13.5f * u) {
+            spaceEnterPlanet(cp.id)
+        }
+    }
+
+    // Sun Shield warning banner
+    if (space.shieldPulse > 0.1f) {
+        val wr = RectF(w / 2f - 125f * u, h * 0.42f, w / 2f + 125f * u, h * 0.42f + 34f * u)
+        fillRR(c, wr, 17f * u, al(0xFF9E1F2A.toInt(), space.shieldPulse * 0.9f))
+        textC(c, tr("⚠ SOLAR SHIELD ACTIVE", "⚠ સૂર્ય રક્ષા કવચ સક્રિય"), wr.centerX(), wr.centerY(), 12f * u, Color.WHITE, true)
+    }
+
+    // Left virtual flight joystick indicator
+    val jx = 70f * u
+    val jy = h - 74f * u
+    val jr = 46f * u
+    circle(c, jx, jy, jr, al(0xFF0C152B.toInt(), 0.52f))
+    strokeP.color = al(SpaceColors.CYAN, 0.42f)
+    strokeP.strokeWidth = 1.6f * u
+    c.drawCircle(jx, jy, jr, strokeP)
+    val knobX = jx + space.joyX * (jr - 16f * u)
+    val knobY = jy + space.joyY * (jr - 16f * u)
+    circle(c, knobX, knobY, 18f * u, al(SpaceColors.CYAN, if (space.joyId != -1) 0.85f else 0.48f))
+    textC(c, tr("STEER", "દિશા"), jx, jy + jr + 11f * u, 9f * u, SpaceColors.MUTED, true)
+
+    // Right cockpit flight controls: Cruise toggle, Brake, Boost
+    val cruiseR = RectF(w - 150f * u, h - 120f * u, w - 12f * u, h - 86f * u)
+    button(c, cruiseR, if (space.cruise) tr("CRUISE: ON", "ક્રૂઝ: ચાલુ") else tr("CRUISE: OFF", "ક્રૂઝ: બંધ"), if (space.cruise) al(SpaceColors.EMERALD, 0.35f) else SpaceColors.CARD_SOFT, if (space.cruise) SpaceColors.EMERALD else SpaceColors.MUTED, true, 10.5f * u) {
+        space.cruise = !space.cruise
+        if (space.cruise) space.autopilot = false
+    }
+    space.brakeRect.set(w - 150f * u, h - 78f * u, w - 84f * u, h - 24f * u)
+    fillRR(c, space.brakeRect, 18f * u, if (space.brakeHeld) al(SpaceColors.CORAL, 0.72f) else SpaceColors.CARD)
+    strokeRR(c, space.brakeRect, 18f * u, al(SpaceColors.CORAL, 0.75f), 1.4f * u)
+    textC(c, tr("BRK", "રોકો"), space.brakeRect.centerX(), space.brakeRect.centerY(), 12f * u, SpaceColors.TEXT, true)
+
+    space.boostRect.set(w - 78f * u, h - 78f * u, w - 12f * u, h - 24f * u)
+    fillRR(c, space.boostRect, 18f * u, if (space.boostHeld) SpaceColors.GOLD else al(SpaceColors.GOLD, 0.25f))
+    strokeRR(c, space.boostRect, 18f * u, SpaceColors.GOLD, 1.5f * u)
+    textC(c, tr("BOOST", "બૂસ્ટ"), space.boostRect.centerX(), space.boostRect.centerY(), 11.5f * u, if (space.boostHeld) 0xFF1A1200.toInt() else SpaceColors.GOLD, true)
+
+    // Speed & sun distance telemetry pill at bottom center
+    val sunD = SpaceCatalog.dist(shipPos, V3(0f, 0f, 0f)).toInt()
+    textC(c, "${abs(space.speed.toInt())} m/s · ☀ ${sunD}m", w * 0.5f, h - 18f * u, 9.5f * u, SpaceColors.MUTED, true)
+
+    if (space.searchOpen) drawPlanetSearchModal(c)
+}
+
+// ============================================================================ Planet Search & Teleport modal
+
+private fun GameView.drawPlanetSearchModal(c: Canvas) {
+    val gu = uiPrefs.isGujarati
+    hits.clear()
+    scrollAreas.clear()
+    fillRR(c, RectF(0f, 0f, w, h), 0f, 0xBB040712.toInt())
+    addHit(RectF(0f, 0f, w, h)) { space.searchOpen = false }
+
+    val card = RectF(14f * u, 28f * u, w - 14f * u, h - 18f * u)
+    fillRR(c, card, 22f * u, 0xFA0C1328.toInt())
+    strokeRR(c, card, 22f * u, SpaceColors.CYAN, 1.8f * u)
+    addHit(card) { }
+
+    textL(c, tr("Planet Scanner · 13 Games", "ગ્રહ સ્કેનર · 13 ગેમ્સ"), card.left + 16f * u, card.top + 26f * u, 16.5f * u, SpaceColors.TEXT, true)
+    val closeB = RectF(card.right - 44f * u, card.top + 10f * u, card.right - 10f * u, card.top + 42f * u)
+    button(c, closeB, "✕", al(Color.WHITE, 0.12f), SpaceColors.TEXT, true, 16f * u) { space.searchOpen = false }
+
+    // Text input bar
+    val qR = RectF(card.left + 14f * u, card.top + 50f * u, card.right - 14f * u, card.top + 88f * u)
+    fillRR(c, qR, 14f * u, 0xFF070C1A.toInt())
+    strokeRR(c, qR, 14f * u, SpaceColors.BORDER, 1.3f * u)
+    val qTxt = if (space.searchQuery.isEmpty()) tr("🔍  Tap to search a planet / game…", "🔍  ગ્રહ કે ગેમનું નામ શોધો…") else "🔍  ${space.searchQuery}"
+    textL(c, qTxt, qR.left + 12f * u, qR.centerY(), 12.5f * u, if (space.searchQuery.isEmpty()) SpaceColors.MUTED else SpaceColors.TEXT, space.searchQuery.isNotEmpty())
+    addHit(qR) { openPlanetSearchDialog() }
+    if (space.searchQuery.isNotEmpty()) {
+        val clr = RectF(qR.right - 36f * u, qR.top + 4f * u, qR.right - 4f * u, qR.bottom - 4f * u)
+        button(c, clr, "✕", al(Color.WHITE, 0.1f), SpaceColors.MUTED, true, 12f * u) { space.searchQuery = "" }
+    }
+
+    // Category filter chips
+    val filters = listOf(
+        tr("All", "બધા"), tr("Light", "હળવા"), tr("Board", "બોર્ડ"), tr("Action", "એક્શન"), tr("3D", "3D")
+    )
+    val fg = 5f * u
+    val fw = (card.width() - 28f * u - fg * 4f) / 5f
+    val fy = qR.bottom + 8f * u
+    for ((i, fName) in filters.withIndex()) {
+        val r = RectF(card.left + 14f * u + i * (fw + fg), fy, card.left + 14f * u + i * (fw + fg) + fw, fy + 28f * u)
+        val on = space.searchFilter == i
+        fillRR(c, r, 14f * u, if (on) SpaceColors.CYAN else al(Color.WHITE, 0.08f))
+        textC(c, fName, r.centerX(), r.centerY(), fit(fName, 10.5f * u, fw - 4f * u, true), if (on) 0xFF06101F.toInt() else SpaceColors.MUTED, true)
+        addHit(r) { space.searchFilter = i }
+    }
+
+    val q = space.searchQuery.trim().lowercase()
+    val filtered = SpaceCatalog.planets.filter { p ->
+        val matchF = when (space.searchFilter) {
+            1 -> p.loadTier == "LIGHT"
+            2 -> p.category == "Board" || p.category == "Strategy"
+            3 -> p.category == "Action" || p.category == "Arcade"
+            4 -> p.category == "3D"
+            else -> true
+        }
+        val matchQ = q.isEmpty() || p.nameEn.lowercase().contains(q) || p.nameGu.lowercase().contains(q) || p.category.lowercase().contains(q) || p.id.lowercase().contains(q)
+        matchF && matchQ
+    }
+
+    val vp = RectF(card.left, fy + 36f * u, card.right, card.bottom - 10f * u)
+    val rowH = 74f * u
+    beginScroll(c, "spSearch", vp, max(rowH, filtered.size * rowH + 8f * u))
+    var y = vp.top + 4f * u
+    val shipPos = space.shipPos()
+    if (filtered.isEmpty()) {
+        textC(c, tr("No matching planets found", "કોઈ ગ્રહ મળ્યો નથી"), card.centerX(), y + 40f * u, 13f * u, SpaceColors.MUTED)
+    }
+    for (p in filtered) {
+        val r = RectF(card.left + 12f * u, y, card.right - 12f * u, y + rowH - 8f * u)
+        fillRR(c, r, 16f * u, 0xFF121C3A.toInt())
+        strokeRR(c, r, 16f * u, al(p.color or (0xFF shl 24), 0.65f), 1.2f * u)
+
+        circle(c, r.left + 28f * u, r.centerY(), 20f * u, al(p.color or (0xFF shl 24), 0.3f))
+        strokeP.color = p.accent or (0xFF shl 24); strokeP.strokeWidth = 1.6f * u
+        c.drawCircle(r.left + 28f * u, r.centerY(), 20f * u, strokeP)
+        textC(c, p.icon, r.left + 28f * u, r.centerY(), 21f * u, Color.WHITE)
+
+        val d = SpaceCatalog.dist(shipPos, SpaceCatalog.planetPos(p, space.timeSec)).toInt()
+        textL(c, ellipsize(p.name(gu), 13.5f * u, r.width() - 180f * u), r.left + 56f * u, r.top + 19f * u, 13.5f * u, SpaceColors.TEXT, true)
+        textL(c, "${p.loadTier} · ${p.orbitRadius.toInt()} AU · ${d}m", r.left + 56f * u, r.top + 37f * u, 9.8f * u, SpaceColors.GOLD)
+        textL(c, ellipsize(p.storageNote(gu), 9.2f * u, r.width() - 180f * u), r.left + 56f * u, r.top + 52f * u, 9.2f * u, SpaceColors.MUTED)
+
+        val bLock = RectF(r.right - 122f * u, r.centerY() - 16f * u, r.right - 66f * u, r.centerY() + 16f * u)
+        val bWarp = RectF(r.right - 60f * u, r.centerY() - 16f * u, r.right - 6f * u, r.centerY() + 16f * u)
+        button(c, bLock, tr("FLY", "ઉડો"), al(SpaceColors.CYAN, 0.2f), SpaceColors.CYAN, true, 10.5f * u) {
+            space.targetId = p.id
+            space.autopilot = true
+            space.cruise = false
+            space.searchOpen = false
+        }
+        button(c, bWarp, tr("⚡ GO", "⚡ જાવ"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 10.5f * u) {
+            spaceTeleport(p.id)
+        }
+        y += rowH
+    }
+    endScroll(c)
+}
+
+private fun GameView.openPlanetSearchDialog() {
+    post {
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = tr("Type planet / game name...", "ગ્રહ કે ગેમનું નામ લખો...")
+            setText(space.searchQuery)
+        }
+        AlertDialog.Builder(context)
+            .setTitle(tr("Search Planet", "ગ્રહ શોધો"))
+            .setView(input)
+            .setPositiveButton(tr("Search", "શોધો")) { _, _ ->
+                space.searchQuery = input.text.toString().trim()
+                invalidate()
+            }
+            .setNeutralButton(tr("Clear", "સાફ કરો")) { _, _ ->
+                space.searchQuery = ""
+                invalidate()
+            }
+            .setNegativeButton(tr("Cancel", "રદ કરો"), null)
+            .show()
+    }
+}
+
+// ============================================================================ Planet Interior HUD (360° Living World)
+
+private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray) {
+    val gu = uiPrefs.isGujarati
+    val pad = 10f * u
+
+    // Project floating interactive labels on all 6 360° sky monuments
+    for (lm in SpaceScene.LANDMARKS) {
+        val pt = SpaceCatalog.project(lm.pos(), vp, w, h)
+        if (!pt.visible || pt.behind) continue
+        val sx = pt.x.coerceIn(48f * u, w - 48f * u)
+        val sy = pt.y.coerceIn(88f * u, h - 180f * u)
+        val title = "${lm.icon} ${lm.label(gu)}"
+        val pw = measure(title, 11.5f * u, true) + 22f * u
+        val pill = RectF(sx - pw / 2f, sy - 19f * u, sx + pw / 2f, sy + 19f * u)
+        fillRR(c, pill, 19f * u, 0xE00A1328.toInt())
+        strokeRR(c, pill, 19f * u, lm.color or (0xFF shl 24), 1.6f * u)
+        textC(c, title, pill.centerX(), pill.centerY(), 11.5f * u, SpaceColors.TEXT, true)
+        addHit(pill) { activateLandmark(p, lm.id) }
+    }
+
+    // Top bar: Return to Orbit button + Planet name + Wallet
+    val back = RectF(pad, pad, pad + 88f * u, pad + 38f * u)
+    fillRR(c, back, 14f * u, SpaceColors.CARD)
+    strokeRR(c, back, 14f * u, SpaceColors.CYAN, 1.2f * u)
+    textC(c, tr("🚀 ORBIT", "🚀 અવકાશ"), back.centerX(), back.centerY(), 11.5f * u, SpaceColors.CYAN, true)
+    addHit(back) { spaceExitPlanet() }
+
+    drawWalletAt(c, w - pad, pad + 19f * u)
+
+    // Planet title pill
+    val headW = min(w - 24f * u, 300f * u)
+    val head = RectF(w / 2f - headW / 2f, back.bottom + 8f * u, w / 2f + headW / 2f, back.bottom + 54f * u)
+    fillRR(c, head, 18f * u, 0xCC091226.toInt())
+    strokeRR(c, head, 18f * u, al(p.accent or (0xFF shl 24), 0.72f), 1.3f * u)
+    textC(c, "${p.icon}  ${p.name(gu)}", head.centerX(), head.top + 18f * u, fit("${p.icon}  ${p.name(gu)}", 15.5f * u, head.width() - 20f * u, true), SpaceColors.TEXT, true)
+    textC(c, p.tagline(gu), head.centerX(), head.top + 36f * u, fit(p.tagline(gu), 9.8f * u, head.width() - 20f * u), SpaceColors.MUTED)
+
+    // Hint text
+    textC(c, tr("Drag to look 360° around the sky  ·  Tap monuments or moons", "આકાશમાં 360° જોવા ખેંચો  ·  બિલ્ડિંગ કે ચંદ્ર પર ટચ કરો"), w / 2f, h - 134f * u, fit(tr("Drag to look 360° around the sky  ·  Tap monuments or moons", "આકાશમાં 360° જોવા ખેંચો  ·  બિલ્ડિંગ કે ચંદ્ર પર ટચ કરો"), 9.6f * u, w - 24f * u), al(SpaceColors.TEXT, 0.78f), true)
+
+    // Quick Play Hero button + 6 Compass Landmark chips
+    val playW = min(w - 32f * u, 260f * u)
+    val playR = RectF(w / 2f - playW / 2f, h - 118f * u, w / 2f + playW / 2f, h - 72f * u)
+    fillRR(c, RectF(playR.left - 2f * u, playR.top - 2f * u, playR.right + 2f * u, playR.bottom + 2f * u), 22f * u, al(p.accent or (0xFF shl 24), 0.35f))
+    button(c, playR, "${p.icon}  " + tr("PLAY ${p.name(false).uppercase()}", "${p.name(true)} રમો"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 14.5f * u) {
+        spaceLaunchFromPlanet(p.id)
+    }
+
+    // Bottom compass pill bar (rotates camera smoothly to any sky monument OR opens panel)
+    val gap = 4f * u
+    val cw = (w - 16f * u - gap * 5f) / 6f
+    val cy = h - 62f * u
+    for ((i, lm) in SpaceScene.LANDMARKS.withIndex()) {
+        val r = RectF(8f * u + i * (cw + gap), cy, 8f * u + i * (cw + gap) + cw, cy + 50f * u)
+        val facing = angleDiffDeg(space.planetYaw * 57.29578f, lm.angleDeg) < 28f
+        fillRR(c, r, 14f * u, if (facing) al(lm.color or (0xFF shl 24), 0.35f) else 0xC80A1124.toInt())
+        strokeRR(c, r, 14f * u, if (facing) lm.color or (0xFF shl 24) else SpaceColors.BORDER, if (facing) 1.6f * u else 1f * u)
+        textC(c, lm.icon, r.centerX(), r.top + 18f * u, 16f * u, Color.WHITE)
+        val shortLbl = when (lm.id) {
+            "play" -> tr("Play", "રમો")
+            "tools" -> tr("Tools", "ટૂલ્સ")
+            "shop" -> tr("Shop", "શોપ")
+            "rules" -> tr("Rules", "નિયમ")
+            "how" -> tr("How", "શીખો")
+            else -> tr("Daily", "ડેઇલી")
+        }
+        textC(c, shortLbl, r.centerX(), r.bottom - 10f * u, fit(shortLbl, 9f * u, cw - 4f * u, true), if (facing) SpaceColors.TEXT else SpaceColors.MUTED, true)
+        addHit(r) {
+            space.targetYaw = lm.angleDeg * 0.017453292f
+            if (facing || lm.id != "play") activateLandmark(p, lm.id)
+        }
+    }
+
+    // Active sky monument modal panel (Rules / How / Tools / Daily)
+    when (space.panel) {
+        "rules" -> drawPlanetInfoPanel(c, p, tr("📜 Rules · ${p.name(gu)}", "📜 નિયમો · ${p.name(gu)}"), p.rules(gu), SpaceColors.EMERALD)
+        "how" -> drawPlanetInfoPanel(c, p, tr("🎓 How to Play · ${p.name(gu)}", "🎓 કેવી રીતે રમવું · ${p.name(gu)}"), p.how(gu), SpaceColors.CYAN)
+        "tools" -> drawPlanetToolsPanel(c, p)
+        "daily" -> drawPlanetDailyPanel(c, p)
+    }
+}
+
+private fun GameView.activateLandmark(p: GamePlanet, id: String) {
+    when (id) {
+        "play" -> spaceLaunchFromPlanet(p.id)
+        "shop" -> spaceOpenShop(p.id)
+        "rules", "how", "tools", "daily" -> space.panel = id
+    }
+}
+
+private fun GameView.drawPlanetInfoPanel(c: Canvas, p: GamePlanet, title: String, lines: List<String>, edgeColor: Int) {
+    hits.clear(); scrollAreas.clear()
+    fillRR(c, RectF(0f, 0f, w, h), 0f, 0xAA040712.toInt())
+    addHit(RectF(0f, 0f, w, h)) { space.panel = null }
+    val card = RectF(16f * u, h * 0.16f, w - 16f * u, h * 0.84f)
+    fillRR(c, card, 22f * u, 0xF80D152C.toInt())
+    strokeRR(c, card, 22f * u, edgeColor, 1.8f * u)
+    addHit(card) { }
+
+    textC(c, "${p.icon}  $title", card.centerX(), card.top + 28f * u, fit("${p.icon}  $title", 17f * u, card.width() - 32f * u, true), SpaceColors.TEXT, true)
+    val vp = RectF(card.left + 12f * u, card.top + 52f * u, card.right - 12f * u, card.bottom - 66f * u)
+    val wrapped = lines.flatMapIndexed { i, ln -> wrapSpaceLines("${i + 1}. $ln", 12.8f * u, vp.width() - 16f * u) + listOf("") }
+    beginScroll(c, "spInfo_${p.id}_${space.panel}", vp, wrapped.size * 22f * u + 12f * u)
+    var y = vp.top + 12f * u
+    for (wl in wrapped) {
+        if (wl.isNotEmpty()) textL(c, wl, vp.left + 8f * u, y, 12.8f * u, SpaceColors.TEXT)
+        y += 22f * u
+    }
+    endScroll(c)
+
+    val bPlay = RectF(card.left + 16f * u, card.bottom - 54f * u, card.centerX() - 6f * u, card.bottom - 12f * u)
+    val bClose = RectF(card.centerX() + 6f * u, card.bottom - 54f * u, card.right - 16f * u, card.bottom - 12f * u)
+    button(c, bPlay, tr("▶ Play now", "▶ હમણાં રમો"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 13.5f * u) { spaceLaunchFromPlanet(p.id) }
+    button(c, bClose, tr("Close", "બંધ કરો"), al(Color.WHITE, 0.12f), SpaceColors.TEXT, true, 13.5f * u) { space.panel = null }
+}
+
+private fun GameView.drawPlanetToolsPanel(c: Canvas, p: GamePlanet) {
+    hits.clear(); scrollAreas.clear()
+    fillRR(c, RectF(0f, 0f, w, h), 0f, 0xAA040712.toInt())
+    addHit(RectF(0f, 0f, w, h)) { space.panel = null }
+    val card = RectF(16f * u, h * 0.11f, w - 16f * u, h * 0.89f)
+    fillRR(c, card, 22f * u, 0xF80D152C.toInt())
+    strokeRR(c, card, 22f * u, SpaceColors.CYAN, 1.8f * u)
+    addHit(card) { }
+
+    textC(c, tr("⚙ Tools & Time · ${p.name(false)}", "⚙ ટૂલ્સ અને સમય · ${p.name(true)}"), card.centerX(), card.top + 28f * u, fit(tr("⚙ Tools & Time · ${p.name(false)}", "⚙ ટૂલ્સ અને સમય · ${p.name(true)}"), 16.5f * u, card.width() - 32f * u, true), SpaceColors.TEXT, true)
+    val vp = RectF(card.left + 12f * u, card.top + 52f * u, card.right - 12f * u, card.bottom - 62f * u)
+    val contentH = 440f * u
+    beginScroll(c, "spTools_${p.id}", vp, contentH)
+    var y = vp.top + 6f * u
+
+    fun sToggle(label: String, on: Boolean, onTap: () -> Unit) {
+        val r = RectF(vp.left, y, vp.right, y + 46f * u)
+        fillRR(c, r, 14f * u, 0xFF152040.toInt())
+        strokeRR(c, r, 14f * u, SpaceColors.BORDER, 1f * u)
+        textL(c, label, r.left + 14f * u, r.centerY(), 13f * u, SpaceColors.TEXT, true)
+        val sw = RectF(r.right - 56f * u, r.centerY() - 13f * u, r.right - 12f * u, r.centerY() + 13f * u)
+        fillRR(c, sw, 13f * u, if (on) SpaceColors.EMERALD else 0xFF334263.toInt())
+        circle(c, if (on) sw.right - 13f * u else sw.left + 13f * u, sw.centerY(), 9.5f * u, Color.WHITE)
+        addHit(r, onTap)
+        y += 54f * u
+    }
+
+    // Per-game Time Control / Mode presets right in the planet sky!
+    when (p.id) {
+        "chess" -> {
+            textL(c, tr("TIME CONTROL", "સમય નિયંત્રણ"), vp.left + 4f * u, y + 10f * u, 10.5f * u, SpaceColors.GOLD, true)
+            y += 22f * u
+            val picks = listOf(0, 1, 3, 5, 6, 7) // Unlimited, 1+0, 3+0, 5+0, 10+0, 10+5
+            val cw = (vp.width() - 12f * u) / 3f
+            for ((i, idx) in picks.withIndex()) {
+                val rr = RectF(vp.left + (i % 3) * (cw + 6f * u), y + (i / 3) * 38f * u, vp.left + (i % 3) * (cw + 6f * u) + cw, y + (i / 3) * 38f * u + 32f * u)
+                val on = chs.tc == idx
+                button(c, rr, CH_TC[idx].first, if (on) SpaceColors.GOLD else 0xFF152040.toInt(), if (on) 0xFF1A1200.toInt() else SpaceColors.TEXT, true, 10.5f * u) {
+                    chs.tc = idx
+                }
+            }
+            y += 84f * u
+        }
+        "ludo", "isto", "snl", "uno" -> {
+            val modes = TABLE_MODES[p.id] ?: emptyList()
+            if (modes.isNotEmpty()) {
+                textL(c, tr("GAME MODE", "ગેમ મોડ"), vp.left + 4f * u, y + 10f * u, 10.5f * u, SpaceColors.GOLD, true)
+                y += 22f * u
+                val cfg = tbl.cfgs.getOrPut(p.id) { TCfg(p.id) }
+                val cw = (vp.width() - 6f * u * (modes.size - 1)) / modes.size
+                for ((i, pair) in modes.withIndex()) {
+                    val rr = RectF(vp.left + i * (cw + 6f * u), y, vp.left + i * (cw + 6f * u) + cw, y + 34f * u)
+                    val on = cfg.mode == pair.first
+                    button(c, rr, pair.second, if (on) SpaceColors.GOLD else 0xFF152040.toInt(), if (on) 0xFF1A1200.toInt() else SpaceColors.TEXT, true, 11.5f * u) {
+                        cfg.mode = pair.first
+                    }
+                }
+                y += 44f * u
+            }
+        }
+        "runner" -> {
+            textL(c, tr("RUNNER MODE", "રનર મોડ"), vp.left + 4f * u, y + 10f * u, 10.5f * u, SpaceColors.GOLD, true)
+            y += 22f * u
+            val picks = listOf("endless" to "Endless", "time" to "Time 90s", "sprint" to "Sprint 1000m")
+            val cw = (vp.width() - 12f * u) / 3f
+            for ((i, pair) in picks.withIndex()) {
+                val rr = RectF(vp.left + i * (cw + 6f * u), y, vp.left + i * (cw + 6f * u) + cw, y + 34f * u)
+                val on = rn.mode == pair.first
+                button(c, rr, pair.second, if (on) SpaceColors.GOLD else 0xFF152040.toInt(), if (on) 0xFF1A1200.toInt() else SpaceColors.TEXT, true, 10.5f * u) {
+                    rn.mode = pair.first
+                }
+            }
+            y += 44f * u
+        }
+        "gravity" -> {
+            textL(c, tr("GRAVITY MODE", "ગ્રેવિટી મોડ"), vp.left + 4f * u, y + 10f * u, 10.5f * u, SpaceColors.GOLD, true)
+            y += 22f * u
+            val picks = listOf("endless" to "Endless", "time" to "Time 90s", "coin_rush" to "Coin Rush")
+            val cw = (vp.width() - 12f * u) / 3f
+            for ((i, pair) in picks.withIndex()) {
+                val rr = RectF(vp.left + i * (cw + 6f * u), y, vp.left + i * (cw + 6f * u) + cw, y + 34f * u)
+                val on = gf.mode == pair.first
+                button(c, rr, pair.second, if (on) SpaceColors.GOLD else 0xFF152040.toInt(), if (on) 0xFF1A1200.toInt() else SpaceColors.TEXT, true, 10.5f * u) {
+                    gf.mode = pair.first
+                }
+            }
+            y += 44f * u
+        }
+    }
+
+    val s = prof.getJSONObject("settings")
+    sToggle(tr("Sound Effects", "અવાજ ઇફેક્ટ્સ"), prof.optBoolean("soundEnabled", true)) {
+        patch("soundEnabled", !prof.optBoolean("soundEnabled", true))
+    }
+    sToggle(tr("Haptic Feedback", "વાઇબ્રેશન"), s.optBoolean("hapticsEnabled", true)) {
+        patch("hapticsEnabled", !s.optBoolean("hapticsEnabled", true))
+    }
+    sToggle(tr("Reduced Motion", "ઓછું એનિમેશન"), s.optBoolean("reducedMotion", false)) {
+        patch("reducedMotion", !s.optBoolean("reducedMotion", false))
+    }
+    sToggle(tr("Language: Gujarati (ગુજરાતી)", "ભાષા: ગુજરાતી (Gujarati)"), uiPrefs.isGujarati) {
+        uiPrefs.isGujarati = !uiPrefs.isGujarati
+        syncRunnerLang()
+    }
+
+    // 3D Graphics quality
+    val qNames = listOf(tr("Low", "ઓછી"), tr("Balanced", "સંતુલિત"), tr("High", "ઊંચી"))
+    val qr = RectF(vp.left, y, vp.right, y + 46f * u)
+    fillRR(c, qr, 14f * u, 0xFF152040.toInt())
+    strokeRR(c, qr, 14f * u, SpaceColors.BORDER, 1f * u)
+    textL(c, tr("3D Space Quality", "3D અવકાશ ક્વોલિટી"), qr.left + 14f * u, qr.centerY(), 13f * u, SpaceColors.TEXT, true)
+    textR(c, "${qNames[uiPrefs.spaceQuality]}  ›", qr.right - 14f * u, qr.centerY(), 12.5f * u, SpaceColors.CYAN, true)
+    addHit(qr) { uiPrefs.spaceQuality = (uiPrefs.spaceQuality + 1) % 3 }
+    y += 54f * u
+
+    val shopR = RectF(vp.left, y, vp.right, y + 42f * u)
+    button(c, shopR, tr("🏢 Open Office Shop & Skins", "🏢 ઓફિસ શોપ અને સ્કિન ખોલો"), al(SpaceColors.GOLD, 0.22f), SpaceColors.GOLD, true, 12.5f * u) {
+        spaceOpenShop(p.id)
+    }
+
+    endScroll(c)
+
+    val close = RectF(card.left + 18f * u, card.bottom - 52f * u, card.right - 18f * u, card.bottom - 12f * u)
+    button(c, close, tr("Done", "પૂર્ણ"), SpaceColors.CYAN, 0xFF06101F.toInt(), true, 14f * u) { space.panel = null }
+}
+
+private fun GameView.drawPlanetDailyPanel(c: Canvas, p: GamePlanet) {
+    hits.clear(); scrollAreas.clear()
+    fillRR(c, RectF(0f, 0f, w, h), 0f, 0xAA040712.toInt())
+    addHit(RectF(0f, 0f, w, h)) { space.panel = null }
+    val card = RectF(16f * u, h * 0.20f, w - 16f * u, h * 0.80f)
+    fillRR(c, card, 22f * u, 0xF80D152C.toInt())
+    strokeRR(c, card, 22f * u, SpaceColors.VIOLET, 1.8f * u)
+    addHit(card) { }
+
+    textC(c, tr("🏆 Daily & Info · ${p.name(false)}", "🏆 ડેઇલી અને માહિતી · ${p.name(true)}"), card.centerX(), card.top + 30f * u, fit(tr("🏆 Daily & Info · ${p.name(false)}", "🏆 ડેઇલી અને માહિતી · ${p.name(true)}"), 17f * u, card.width() - 28f * u, true), SpaceColors.TEXT, true)
+
+    var y = card.top + 64f * u
+    val info = listOf(
+        tr("Category: ${p.category}", "પ્રકાર: ${p.category}"),
+        tr("Orbit Distance: ${p.orbitRadius.toInt()} AU (Load: ${p.loadTier})", "કક્ષાનું અંતર: ${p.orbitRadius.toInt()} AU (લોડ: ${p.loadTier})"),
+        p.storageNote(uiPrefs.isGujarati),
+        planetStatLine(p.id),
+    )
+    for (line in info) {
+        val row = RectF(card.left + 16f * u, y, card.right - 16f * u, y + 36f * u)
+        fillRR(c, row, 12f * u, 0xFF152040.toInt())
+        textC(c, line, row.centerX(), row.centerY(), fit(line, 12f * u, row.width() - 16f * u, true), SpaceColors.TEXT, true)
+        y += 44f * u
+    }
+
+    y += 10f * u
+    button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 46f * u), tr("🎯 Play Daily Challenge", "🎯 ડેઇલી ચેલેન્જ રમો"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 14f * u) {
+        spaceLaunchFromPlanet(p.id, forceDaily = true)
+    }
+    y += 54f * u
+    button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 42f * u), tr("👥 Play with Friends (Wi-Fi Room)", "👥 મિત્રો સાથે રમો (Wi-Fi રૂમ)"), al(SpaceColors.CYAN, 0.2f), SpaceColors.CYAN, true, 13f * u) {
+        returnToSpace = p.id
+        space.panel = null
+        roomOpen()
+    }
+    y += 50f * u
+    button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 40f * u), tr("Close", "બંધ કરો"), al(Color.WHITE, 0.1f), SpaceColors.MUTED, true, 13f * u) {
+        space.panel = null
+    }
+}
+
+private fun GameView.planetStatLine(id: String): String {
+    val x = game.state.optJSONObject("x")
+    return when (id) {
+        "block" -> tr("Best Zen: ${fmt(prof.getLong("bestZenScore"))}", "શ્રેષ્ઠ ઝેન સ્કોર: ${fmt(prof.getLong("bestZenScore"))}")
+        "2048" -> tr("Best 2048: ${fmt(game.state.optJSONObject("g2048")?.optLong("best") ?: 0L)}", "શ્રેષ્ઠ 2048: ${fmt(game.state.optJSONObject("g2048")?.optLong("best") ?: 0L)}")
+        "nm" -> tr("Best Tile: ${game.state.optJSONObject("nm")?.optString("bestMaxLabel")?.ifEmpty { "0" } ?: "0"}", "શ્રેષ્ઠ ટાઇલ: ${game.state.optJSONObject("nm")?.optString("bestMaxLabel")?.ifEmpty { "0" } ?: "0"}")
+        "bottle" -> {
+            val b = x?.optJSONObject("bsave")
+            tr("Best: ${fmt(b?.optLong("best_score") ?: 0L)} · Runs: ${b?.optInt("runs") ?: 0}", "શ્રેષ્ઠ: ${fmt(b?.optLong("best_score") ?: 0L)} · રન: ${b?.optInt("runs") ?: 0}")
+        }
+        "gravity" -> {
+            val g = x?.optJSONObject("gsave")
+            tr("Best: ${fmt(g?.optLong("best_dist") ?: 0L)}m · Runs: ${g?.optInt("runs") ?: 0}", "શ્રેષ્ઠ: ${fmt(g?.optLong("best_dist") ?: 0L)}m · રન: ${g?.optInt("runs") ?: 0}")
+        }
+        "ludo", "isto", "snl", "uno" -> {
+            val s = tbStats(id)
+            tr("Played: ${s[0]} · Won: ${s[1]}", "રમ્યા: ${s[0]} · જીત્યા: ${s[1]}")
+        }
+        else -> tr("Missions & daily rewards active!", "મિશન અને ડેઇલી ઇનામ ઉપલબ્ધ છે!")
+    }
+}
+
+private fun angleDiffDeg(a: Float, b: Float): Float {
+    var d = (a - b) % 360f
+    if (d > 180f) d -= 360f
+    if (d < -180f) d += 360f
+    return abs(d)
+}
+
+// ============================================================================ Multi-touch input handler
+
+fun GameView.spaceTouch(e: MotionEvent): Boolean {
+    val s = space
+    if (e.y > h && e.actionMasked == MotionEvent.ACTION_DOWN) return true
+
+    // If a modal overlay (search / info / tools / daily) is open, let GameView handle taps & scrolls normally!
+    if (s.searchOpen || s.panel != null) {
+        return false
+    }
+
+    val act = e.actionMasked
+    val idx = e.actionIndex
+    val pid = e.getPointerId(idx)
+    val x = e.getX(idx)
+    val y = e.getY(idx)
+
+    if (s.planetId != null) {
+        // 360° panoramic planet look-around with tap dispatch
+        when (act) {
+            MotionEvent.ACTION_DOWN -> {
+                s.lookId = pid; s.lookLastX = x; s.lookLastY = y; s.lookMoved = false
+                s.targetYaw = null; s.planetVelYaw = 0f
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val pIdx = e.findPointerIndex(s.lookId)
+                if (pIdx >= 0) {
+                    val nx = e.getX(pIdx); val ny = e.getY(pIdx)
+                    val dx = nx - s.lookLastX; val dy = ny - s.lookLastY
+                    if (hypot(dx, dy) > 8f * u) s.lookMoved = true
+                    if (s.lookMoved) {
+                        val yawDelta = -dx * 0.0052f
+                        s.planetYaw += yawDelta
+                        s.planetVelYaw = yawDelta * 36f
+                        s.planetPitch = (s.planetPitch + dy * 0.0028f).coerceIn(-0.18f, 0.52f)
+                    }
+                    s.lookLastX = nx; s.lookLastY = ny
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!s.lookMoved && act == MotionEvent.ACTION_UP) {
+                    spaceDispatchTap(x, y)
+                }
+                s.lookId = -1
+            }
+        }
+        invalidate()
+        return true
+    }
+
+    // ---- Solar System flight multi-touch ----
+    when (act) {
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+            if (hits.any { it.r.contains(x, y) } && act == MotionEvent.ACTION_DOWN && !s.boostRect.contains(x, y) && !s.brakeRect.contains(x, y)) {
+                s.lookId = pid; s.lookLastX = x; s.lookLastY = y; s.lookMoved = false
+                return true
+            }
+            when {
+                s.boostRect.contains(x, y) -> { s.boostHeld = true; s.autopilot = false }
+                s.brakeRect.contains(x, y) -> { s.brakeHeld = true; s.autopilot = false; s.cruise = false }
+                x < w * 0.48f && y > h * 0.45f && s.joyId == -1 -> {
+                    s.joyId = pid; s.joyCx = 70f * u; s.joyCy = h - 74f * u
+                    s.autopilot = false
+                    updateJoy(x, y)
+                }
+                s.lookId == -1 -> {
+                    s.lookId = pid; s.lookLastX = x; s.lookLastY = y; s.lookMoved = false
+                }
+            }
+        }
+        MotionEvent.ACTION_MOVE -> {
+            for (i in 0 until e.pointerCount) {
+                val id = e.getPointerId(i)
+                val px = e.getX(i); val py = e.getY(i)
+                if (id == s.joyId) {
+                    updateJoy(px, py)
+                } else if (id == s.lookId) {
+                    val dx = px - s.lookLastX; val dy = py - s.lookLastY
+                    if (hypot(dx, dy) > 8f * u) s.lookMoved = true
+                    if (s.lookMoved) {
+                        s.camYawOff = (s.camYawOff - dx * 0.0045f).coerceIn(-1.2f, 1.2f)
+                        s.camPitchOff = (s.camPitchOff + dy * 0.003f).coerceIn(-0.45f, 0.45f)
+                    }
+                    s.lookLastX = px; s.lookLastY = py
+                }
+            }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+            if (pid == s.joyId) { s.joyId = -1; s.joyX = 0f; s.joyY = 0f }
+            if (pid == s.lookId) {
+                if (!s.lookMoved && act != MotionEvent.ACTION_CANCEL && t >= s.lastTapBlockAt) {
+                    spaceDispatchTap(x, y)
+                }
+                s.lookId = -1
+            }
+            if (s.boostRect.contains(x, y) || act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) s.boostHeld = false
+            if (s.brakeRect.contains(x, y) || act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) s.brakeHeld = false
+        }
+    }
+    invalidate()
+    return true
+}
+
+private fun GameView.updateJoy(x: Float, y: Float) {
+    val maxR = 42f * u
+    val dx = x - space.joyCx
+    val dy = y - space.joyCy
+    val d = hypot(dx, dy).coerceAtLeast(0.001f)
+    val k = min(1f, d / maxR)
+    space.joyX = (dx / d) * k
+    space.joyY = (dy / d) * k
+}
+
+private fun GameView.spaceDispatchTap(x: Float, y: Float) {
+    for (i in hits.indices.reversed()) {
+        val hh = hits[i]
+        if (hh.r.contains(x, y)) {
+            sfx.play("tap")
+            hh.tap()
+            invalidate()
+            return
+        }
+    }
+}

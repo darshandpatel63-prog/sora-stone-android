@@ -462,7 +462,7 @@ fun GameView.roomLeave() {
     r.client?.send(JSONObject().put("t", "leave"))
     roomCleanup(true)
     r_leaving { cmd("goto_title"); cmd("room_break") }
-    ui = "title"
+    goHome()
 }
 
 /** Back button. Returns true when consumed. */
@@ -482,7 +482,7 @@ fun GameView.roomBack(): Boolean {
     }
     if (ui != "room") return false
     when (r.screen) {
-        "menu" -> ui = "title"
+        "menu" -> goHome()
         "lobby" -> { r.client?.send(JSONObject().put("t", "leave")); roomCleanup(true) }
         else -> { r.screen = "menu"; r.msg = "" }
     }

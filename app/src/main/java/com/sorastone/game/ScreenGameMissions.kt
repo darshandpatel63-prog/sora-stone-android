@@ -119,10 +119,11 @@ fun GameView.drawDailyPicker(c: Canvas) {
     val card = RectF(14f * u, 40f * u, w - 14f * u, h - 24f * u)
     fillRR(c, card, 22f * u, th.surfaceBg); strokeRR(c, card, 22f * u, th.accent, 2f * u)
     addHit(card) { }
-    textC(c, "Daily challenges", card.centerX(), card.top + 26f * u, 20f * u, th.text, true)
+    textC(c, tr("Daily challenges", "ડેઇલી ચેલેન્જીસ"), card.centerX(), card.top + 26f * u, 20f * u, th.text, true)
     val gm = gmView()
     val streak = gm?.optInt("streak", 0) ?: 0
-    textC(c, "Pick a game · each daily pays +12 🪙 once · streak $streak", card.centerX(), card.top + 48f * u, fit("Pick a game · each daily pays +12 🪙 once · streak $streak", 11f * u, card.width() - 24f * u), th.muted)
+    val subTxt = tr("Pick a game · each daily pays +12 🪙 once · streak $streak", "ગેમ પસંદ કરો · દરેક ડેઇલી +12 🪙 · સ્ટ્રીક $streak")
+    textC(c, subTxt, card.centerX(), card.top + 48f * u, fit(subTxt, 11f * u, card.width() - 24f * u), th.muted)
     val x = card.left + 10f * u
     val vp = RectF(card.left, card.top + 62f * u, card.right, card.bottom - 56f * u)
     val rowH = 62f * u
@@ -134,9 +135,9 @@ fun GameView.drawDailyPicker(c: Canvas) {
     run {
         val r = RectF(x, y, card.right - 10f * u, y + rowH - 6f * u)
         fillRR(c, r, 14f * u, al(th.accent, 0.1f)); strokeRR(c, r, 14f * u, th.surfaceBorder, 1.2f * u)
-        textL(c, "🌸 Block · Daily Calm", r.left + 12f * u, r.top + 18f * u, 14f * u, th.text, true)
-        textL(c, if (blockDone) "✓ Done today" else "Streak ${prof.getInt("dailyStreak")} · one calm board", r.left + 12f * u, r.top + 40f * u, 11f * u, th.muted)
-        addHit(r) { dailyPick = false; launchGame("block") }
+        textL(c, tr("🌸 Block · Daily Calm", "🌸 બ્લોક · ડેઇલી કામ"), r.left + 12f * u, r.top + 18f * u, 14f * u, th.text, true)
+        textL(c, if (blockDone) tr("✓ Done today", "✓ આજે પૂર્ણ") else tr("Streak ${prof.getInt("dailyStreak")} · one calm board", "સ્ટ્રીક ${prof.getInt("dailyStreak")} · એક શાંત બોર્ડ"), r.left + 12f * u, r.top + 40f * u, 11f * u, th.muted)
+        addHit(r) { dailyPick = false; returnToSpace = null; launchGame("block") }
         y += rowH
     }
     for (d in daily) {
@@ -149,11 +150,11 @@ fun GameView.drawDailyPicker(c: Canvas) {
         textL(c, ellipsize(d.getString("text"), 11f * u, r.width() - 80f * u), r.left + 12f * u, r.top + 34f * u, 11f * u, th.muted)
         val t = d.getLong("target")
         progressBar(c, RectF(r.left + 12f * u, r.bottom - 12f * u, r.right - 70f * u, r.bottom - 6f * u), if (t > 0) d.getLong("progress").toFloat() / t else 0f, th.accent)
-        textR(c, if (done) "✓" else "Play ▶", r.right - 12f * u, r.centerY(), 13f * u, if (done) th.accent else th.text, true)
-        addHit(r) { dailyPick = false; launchGame(id) }
+        textR(c, if (done) "✓" else tr("Play ▶", "રમો ▶"), r.right - 12f * u, r.centerY(), 13f * u, if (done) th.accent else th.text, true)
+        addHit(r) { dailyPick = false; returnToSpace = null; launchGame(id) }
         y += rowH
     }
     endScroll(c)
     val close = RectF(card.centerX() - 70f * u, card.bottom - 46f * u, card.centerX() + 70f * u, card.bottom - 10f * u)
-    button(c, close, "Close", al(th.text, 0.12f), th.text, true, 14f * u) { dailyPick = false }
+    button(c, close, tr("Close", "બંધ કરો"), al(th.text, 0.12f), th.text, true, 14f * u) { dailyPick = false }
 }

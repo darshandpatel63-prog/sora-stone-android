@@ -180,7 +180,7 @@ fun GameView.aeroBack(): Boolean {
             else -> { cmd("af_break"); cmd("af_quit"); a.screen = "menu" }
         }
         "loadout" -> if (a.pick != -1) a.pick = -1 else a.screen = "menu"
-        else -> { cmd("goto_title"); ui = "title" }
+        else -> { cmd("goto_title"); goHome() }
     }
     return true
 }

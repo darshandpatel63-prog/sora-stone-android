@@ -108,7 +108,7 @@ fun GameView.chessOpen() {
 fun GameView.chessToTitle() {
     chs.net?.close(); chs.net = null; chs.lan = "idle"
     cmd("chess_leave")
-    ui = "title"
+    goHome()
 }
 
 private fun GameView.chessToMenu() {

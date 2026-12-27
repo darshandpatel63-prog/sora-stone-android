@@ -132,7 +132,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val gf = GravityUi()
     val rn = RunnerUi()
     val cbt = CombatUi()
-    /** The 3D layer under this Canvas (only Sora Runner uses it). */
+    val uiPrefs = UiPrefs(ctx)
+    val space = SpaceUi()
+    val onboarding = OnboardingUi()
+    var returnToSpace: String? = null
+    /** The 3D layer under this Canvas (Sora Runner and the 3D Space Hub use it). */
     var r3: R3Host? = null
     var hubTab = 0
     var dailyPick = false
@@ -200,8 +204,20 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     val prof: JSONObject get() = game.profile
 
     init {
+        if (uiPrefs.needsOnboarding) ui = "onboarding"
         refresh()
         applySettings()
+    }
+
+    /** Returns to the planet atmosphere if launched from 3D space, otherwise to the home screen. */
+    fun goHome() {
+        val backPlanet = returnToSpace
+        if (backPlanet != null) {
+            returnToSpace = null
+            spaceOpen(backPlanet)
+        } else {
+            ui = "title"
+        }
     }
 
     fun tiles(): List<Tile> {
@@ -346,7 +362,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         fillRR(c, back, 14f * u, th.surfaceBg)
         strokeRR(c, back, 14f * u, th.surfaceBorder, 1.2f * u)
         textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, th.text, true)
-        addHit(back) { ui = "title" }
+        addHit(back) { goHome() }
         textL(c, title, 66f * u, 32f * u, 22f * u, th.text, true)
         drawWalletAt(c, w - 12f * u, 74f * u)
         return 96f * u
@@ -503,7 +519,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         t = now
         hits.clear()
         scrollAreas.clear()
-        if (ui != "runner") r3?.hide()
+        if (ui != "runner" && ui != "space") r3?.hide()
         combatOrientation()
         for (s in scrolls.values) {
             if (abs(s.vel) > 30f) {
@@ -516,6 +532,8 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         topInset = inset
         if (inset > 0f) { h -= inset; c.save(); c.translate(0f, inset) }
         when (ui) {
+            "onboarding" -> drawOnboarding(c)
+            "space" -> drawSpace(c)
             "room" -> drawRoom(c)
             "title" -> drawTitle(c)
             "play" -> drawPlay(c)
@@ -525,7 +543,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "nm" -> drawNm(c)
             "chess" -> drawChess(c)
             "aero" -> drawAero(c)
-            "hub" -> drawHub(c)
+            "hub" -> spaceOpen(null)
             "table" -> drawTable(c)
             "bottle" -> drawBottle(c)
             "gravity" -> drawGravity(c)
@@ -538,7 +556,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (inset > 0f) { c.restore(); h += inset }
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
-        val animating = ui == "title" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = ui == "onboarding" || ui == "space" || ui == "title" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -558,6 +576,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     private fun drawBanner(c: Canvas) {
         val th = theme
         val gThemeBg = when (ui) {
+            "onboarding", "title", "space" -> SpaceColors.BG_TOP
             "g2048" -> G2048_THEMES[game.state.getJSONObject("g2048").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
             "chess" -> CHESS_THEMES[game.state.getJSONObject("chess").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].panel
             "nm" -> NM_THEMES[game.state.getJSONObject("nm").getJSONObject("settings").getInt("theme").coerceIn(0, 5)].bg
@@ -566,11 +585,13 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         fillP.shader = null
         fillP.color = gThemeBg
         c.drawRect(0f, h, w, fullH, fillP)
-        fillP.color = al(th.divider, 0.5f)
+        fillP.color = if (ui == "onboarding" || ui == "title" || ui == "space") al(SpaceColors.CYAN, 0.25f) else al(th.divider, 0.5f)
         c.drawRect(0f, h, w, h + 1.2f * u, fillP)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // 3D Space Hub uses multi-touch (virtual flight stick + boost + look around).
+        if (ui == "space" && spaceTouch(e)) return true
         // Combat Arena needs several fingers at once (move, aim, buttons).
         if (ui == "combat" && cbt.screen == "layout") return layoutTouch(e)
         if (ui == "combat" && cbt.screen == "play" &&
@@ -750,9 +771,11 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
+        if (ui == "onboarding") return false
         if (dailyPick) { dailyPick = false; return true }
         if (adPurpose != null) { if (adStage == 2) claimReward() else closeRewarded(); return true }
         if (celeb != null) { celeb = null; return true }
+        if (ui == "space") return spaceBack()
         if (roomBack()) return true
         if (ui == "chess") return chessBack()
         if (ui == "aero") return aeroBack()
@@ -761,7 +784,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (ui == "gravity") return gravBack()
         if (ui == "runner") return runnerBack()
         if (ui == "combat") return combatBack()
-        if (ui == "hub") { ui = "title"; return true }
+        if (ui == "hub") { spaceOpen(null); return true }
         if (ui == "nm") {
             if (nm.settings) { nm.settings = false; return true }
             if (nm.confirm != 0) { nm.confirm = 0; return true }
@@ -777,9 +800,9 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         val r = run
         if (ui == "play") {
             if (r != null && r.reviveOffer && t >= endOverlayAt) { cmd("revive_decline"); return true }
-            cmd("goto_title"); ui = "title"; return true
+            cmd("goto_title"); goHome(); return true
         }
-        if (ui != "title") { ui = "title"; return true }
+        if (ui != "title") { goHome(); return true }
         return false
     }
 }

@@ -448,7 +448,7 @@ private fun GameView.drawG2048Settings(c: Canvas, th: G2048Theme, st: JSONObject
 fun GameView.exit2048() {
     g2048.reset()
     cmd("goto_title")
-    ui = "title"
+    goHome()
 }
 
 /** Swipe handling: returns the direction (0 left, 1 right, 2 up, 3 down) or -1 below the 24dp threshold. */

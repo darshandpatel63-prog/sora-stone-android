@@ -189,5 +189,5 @@ private fun GameView.drawGameOver(c: Canvas) {
     by += 56f * u
     button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 50f * u), "Play again", th.accent, th.accentText, true, 16f * u) { cmd("new_run", args("mode" to mode)) }
     by += 60f * u
-    button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 44f * u), "Home", al(th.divider, 0.25f), th.text, true, 14f * u) { cmd("goto_title"); ui = "title" }
+    button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 44f * u), tr("Home", "હોમ"), al(th.divider, 0.25f), th.text, true, 14f * u) { cmd("goto_title"); goHome() }
 }

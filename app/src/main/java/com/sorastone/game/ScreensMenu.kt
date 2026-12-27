@@ -3,7 +3,6 @@ package com.sorastone.game
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.max
@@ -43,122 +42,137 @@ fun GameView.minutesText(ms: Long): String {
     return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
 }
 
-private val floaterX = floatArrayOf(0.1f, 0.85f, 0.3f, 0.7f, 0.5f, 0.93f, 0.05f, 0.62f, 0.2f, 0.78f)
-private val floaterY = floatArrayOf(0.1f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f, 0.65f, 0.05f, 0.9f, 0.45f)
+/** Keeps Runner's internal lesson language flag synced with the app-wide language toggle. */
+fun GameView.syncRunnerLang() {
+    val want = if (uiPrefs.isGujarati) 0 else 1
+    try {
+        xcmd("rn_settings", args("lang" to want))
+    } catch (_: Exception) {
+        // Runner save may not be loaded yet; gu() already reads uiPrefs.isGujarati directly.
+    }
+}
 
-// ============================================================================ title
+// ============================================================================ title (Space Command Home)
 
 fun GameView.drawTitle(c: Canvas) {
-    val th = theme
-    drawBackdrop(c)
-
-    // drifting stones
-    val tl = tiles()
-    for (i in floaterX.indices) {
-        val s = (30f + (i % 4) * 12f) * u
-        val yy = ((floaterY[i] * h + t * (0.012f + i * 0.002f)) % (h + 2f * s)) - s
-        val xx = floaterX[i] * w + sin((t / 1800.0 + i) * 1.0).toFloat() * 14f * u
-        c.save()
-        c.rotate(((t / 40.0 + i * 37) % 360).toFloat(), xx, yy)
-        drawTile(c, xx - s / 2f, yy - s / 2f, s, tl[i % tl.size], 0.22f, false)
-        c.restore()
-    }
-
+    drawCosmicBackdrop(c, true)
     val cx = w / 2f
-    drawWalletAt(c, w - 12f * u, 26f * u)
+    val pad = 14f * u
 
-    textC(c, "SORA", cx, h * 0.085f, fit("SORA", 58f * u, w - 40f * u, true), th.text, true)
-    textC(c, "STONE", cx, h * 0.085f + 52f * u, fit("STONE", 44f * u, w - 40f * u, true), th.accent, true)
-    textC(c, "block · 2048 · merge · chess · flight · board games", cx, h * 0.085f + 92f * u, 14f * u, th.muted)
+    // Top bar: Age badge left + Wallet right
+    val ageChip = RectF(pad, 14f * u, pad + 82f * u, 40f * u)
+    fillRR(c, ageChip, 13f * u, SpaceColors.CARD_SOFT)
+    strokeRR(c, ageChip, 13f * u, SpaceColors.BORDER, 1f * u)
+    textC(
+        c,
+        tr("Pilot ${uiPrefs.userAge}y", "${uiPrefs.userAge} વર્ષ"),
+        ageChip.centerX(), ageChip.centerY(), 10.5f * u, SpaceColors.CYAN, true
+    )
+    addHit(ageChip) { ui = "settings" }
+    drawWalletAt(c, w - pad, 27f * u)
 
-    val bw = min(w - 48f * u, 320f * u)
-    var y = h * 0.085f + 108f * u
-    val bh = 35f * u
+    // Hero emblem + brand title
+    val logoCy = h * 0.17f
+    val pulse = sin(t / 1100.0).toFloat()
+    circle(c, cx, logoCy, (44f + pulse * 3f) * u, al(SpaceColors.GOLD, 0.12f))
+    circle(c, cx, logoCy, 32f * u, al(SpaceColors.CYAN, 0.18f))
+    circle(c, cx, logoCy, 22f * u, SpaceColors.GOLD)
+    textC(c, "✦", cx, logoCy, 24f * u, 0xFF1A1200.toInt(), true)
 
-    val zen = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, zen, "▶  ZEN MODE", th.accent, th.accentText, true, 18f * u) { cmd("new_run", args("mode" to "zen")) }
-    y += bh + 6f * u
+    textC(c, "SORA STONE", cx, logoCy + 54f * u, fit("SORA STONE", 38f * u, w - 36f * u, true), SpaceColors.TEXT, true)
+    val sub = tr("13 Game Planets · 3D Space Universe", "13 ગેમ ગ્રહો · 3D અવકાશ વિશ્વ")
+    textC(c, sub, cx, logoCy + 82f * u, fit(sub, 12.5f * u, w - 36f * u, true), SpaceColors.CYAN, true)
 
+    // ---- 4 Primary Hub Buttons (NO "More games" button, NO flat game card list!) ----
+    val bw = min(w - 40f * u, 328f * u)
+    var y = max(logoCy + 114f * u, h * 0.37f)
+
+    // 1. PLAY (launches directly into the 3D Space Universe in the player's own aircraft)
+    val playH = 62f * u
+    val playR = RectF(cx - bw / 2f, y, cx + bw / 2f, y + playH)
+    fillRR(c, RectF(playR.left - 3f * u, playR.top - 3f * u, playR.right + 3f * u, playR.bottom + 3f * u), 24f * u, al(SpaceColors.GOLD, 0.24f + 0.08f * pulse))
+    button(c, playR, tr("🚀  PLAY", "🚀  રમો (PLAY)"), SpaceColors.GOLD, 0xFF1A1200.toInt(), true, 22f * u) {
+        returnToSpace = null
+        spaceOpen(null)
+    }
+    textC(c, tr("All 13 games inside your 3D spacecraft", "બધી 13 ગેમ્સ તમારા 3D અવકાશયાનમાં"), cx, playR.bottom - 12f * u, 9.8f * u, 0xAA261800.toInt(), true)
+    y += playH + 14f * u
+
+    // Daily completion counter across all 13 games
     val gmDaily = game.state.optJSONObject("x")?.optJSONObject("gm")?.optJSONArray("daily")
     var dn = if (game.derived.getBoolean("dailyDone")) 1 else 0
     var dt = 1
     if (gmDaily != null) for (i in 0 until gmDaily.length()) { dt++; if (gmDaily.getJSONObject(i).optBoolean("done")) dn++ }
-    val daily = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, daily, "🎯  DAILY CHALLENGES  $dn/$dt", th.surfaceBg, th.text, true, 15f * u) { dailyPick = true }
-    strokeRR(c, daily, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 6f * u
 
-    val g48 = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, g48, "🔢  2048 · endless", th.surfaceBg, th.text, true, 16f * u) { cmd("2048_open"); ui = "g2048" }
-    strokeRR(c, g48, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 6f * u
+    // 2. Daily Challenge
+    val bh = 54f * u
+    val dailyR = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    fillRR(c, dailyR, 20f * u, SpaceColors.CARD)
+    strokeRR(c, dailyR, 20f * u, SpaceColors.EMERALD, 1.6f * u)
+    textL(c, "🎯  " + tr("Daily Challenge", "ડેઇલી ચેલેન્જ"), dailyR.left + 18f * u, dailyR.centerY(), 16f * u, SpaceColors.TEXT, true)
+    textR(c, "$dn / $dt  ›", dailyR.right - 18f * u, dailyR.centerY(), 13.5f * u, SpaceColors.EMERALD, true)
+    addHit(dailyR) { dailyPick = true }
+    y += bh + 12f * u
 
-    val gnm = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, gnm, "🧩  Number Merge", th.surfaceBg, th.text, true, 16f * u) { cmd("nm_open"); ui = "nm" }
-    strokeRR(c, gnm, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 6f * u
-
-    val gch = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, gch, "♟  Chess", th.surfaceBg, th.text, true, 16f * u) { chessOpen() }
-    strokeRR(c, gch, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 6f * u
-
-    val gae = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, gae, "🐦  AeroFlock Arena", th.surfaceBg, th.text, true, 16f * u) { aeroOpen() }
-    strokeRR(c, gae, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 6f * u
-
-    val grun = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, grun, "🏃  Sora Runner 3D", th.surfaceBg, th.text, true, 16f * u) { runnerOpen() }
-    strokeRR(c, grun, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 6f * u
-
-    val gcb = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, gcb, "⚔  Combat Arena · NEW", th.surfaceBg, th.text, true, 16f * u) { combatOpen() }
-    strokeRR(c, gcb, bh / 2.6f, th.accent, 2f * u)
-    y += bh + 6f * u
-
-    val ghub = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
-    button(c, ghub, "🎲  More games · Ludo · Cards · Flip", th.surfaceBg, th.text, true, 15f * u) { ui = "hub" }
-    strokeRR(c, ghub, bh / 2.6f, th.surfaceBorder, 2f * u)
-    y += bh + 8f * u
-
-    // icon row
-    val names = arrayOf("🛍", "🎯", "👥", "⚙")
-    val labels = arrayOf("Shop", "Missions", "Friends", "Settings")
-    val targets = arrayOf("shop", "missions", "room", "settings")
-    val gap = 8f * u
-    val iw = (bw - 3f * gap) / 4f
-    for (i in 0 until 4) {
-        val r = RectF(cx - bw / 2f + i * (iw + gap), y, cx - bw / 2f + i * (iw + gap) + iw, y + 58f * u)
-        fillRR(c, r, 16f * u, th.surfaceBg)
-        strokeRR(c, r, 16f * u, th.surfaceBorder, 1.2f * u)
-        textC(c, names[i], r.centerX(), r.top + 22f * u, 24f * u, th.text)
-        textC(c, labels[i], r.centerX(), r.bottom - 12f * u, fit(labels[i], 10.5f * u, iw - 6f * u, true), th.muted, true)
-        val tgt = targets[i]
-        addHit(r) { if (tgt == "room") roomOpen() else ui = tgt }
-        if (i == 1) badge(c, r.right - 8f * u, r.top + 8f * u, claimableCount())
+    // 3. Play with Friends
+    val friendsR = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    fillRR(c, friendsR, 20f * u, SpaceColors.CARD)
+    strokeRR(c, friendsR, 20f * u, SpaceColors.CYAN, 1.6f * u)
+    textL(c, "👥  " + tr("Play with Friends", "મિત્રો સાથે રમો"), friendsR.left + 18f * u, friendsR.centerY(), 16f * u, SpaceColors.TEXT, true)
+    textR(c, tr("Wi-Fi  ›", "Wi-Fi  ›"), friendsR.right - 18f * u, friendsR.centerY(), 12.5f * u, SpaceColors.CYAN, true)
+    addHit(friendsR) {
+        returnToSpace = null
+        roomOpen()
     }
-    y += 58f * u + 12f * u
+    y += bh + 12f * u
 
-    // rewarded diamond ladder strip
-    val lad = game.derived.getJSONObject("ladder")
-    val strip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 42f * u)
-    if (lad.getBoolean("canWatch")) {
-        button(c, strip, "▶ Watch ad  +${lad.getInt("nextReward")} 💎   (${lad.getInt("step") + 1}/3)", al(th.accent, 0.16f), th.text, true, 14f * u) {
-            cmd("request_ad", args("purpose" to "watch_diamonds"))
-        }
-    } else {
-        fillRR(c, strip, strip.height() / 2.6f, al(th.divider, 0.18f))
-        textC(c, "💎 ladder resets in ${minutesText(lad.getLong("cooldownMs"))}", strip.centerX(), strip.centerY(), 13f * u, th.muted, true)
+    // 4. Settings
+    val settingsR = RectF(cx - bw / 2f, y, cx + bw / 2f, y + bh)
+    fillRR(c, settingsR, 20f * u, SpaceColors.CARD)
+    strokeRR(c, settingsR, 20f * u, SpaceColors.BORDER, 1.4f * u)
+    textL(c, "⚙  " + tr("Settings", "સેટિંગ્સ"), settingsR.left + 18f * u, settingsR.centerY(), 16f * u, SpaceColors.TEXT, true)
+    textR(c, if (uiPrefs.isGujarati) "ગુજરાતી  ›" else "English  ›", settingsR.right - 18f * u, settingsR.centerY(), 12.5f * u, SpaceColors.MUTED, true)
+    addHit(settingsR) {
+        returnToSpace = null
+        ui = "settings"
     }
+    y += bh + 18f * u
+
+    // Compact utility strip (keeps Shop, Missions + rewards accessible without crowding the 4 hero buttons)
+    val gap = 10f * u
+    val iw = (bw - gap) / 2f
+    val shopR = RectF(cx - bw / 2f, y, cx - bw / 2f + iw, y + 40f * u)
+    val misR = RectF(shopR.right + gap, y, cx + bw / 2f, y + 40f * u)
+    fillRR(c, shopR, 14f * u, SpaceColors.CARD_SOFT); strokeRR(c, shopR, 14f * u, SpaceColors.BORDER, 1f * u)
+    textC(c, "🛍  " + tr("Shop", "શોપ"), shopR.centerX(), shopR.centerY(), 12.5f * u, SpaceColors.TEXT, true)
+    addHit(shopR) { returnToSpace = null; ui = "shop" }
+    fillRR(c, misR, 14f * u, SpaceColors.CARD_SOFT); strokeRR(c, misR, 14f * u, SpaceColors.BORDER, 1f * u)
+    textC(c, "🏅  " + tr("Missions", "મિશન"), misR.centerX(), misR.centerY(), 12.5f * u, SpaceColors.TEXT, true)
+    addHit(misR) { returnToSpace = null; ui = "missions" }
+    badge(c, misR.right - 8f * u, misR.top + 8f * u, claimableCount())
     y += 50f * u
-    val coinStrip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 36f * u)
-    button(c, coinStrip, "▶ Watch ad  +40 🪙", al(th.accent, 0.10f), th.text, true, 13f * u) {
-        cmd("request_ad", args("purpose" to "watch_coins"))
+
+    // Optional rewarded ad strips tucked softly at bottom
+    if (y + 38f * u < h - 18f * u) {
+        val lad = game.derived.getJSONObject("ladder")
+        val strip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 36f * u)
+        if (lad.getBoolean("canWatch")) {
+            button(c, strip, tr("▶ Watch ad  +${lad.getInt("nextReward")} 💎  (${lad.getInt("step") + 1}/3)", "▶ જાહેરાત જુઓ  +${lad.getInt("nextReward")} 💎  (${lad.getInt("step") + 1}/3)"), al(SpaceColors.CYAN, 0.14f), SpaceColors.CYAN, true, 11.5f * u) {
+                cmd("request_ad", args("purpose" to "watch_diamonds"))
+            }
+        } else {
+            fillRR(c, strip, 14f * u, al(Color.WHITE, 0.06f))
+            textC(c, tr("💎 resets in ${minutesText(lad.getLong("cooldownMs"))}", "💎 ${minutesText(lad.getLong("cooldownMs"))} માં ફરી શરૂ"), strip.centerX(), strip.centerY(), 11f * u, SpaceColors.MUTED, true)
+        }
+        y += 42f * u
+    }
+    if (y + 34f * u < h - 10f * u) {
+        val coinStrip = RectF(cx - bw / 2f, y, cx + bw / 2f, y + 32f * u)
+        button(c, coinStrip, tr("▶ Watch ad  +40 🪙", "▶ જાહેરાત જુઓ  +40 🪙"), al(SpaceColors.GOLD, 0.12f), SpaceColors.GOLD, true, 11f * u) {
+            cmd("request_ad", args("purpose" to "watch_coins"))
+        }
     }
 
-    if (y + 36f * u < h - 24f * u) textC(c, "BEST  " + fmt(prof.getLong("bestZenScore")), cx, h - 12f * u, 12f * u, th.muted, true)
     if (dailyPick) drawDailyPicker(c)
 }
 
@@ -166,10 +180,10 @@ fun GameView.drawTitle(c: Canvas) {
 
 fun GameView.toggleRow(c: Canvas, y: Float, label: String, on: Boolean, onTap: () -> Unit) {
     val th = theme
-    val r = RectF(16f * u, y, w - 16f * u, y + 52f * u)
+    val r = RectF(16f * u, y, w - 16f * u, y + 50f * u)
     fillRR(c, r, 14f * u, th.surfaceBg)
     strokeRR(c, r, 14f * u, th.surfaceBorder, 1.2f * u)
-    textL(c, label, r.left + 16f * u, r.centerY(), 15f * u, th.text, true)
+    textL(c, ellipsize(label, 14f * u, r.width() - 92f * u), r.left + 16f * u, r.centerY(), 14f * u, th.text, true)
     val sw = RectF(r.right - 64f * u, r.centerY() - 15f * u, r.right - 14f * u, r.centerY() + 15f * u)
     fillRR(c, sw, 15f * u, if (on) th.accent else al(th.divider, 0.4f))
     circle(c, if (on) sw.right - 15f * u else sw.left + 15f * u, sw.centerY(), 11f * u, Color.WHITE)
@@ -182,52 +196,107 @@ fun GameView.patch(key: String, value: Any) {
 
 fun GameView.drawSettings(c: Canvas) {
     val th = theme
-    val top = drawHeader(c, "Settings")
+    val top = drawHeader(c, tr("Settings", "સેટિંગ્સ"))
     val s = prof.getJSONObject("settings")
-    var y = top + 8f * u
-    toggleRow(c, y, "Sound effects", prof.optBoolean("soundEnabled", true)) { patch("soundEnabled", !prof.optBoolean("soundEnabled", true)) }
+    val vp = RectF(0f, top, w, h)
+    beginScroll(c, "settings", vp, 760f * u)
+    var y = top + 6f * u
+
+    // Language selector (Default: English; switchable to Gujarati here!)
+    val lr = RectF(16f * u, y, w - 16f * u, y + 54f * u)
+    fillRR(c, lr, 14f * u, th.surfaceBg); strokeRR(c, lr, 14f * u, th.accent, 1.6f * u)
+    textL(c, tr("Language", "ભાષા"), lr.left + 16f * u, lr.centerY(), 14.5f * u, th.text, true)
+    val enR = RectF(lr.right - 172f * u, lr.top + 8f * u, lr.right - 92f * u, lr.bottom - 8f * u)
+    val guR = RectF(lr.right - 86f * u, lr.top + 8f * u, lr.right - 8f * u, lr.bottom - 8f * u)
+    button(c, enR, "English", if (!uiPrefs.isGujarati) th.accent else al(th.divider, 0.25f), if (!uiPrefs.isGujarati) th.accentText else th.text, true, 12f * u) {
+        uiPrefs.isGujarati = false
+        syncRunnerLang()
+    }
+    button(c, guR, "ગુજરાતી", if (uiPrefs.isGujarati) th.accent else al(th.divider, 0.25f), if (uiPrefs.isGujarati) th.accentText else th.text, true, 12f * u) {
+        uiPrefs.isGujarati = true
+        syncRunnerLang()
+    }
     y += 62f * u
-    toggleRow(c, y, "Haptic feedback", s.optBoolean("hapticsEnabled", true)) { patch("hapticsEnabled", !s.optBoolean("hapticsEnabled", true)) }
-    y += 62f * u
-    toggleRow(c, y, "Reduced motion", s.optBoolean("reducedMotion", false)) { patch("reducedMotion", !s.optBoolean("reducedMotion", false)) }
-    y += 62f * u
-    toggleRow(c, y, "Text callouts", s.optBoolean("textCalloutsEnabled", true)) { patch("textCalloutsEnabled", !s.optBoolean("textCalloutsEnabled", true)) }
-    y += 62f * u
+
+    toggleRow(c, y, tr("Sound effects", "અવાજ ઇફેક્ટ્સ"), prof.optBoolean("soundEnabled", true)) { patch("soundEnabled", !prof.optBoolean("soundEnabled", true)) }
+    y += 58f * u
+    toggleRow(c, y, tr("Haptic feedback", "વાઇબ્રેશન"), s.optBoolean("hapticsEnabled", true)) { patch("hapticsEnabled", !s.optBoolean("hapticsEnabled", true)) }
+    y += 58f * u
+    toggleRow(c, y, tr("Reduced motion", "ઓછું એનિમેશન"), s.optBoolean("reducedMotion", false)) { patch("reducedMotion", !s.optBoolean("reducedMotion", false)) }
+    y += 58f * u
+    toggleRow(c, y, tr("Text callouts", "ટેક્સ્ટ સંદેશ"), s.optBoolean("textCalloutsEnabled", true)) { patch("textCalloutsEnabled", !s.optBoolean("textCalloutsEnabled", true)) }
+    y += 58f * u
+
+    // 3D Space Hub Graphics Quality
+    val qNames = arrayOf(tr("Low", "ઓછી"), tr("Balanced", "સંતુલિત"), tr("High", "ઊંચી"))
+    val qr = RectF(16f * u, y, w - 16f * u, y + 50f * u)
+    fillRR(c, qr, 14f * u, th.surfaceBg); strokeRR(c, qr, 14f * u, th.surfaceBorder, 1.2f * u)
+    textL(c, tr("3D Space quality", "3D અવકાશ ક્વોલિટી"), qr.left + 16f * u, qr.centerY(), 14f * u, th.text, true)
+    textR(c, qNames[uiPrefs.spaceQuality] + "  ›", qr.right - 16f * u, qr.centerY(), 13.5f * u, th.accent, true)
+    addHit(qr) { uiPrefs.spaceQuality = (uiPrefs.spaceQuality + 1) % 3 }
+    y += 58f * u
 
     // presentation style cycle
     val styles = arrayOf("calm", "balanced", "arcade")
     val cur = s.optString("presentationStyle", "balanced")
-    val r = RectF(16f * u, y, w - 16f * u, y + 52f * u)
+    val r = RectF(16f * u, y, w - 16f * u, y + 50f * u)
     fillRR(c, r, 14f * u, th.surfaceBg); strokeRR(c, r, 14f * u, th.surfaceBorder, 1.2f * u)
-    textL(c, "Presentation style", r.left + 16f * u, r.centerY(), 15f * u, th.text, true)
-    textR(c, cur.uppercase() + "  ›", r.right - 16f * u, r.centerY(), 14f * u, th.accent, true)
+    textL(c, tr("Presentation style", "રજૂઆત સ્ટાઇલ"), r.left + 16f * u, r.centerY(), 14f * u, th.text, true)
+    textR(c, cur.uppercase() + "  ›", r.right - 16f * u, r.centerY(), 13f * u, th.accent, true)
     addHit(r) { patch("presentationStyle", styles[(styles.indexOf(cur) + 1) % styles.size]) }
-    y += 62f * u
+    y += 58f * u
 
     // master volume
-    val vr = RectF(16f * u, y, w - 16f * u, y + 52f * u)
+    val vr = RectF(16f * u, y, w - 16f * u, y + 50f * u)
     fillRR(c, vr, 14f * u, th.surfaceBg); strokeRR(c, vr, 14f * u, th.surfaceBorder, 1.2f * u)
     val vol = s.optDouble("masterVolume", 0.85)
-    textL(c, "Volume  ${(vol * 100).toInt()}%", vr.left + 16f * u, vr.centerY(), 15f * u, th.text, true)
-    val minus = RectF(vr.right - 104f * u, vr.top + 8f * u, vr.right - 58f * u, vr.bottom - 8f * u)
-    val plus = RectF(vr.right - 52f * u, vr.top + 8f * u, vr.right - 8f * u, vr.bottom - 8f * u)
+    textL(c, tr("Volume  ${(vol * 100).toInt()}%", "અવાજ  ${(vol * 100).toInt()}%"), vr.left + 16f * u, vr.centerY(), 14f * u, th.text, true)
+    val minus = RectF(vr.right - 104f * u, vr.top + 7f * u, vr.right - 58f * u, vr.bottom - 7f * u)
+    val plus = RectF(vr.right - 52f * u, vr.top + 7f * u, vr.right - 8f * u, vr.bottom - 7f * u)
     button(c, minus, "–", th.accent, th.accentText, true, 20f * u) { patch("masterVolume", max(0.0, vol - 0.1)) }
     button(c, plus, "+", th.accent, th.accentText, true, 20f * u) { patch("masterVolume", min(1.0, vol + 0.1)) }
-    y += 70f * u
+    y += 62f * u
+
+    // Age & Privacy / Terms links
+    val ar = RectF(16f * u, y, w - 16f * u, y + 50f * u)
+    fillRR(c, ar, 14f * u, th.surfaceBg); strokeRR(c, ar, 14f * u, th.surfaceBorder, 1.2f * u)
+    textL(c, tr("Age: ${uiPrefs.userAge} years (${uiPrefs.ageGroup()})", "ઉંમર: ${uiPrefs.userAge} વર્ષ (${uiPrefs.ageGroup()})"), ar.left + 16f * u, ar.centerY(), 13.5f * u, th.text, true)
+    textR(c, tr("Edit  ›", "બદલો  ›"), ar.right - 16f * u, ar.centerY(), 12.5f * u, th.accent, true)
+    addHit(ar) {
+        onboarding.ageDraft = uiPrefs.userAge
+        onboarding.agreed = uiPrefs.consentAccepted
+        ui = "onboarding"
+    }
+    y += 58f * u
+
+    val gap = 8f * u
+    val lw = (w - 32f * u - gap) / 2f
+    button(c, RectF(16f * u, y, 16f * u + lw, y + 42f * u), tr("Privacy Policy ↗", "પ્રાઇવસી પોલિસી ↗"), al(th.accent, 0.16f), th.text, true, 12.5f * u) {
+        openExternalUrl(SoraLinks.PRIVACY)
+    }
+    button(c, RectF(16f * u + lw + gap, y, w - 16f * u, y + 42f * u), tr("Terms & Pages ↗", "શરતો અને પેજ ↗"), al(th.accent, 0.16f), th.text, true, 12.5f * u) {
+        openExternalUrl(SoraLinks.TERMS_AND_HUB)
+    }
+    y += 50f * u
+
+    button(c, RectF(16f * u, y, w - 16f * u, y + 40f * u), tr("Security & Local Network Guide ↗", "સુરક્ષા અને લોકલ નેટવર્ક માહિતી ↗"), al(th.divider, 0.22f), th.text, true, 12f * u) {
+        openExternalUrl(SoraLinks.SECURITY)
+    }
+    y += 50f * u
 
     if (ads?.privacyOptionsRequired == true) {
-        button(c, RectF(16f * u, y, w - 16f * u, y + 48f * u), "Ad privacy choices", al(th.divider, 0.25f), th.text, true, 14f * u) { ads?.showPrivacyOptions() }
-        y += 60f * u
+        button(c, RectF(16f * u, y, w - 16f * u, y + 44f * u), tr("Ad privacy choices", "જાહેરાત પ્રાઇવસી પસંદગી"), al(th.divider, 0.25f), th.text, true, 13.5f * u) { ads?.showPrivacyOptions() }
+        y += 54f * u
     }
 
-    val adNote = if (BuildConfig.DEBUG) "Debug build: Google TEST ads only." else "Ads by Google AdMob."
-    val note = "$adNote\nProgress is stored only on this device."
-    var ly = y
+    val adNote = if (BuildConfig.DEBUG) tr("Debug build: Google TEST ads only.", "ડીબગ બિલ્ડ: ફક્ત Google TEST જાહેરાતો.") else tr("Ads by Google AdMob.", "Google AdMob દ્વારા જાહેરાતો.")
+    val note = "$adNote\n" + tr("Progress is stored only on this device.", "પ્રોગ્રેસ ફક્ત તમારા ફોનમાં જ સેવ થાય છે.")
     for (line in note.split("\n")) {
-        textC(c, line, w / 2f, ly, fit(line, 11.5f * u, w - 32f * u), th.muted)
-        ly += 18f * u
+        textC(c, line, w / 2f, y + 6f * u, fit(line, 11.5f * u, w - 32f * u), th.muted)
+        y += 18f * u
     }
-    textC(c, "Sora Stone ${BuildConfig.VERSION_NAME} · Rust core · Kotlin UI", w / 2f, h - 22f * u, 11f * u, th.muted)
+    textC(c, "Sora Stone ${BuildConfig.VERSION_NAME} · Rust core · Kotlin UI", w / 2f, y + 12f * u, 11f * u, th.muted)
+    endScroll(c)
 }
 
 // ============================================================================ tile drawing (shared)

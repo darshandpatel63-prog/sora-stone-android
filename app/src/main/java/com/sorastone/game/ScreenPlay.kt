@@ -31,7 +31,7 @@ fun GameView.cellRect(row: Int, col: Int, out: RectF) {
 fun GameView.drawPlay(c: Canvas) {
     val th = theme
     val r = run
-    if (r == null) { ui = "title"; return }
+    if (r == null) { goHome(); return }
     drawBackdrop(c)
     val pad = 12f * u
 
@@ -39,7 +39,7 @@ fun GameView.drawPlay(c: Canvas) {
     val back = RectF(pad, 10f * u, pad + 40f * u, 50f * u)
     fillRR(c, back, 13f * u, th.surfaceBg); strokeRR(c, back, 13f * u, th.surfaceBorder, 1.2f * u)
     textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 28f * u, th.text, true)
-    addHit(back) { cmd("goto_title"); ui = "title" }
+    addHit(back) { cmd("goto_title"); goHome() }
     drawWalletAt(c, w - pad, 30f * u)
 
     textC(c, fmt(r.score), w / 2f, 78f * u, fit(fmt(r.score), 34f * u, w - 40f * u, true), th.text, true)

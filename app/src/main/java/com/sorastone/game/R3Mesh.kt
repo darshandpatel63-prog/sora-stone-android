@@ -41,7 +41,8 @@ object M4 {
         var fx = cx - ex; var fy = cy - ey; var fz = cz - ez
         val fl = sqrt(fx * fx + fy * fy + fz * fz); fx /= fl; fy /= fl; fz /= fl
         var sx = -fz; var sz = fx // f x up
-        val sl = max(1e-5f, sqrt(sx * sx + sz * sz)); sx /= sl; sz /= sl
+        val rawSl = sqrt(sx * sx + sz * sz)
+        if (rawSl < 1e-4f) { sx = 1f; sz = 0f } else { sx /= rawSl; sz /= rawSl }
         val ux = -sz * fy; val uy = sz * fx - sx * fz; val uz = sx * fy
         val o = identity()
         o[0] = sx; o[4] = 0f; o[8] = sz
@@ -380,6 +381,7 @@ object R3Lib {
         // ---- rides (under the hero's feet)
         m["board"] = mesh { box(0f, 0f, 0f, 0.7f, 0.09f, 1.7f, W); tube(0f, 0f, -0.85f, 0f, 0.12f, -1.15f, 0.3f, 0.05f, 6, W) }
         m["raft"] = mesh { for (i in -2..2) tube(i * 0.3f, 0f, -0.9f, i * 0.3f, 0f, 0.9f, 0.15f, 0.15f, 7, W) }
+        SpaceMeshes.addInto(m)
         return m
     }
 }

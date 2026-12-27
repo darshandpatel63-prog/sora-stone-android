@@ -60,7 +60,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = Color.parseColor("#F4F1EA")
+        window.statusBarColor = Color.parseColor("#060A16")
         game = Game(this)
         view = GameView(this, game, sfx)
         root = FrameLayout(this)
@@ -76,14 +76,16 @@ class MainActivity : Activity() {
     /** Android 15+ draws apps behind the system bars when targetSdk >= 35, so pad the whole UI. */
     private fun keepClearOfSystemBars() {
         if (Build.VERSION.SDK_INT < 35) return
-        root.setBackgroundColor(Color.parseColor("#F4F1EA"))
+        root.setBackgroundColor(Color.parseColor("#060A16"))
         root.setOnApplyWindowInsetsListener { v, insets ->
             val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             v.setPadding(i.left, i.top, i.right, i.bottom)
             WindowInsets.CONSUMED
         }
-        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(light, light)
+        window.insetsController?.setSystemBarsAppearance(
+            0,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        )
         root.requestApplyInsets()
     }
 

@@ -591,7 +591,7 @@ private fun GameView.drawNmSettings(c: Canvas, th: NmTheme, st: JSONObject, card
 fun GameView.exitNm() {
     nm.reset()
     cmd("goto_title")
-    ui = "title"
+    goHome()
 }
 
 private fun nmAdjacent(a: Int, b: Int, cols: Int): Boolean =

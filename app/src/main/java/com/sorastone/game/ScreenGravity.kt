@@ -136,7 +136,7 @@ fun GameView.gravBack(): Boolean {
         g.paused = !g.paused
         return true
     }
-    ui = "hub"
+    goHome()
     return true
 }
 

@@ -92,7 +92,7 @@ private fun GameView.rcat(): JSONObject? = game.xcat.optJSONObject("runner")
 private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 private fun GameView.biomeName(i: Int): String = rcat()?.optJSONArray("biomes")?.optJSONObject(i)?.optString("name").orEmpty()
 
-private fun GameView.gu(): Boolean = (rsave()?.optInt("lang") ?: 0) == 0
+private fun GameView.gu(): Boolean = uiPrefs.isGujarati
 private fun JSONObject?.ids(key: String): Set<String> {
     val a = this?.optJSONArray(key) ?: return emptySet()
     return (0 until a.length()).map { a.getString(it) }.toSet()
@@ -183,7 +183,7 @@ fun GameView.runnerBack(): Boolean {
         g.paused = !g.paused
         return true
     }
-    ui = "title"
+    goHome()
     return true
 }
 
@@ -362,7 +362,7 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
     val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
     panel(c, back, 14f * u)
     textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, Color.WHITE, true)
-    addHit(back) { ui = "title" }
+    addHit(back) { goHome() }
     drawWalletAt(c, w - 12f * u, 32f * u)
     glow(c, "SORA RUNNER", w / 2f, 80f * u, fit("SORA RUNNER", 36f * u, w - 40f * u, true), Color.WHITE)
     glow(c, "3 D   C H A S E", w / 2f, 108f * u, 13f * u, RN_GOLD)
@@ -500,7 +500,7 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
             val lh = s.optBoolean("left_hand")
             chip(c, RectF(l, y, r, y + 40f * u), "Left-handed buttons: " + if (lh) "ON" else "OFF", lh) { xcmd("rn_settings", args("left" to !lh)) }
             y += 48f * u
-            chip(c, RectF(l, y, r, y + 40f * u), "Lesson language: " + if (gu()) "ગુજરાતી" else "English", false) { xcmd("rn_settings", args("lang" to if (gu()) 1 else 0)) }
+            chip(c, RectF(l, y, r, y + 40f * u), "Lesson language: " + if (gu()) "ગુજરાતી" else "English", false) { uiPrefs.isGujarati = !gu(); xcmd("rn_settings", args("lang" to if (uiPrefs.isGujarati) 0 else 1)) }
         }
     }
     endScroll(c)
@@ -538,7 +538,7 @@ private fun GameView.runnerWelcome(c: Canvas) {
     y += 58f * u
     button(c, RectF(card.left + 16f * u, y, card.right - 16f * u, y + 40f * u), if (gu) "હમણાં નહીં" else "Skip", 0xFF2B3A5E.toInt(), Color.WHITE, true, 13.5f * u) { xcmd("rn_settings", args("tutorial_done" to true)) }
     y += 48f * u
-    chip(c, RectF(card.left + 60f * u, y, card.right - 60f * u, y + 30f * u), if (gu) "English" else "ગુજરાતી", false, 12f * u) { xcmd("rn_settings", args("lang" to if (gu) 1 else 0)) }
+    chip(c, RectF(card.left + 60f * u, y, card.right - 60f * u, y + 30f * u), if (gu) "English" else "ગુજરાતી", false, 12f * u) { uiPrefs.isGujarati = !gu; xcmd("rn_settings", args("lang" to if (uiPrefs.isGujarati) 0 else 1)) }
 }
 
 private fun GameView.wrapLines(text: String, size: Float, maxW: Float): List<String> {

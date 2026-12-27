@@ -315,7 +315,7 @@ fun GameView.bottleBack(): Boolean {
         b.paused = !b.paused
         return true
     }
-    ui = "hub"
+    goHome()
     return true
 }
 
