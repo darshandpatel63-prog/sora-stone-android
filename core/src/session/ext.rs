@@ -772,12 +772,11 @@ impl Session {
                     .get("limit_sec")
                     .and_then(|x| x.as_f64())
                     .or(Some(st.match_time as f64));
-                let kill_target = args
-                    .get("kill_target")
-                    .and_then(|x| x.as_u64())
-                    .map(|v| v as u32)
-                    .filter(|&v| v > 0)
-                    .or_else(|| if st.kill_limit > 0 { Some(st.kill_limit as u32) } else { None });
+                // 0 from the room host means "Auto"; only a missing value uses the solo setting
+                let kill_target = match args.get("kill_target").and_then(|x| x.as_u64()) {
+                    Some(v) => (v > 0).then_some(v as u32),
+                    None => (st.kill_limit > 0).then_some(st.kill_limit as u32),
+                };
                 let cfg = CConfig {
                     mode: CMode::parse(if kind == "ffa" { "ffa" } else { "tdm" }),
                     map: args

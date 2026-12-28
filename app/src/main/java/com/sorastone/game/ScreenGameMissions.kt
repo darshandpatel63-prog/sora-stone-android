@@ -65,12 +65,12 @@ fun GameView.drawGameMissions(c: Canvas, viewport: RectF) {
     val bw = (w - 24f * u - 8f * u) / 2f
     val b1 = RectF(12f * u, y, 12f * u + bw, y + 38f * u)
     val nSel = sel.optInt("claimable")
-    button(c, b1, "Collect · ${sel.getString("name")}" + if (nSel > 0) " ($nSel)" else "", SpaceColors.GOLD, SpaceColors.GOLD_DARK, nSel > 0, 11.5f * u) {
+    button(c, b1, tr("Collect", "મેળવો") + " · ${sel.getString("name")}" + if (nSel > 0) " ($nSel)" else "", SpaceColors.GOLD, SpaceColors.GOLD_DARK, nSel > 0, 11.5f * u) {
         xcmd("gm_claim", args("game" to selId))
     }
     val b2 = RectF(b1.right + 8f * u, y, w - 12f * u, y + 38f * u)
     val nAll = gm.optInt("claimableAll")
-    button(c, b2, "Collect ALL" + if (nAll > 0) " ($nAll)" else "", SpaceColors.BTN_IDLE, SpaceColors.CYAN, nAll > 0, 11.5f * u) {
+    button(c, b2, tr("Collect ALL", "બધું મેળવો") + if (nAll > 0) " ($nAll)" else "", SpaceColors.BTN_IDLE, SpaceColors.CYAN, nAll > 0, 11.5f * u) {
         xcmd("gm_claim", args("game" to "all"))
     }
     y += 46f * u

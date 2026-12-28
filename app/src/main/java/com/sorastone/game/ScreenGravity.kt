@@ -223,10 +223,7 @@ private fun GameView.gravMenu(c: Canvas) {
     textC(c, "Best score", pad + cw * 0.25f, sr.top + 42f * u, 11f * u, th.muted)
     textC(c, fmt(gs?.optLong("best_dist") ?: 0L) + " m", pad + cw * 0.75f, sr.top + 22f * u, 20f * u, th.text, true)
     textC(c, "Best distance", pad + cw * 0.75f, sr.top + 42f * u, 11f * u, th.muted)
-    val runCap = cat?.optInt("runCap", 30) ?: 30
-    val dayCap = cat?.optInt("dailyCap", 120) ?: 120
-    val paid = if (gs != null && gs.optString("paid_date") == game.dateKey()) gs.optInt("paid_today") else 0
-    val hint = if (g.mode == "practice") "Practice pays no coins." else "🪙 Pays up to $runCap per run · $dayCap per day (${max(0, dayCap - paid)} left today)"
+    val hint = if (g.mode == "practice") "Practice pays no coins." else tr("🪙 Every coin you collect goes to your wallet", "🪙 ભેગા કરેલા બધા સિક્કા wallet માં જમા થાય છે")
     textC(c, hint, sr.centerX(), sr.bottom - 20f * u, fit(hint, 12f * u, cw - 20f * u), th.muted)
     y = sr.bottom + 12f * u
 

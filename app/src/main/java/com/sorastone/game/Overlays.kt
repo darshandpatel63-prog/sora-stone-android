@@ -4,35 +4,35 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 
-fun adCopy(p: String): Pair<String, String> = when {
-    p == "revive" -> "Second Breath" to "Clears the centre 3×3 and deals a fresh playable tray"
-    p == "bomb" -> "+1 Bomb charge 💣" to "Blast a 3×3 area"
-    p == "lightning" -> "+1 Lightning charge ⚡" to "Clear a full row or column"
-    p == "prism" -> "+1 Rainbow Prism 🌈" to "Detonate a 9-cell star"
-    p == "hammer" -> "+1 Stone Hammer 🔨" to "Shatter a single stone"
-    p == "undo" -> "Extra Undo ↶" to "Take back your last move"
-    p == "hint" -> "Extra Hint 💡" to "Highlights the best move"
-    p == "refresh" -> "Fresh tray 🔄" to "Deal a new set of three pieces"
-    p == "watch_diamonds" -> "Diamond ladder 💎" to "Earn diamonds (10 → 30 → 50)"
-    p == "watch_coins" -> "Bonus coins 🪙" to "+40 coins"
-    p == "double_run_rewards" -> "2× run rewards" to "Doubles this run's coins & diamonds"
-    p == "nm_swap2" -> "Swap tool ⇄" to "Swap two touching tiles"
-    p == "nm_swap4" -> "Swap-4 tool ✣" to "Swap two pairs of tiles anywhere"
-    p == "nm_undo" -> "Extra Undo ↶" to "Take back your last merge"
-    p == "nm_hint" -> "Extra Hint 💡" to "Highlights a good group to trace"
-    p == "nm_shuffle" -> "Shuffle 🔀" to "Rearranges the tiles so new groups appear"
-    p == "nm_remove" -> "Remove tool 🔨" to "Remove any single tile"
-    p == "nm_bomb" -> "Bomb 💣" to "Blast a 3×3 area"
-    p == "af_revive" -> "Second Wind 🐦" to "Keep flying from where you crashed"
-    p == "af_double" -> "2× wallet reward" to "Doubles this run's coin reward (daily cap applies)"
-    p == "rn_revive" -> "Second Chance 🏃" to "Continue your run once"
-    p == "gf_revive" -> "Second Chance 🌀" to "Continue your Gravity Flip run once"
-    p == "2048_undo" -> "Extra Undo ↶" to "Take back your last 2048 move"
-    p == "2048_hint" -> "Extra Hint 💡" to "Shows a good swipe direction"
-    p == "2048_revive" -> "Extra Life ❤️" to "Clears the smallest tiles so you can keep going"
-    p.startsWith("double_task:") -> "2× mission reward" to "Doubles the reward you are claiming"
-    p.startsWith("trial:") -> "Free trial" to "Use this item free for 24–48 hours"
-    else -> "Reward" to "Watch to earn your reward"
+fun adCopy(p: String, g: Boolean = false): Pair<String, String> = when {
+    p == "revive" -> (if (g) "બીજી તક" else "Second Breath") to (if (g) "વચ્ચેનો 3×3 ભાગ સાફ થશે અને નવા ટુકડા મળશે" else "Clears the centre 3×3 and deals a fresh playable tray")
+    p == "bomb" -> (if (g) "+1 બોમ્બ 💣" else "+1 Bomb charge 💣") to (if (g) "3×3 ભાગ ઉડાવો" else "Blast a 3×3 area")
+    p == "lightning" -> (if (g) "+1 વીજળી ⚡" else "+1 Lightning charge ⚡") to (if (g) "આખી હાર કે સ્તંભ સાફ કરો" else "Clear a full row or column")
+    p == "prism" -> (if (g) "+1 પ્રિઝમ 🌈" else "+1 Rainbow Prism 🌈") to (if (g) "9 ખાનાનો તારો ફોડો" else "Detonate a 9-cell star")
+    p == "hammer" -> (if (g) "+1 હથોડો 🔨" else "+1 Stone Hammer 🔨") to (if (g) "એક પથ્થર તોડો" else "Shatter a single stone")
+    p == "undo" -> (if (g) "વધારાનું Undo ↶" else "Extra Undo ↶") to (if (g) "છેલ્લી ચાલ પાછી લો" else "Take back your last move")
+    p == "hint" -> (if (g) "વધારાનો સંકેત 💡" else "Extra Hint 💡") to (if (g) "સૌથી સારી ચાલ બતાવે છે" else "Highlights the best move")
+    p == "refresh" -> (if (g) "નવા ટુકડા 🔄" else "Fresh tray 🔄") to (if (g) "ત્રણ નવા ટુકડા મેળવો" else "Deal a new set of three pieces")
+    p == "watch_diamonds" -> (if (g) "ડાયમંડ ઈનામ 💎" else "Diamond ladder 💎") to (if (g) "ડાયમંડ કમાઓ (10 → 30 → 50)" else "Earn diamonds (10 → 30 → 50)")
+    p == "watch_coins" -> (if (g) "બોનસ સિક્કા 🪙" else "Bonus coins 🪙") to (if (g) "+40 સિક્કા" else "+40 coins")
+    p == "double_run_rewards" -> (if (g) "2× ઈનામ" else "2× run rewards") to (if (g) "આ run ના સિક્કા અને ડાયમંડ બમણા" else "Doubles this run's coins & diamonds")
+    p == "nm_swap2" -> (if (g) "અદલાબદલી ⇄" else "Swap tool ⇄") to (if (g) "અડીને આવેલી બે tile બદલો" else "Swap two touching tiles")
+    p == "nm_swap4" -> (if (g) "4 ની અદલાબદલી ✣" else "Swap-4 tool ✣") to (if (g) "ગમે તે બે જોડી બદલો" else "Swap two pairs of tiles anywhere")
+    p == "nm_undo" -> (if (g) "વધારાનું Undo ↶" else "Extra Undo ↶") to (if (g) "છેલ્લું merge પાછું લો" else "Take back your last merge")
+    p == "nm_hint" -> (if (g) "વધારાનો સંકેત 💡" else "Extra Hint 💡") to (if (g) "સારું ગ્રૂપ બતાવે છે" else "Highlights a good group to trace")
+    p == "nm_shuffle" -> (if (g) "ભેળવો 🔀" else "Shuffle 🔀") to (if (g) "tile ની નવી ગોઠવણ" else "Rearranges the tiles so new groups appear")
+    p == "nm_remove" -> (if (g) "કાઢવાનું ટૂલ 🔨" else "Remove tool 🔨") to (if (g) "કોઈ એક tile કાઢો" else "Remove any single tile")
+    p == "nm_bomb" -> (if (g) "બોમ્બ 💣" else "Bomb 💣") to (if (g) "3×3 ભાગ ઉડાવો" else "Blast a 3×3 area")
+    p == "af_revive" -> (if (g) "બીજી તક 🐦" else "Second Wind 🐦") to (if (g) "જ્યાં અથડાયા ત્યાંથી ઊડો" else "Keep flying from where you crashed")
+    p == "af_double" -> (if (g) "2× wallet ઈનામ" else "2× wallet reward") to (if (g) "આ run ના સિક્કા બમણા" else "Doubles this run's coin reward")
+    p == "rn_revive" -> (if (g) "બીજી તક 🏃" else "Second Chance 🏃") to (if (g) "run એક વાર ચાલુ રાખો" else "Continue your run once")
+    p == "gf_revive" -> (if (g) "બીજી તક 🌀" else "Second Chance 🌀") to (if (g) "Gravity Flip run એક વાર ચાલુ રાખો" else "Continue your Gravity Flip run once")
+    p == "2048_undo" -> (if (g) "વધારાનું Undo ↶" else "Extra Undo ↶") to (if (g) "છેલ્લી 2048 ચાલ પાછી લો" else "Take back your last 2048 move")
+    p == "2048_hint" -> (if (g) "વધારાનો સંકેત 💡" else "Extra Hint 💡") to (if (g) "સારી swipe દિશા બતાવે છે" else "Shows a good swipe direction")
+    p == "2048_revive" -> (if (g) "વધારાનું જીવન ❤️" else "Extra Life ❤️") to (if (g) "નાની tile સાફ થશે, રમત ચાલુ રાખો" else "Clears the smallest tiles so you can keep going")
+    p.startsWith("double_task:") -> (if (g) "2× મિશન ઈનામ" else "2× mission reward") to (if (g) "તમે લઈ રહ્યા છો તે ઈનામ બમણું થશે" else "Doubles the reward you are claiming")
+    p.startsWith("trial:") -> (if (g) "મફત અજમાયશ" else "Free trial") to (if (g) "આ વસ્તુ 24–48 કલાક મફત વાપરો" else "Use this item free for 24–48 hours")
+    else -> (if (g) "ઈનામ" else "Reward") to (if (g) "ઈનામ મેળવવા જુઓ" else "Watch to earn your reward")
 }
 
 fun GameView.closeRewarded(message: String? = null) {
@@ -66,8 +66,9 @@ fun GameView.drawOverlays(c: Canvas) {
             fillRR(c, card, 24f * u, 0xFA0E1730.toInt()); strokeRR(c, card, 24f * u, SpaceColors.GOLD, 2f * u)
             textC(c, tr("No moves left", "હવે કોઈ ચાલ નથી"), card.centerX(), card.top + 38f * u, 24f * u, SpaceColors.TEXT, true)
             textC(c, tr("Take a Second Breath?", "બીજી તક લેશો?"), card.centerX(), card.top + 72f * u, 15f * u, SpaceColors.CYAN, true)
-            textC(c, "Clears the centre 3×3 and deals a fresh tray", card.centerX(), card.top + 98f * u, fit("Clears the centre 3×3 and deals a fresh tray", 12f * u, card.width() - 24f * u), SpaceColors.MUTED)
-            button(c, RectF(card.left + 20f * u, card.top + 128f * u, card.right - 20f * u, card.top + 182f * u), "▶  Watch ad · Revive", SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 16f * u) { cmd("request_ad", args("purpose" to "revive")) }
+            val why = tr("Clears the centre 3×3 and deals a fresh tray", "વચ્ચેનો 3×3 ભાગ સાફ થશે અને નવા ટુકડા મળશે")
+            textC(c, why, card.centerX(), card.top + 98f * u, fit(why, 12f * u, card.width() - 24f * u), SpaceColors.MUTED)
+            button(c, RectF(card.left + 20f * u, card.top + 128f * u, card.right - 20f * u, card.top + 182f * u), tr("▶  Watch ad · Revive", "▶  જાહેરાત જુઓ · ફરી રમો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 16f * u) { cmd("request_ad", args("purpose" to "revive")) }
             button(c, RectF(card.left + 20f * u, card.top + 192f * u, card.right - 20f * u, card.top + 236f * u), tr("No thanks", "ના, આભાર"), SpaceColors.BTN_IDLE, SpaceColors.TEXT, true, 14f * u) { cmd("revive_decline") }
         } else if (uiScreen == "gameover") {
             drawGameOver(c)
@@ -103,7 +104,7 @@ fun GameView.drawOverlays(c: Canvas) {
         dim(c, 0.86f)
         val card = RectF(24f * u, h * 0.2f, w - 24f * u, h * 0.2f + 350f * u)
         fillRR(c, card, 24f * u, 0xFA0E1730.toInt()); strokeRR(c, card, 24f * u, SpaceColors.BORDER, 1.5f * u)
-        val (title, desc) = adCopy(offerP)
+        val (title, desc) = adCopy(offerP, uiPrefs.isGujarati)
         textC(c, "Out of free uses", card.centerX(), card.top + 34f * u, 13f * u, SpaceColors.MUTED, true)
         textC(c, title, card.centerX(), card.top + 70f * u, fit(title, 22f * u, card.width() - 24f * u, true), SpaceColors.TEXT, true)
         textC(c, desc, card.centerX(), card.top + 98f * u, fit(desc, 12.5f * u, card.width() - 24f * u), SpaceColors.MUTED)
@@ -125,14 +126,14 @@ fun GameView.drawOverlays(c: Canvas) {
     if (p != null) {
         hits.clear()
         dim(c, 0.84f)
-        val (title, desc) = adCopy(p)
+        val (title, desc) = adCopy(p, uiPrefs.isGujarati)
         val card = RectF(24f * u, h * 0.25f, w - 24f * u, h * 0.25f + 210f * u)
         fillRR(c, card, 24f * u, 0xFA0E1730.toInt()); strokeRR(c, card, 24f * u, SpaceColors.CYAN, 1.5f * u)
         textC(c, title, card.centerX(), card.top + 42f * u, fit(title, 20f * u, card.width() - 24f * u, true), SpaceColors.TEXT, true)
         textC(c, desc, card.centerX(), card.top + 72f * u, fit(desc, 12.5f * u, card.width() - 24f * u), SpaceColors.MUTED)
         val b = RectF(card.left + 24f * u, card.top + 132f * u, card.right - 24f * u, card.top + 180f * u)
         if (adStage == 2) {
-            button(c, b, "🎁  Claim reward", SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 16f * u) { claimReward() }
+            button(c, b, tr("🎁  Claim reward", "🎁  ઈનામ લો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 16f * u) { claimReward() }
         } else {
             textC(c, tr("Loading ad…", "જાહેરાત લોડ થાય છે…"), card.centerX(), card.top + 106f * u, 14f * u, SpaceColors.CYAN, true)
             button(c, b, tr("Cancel", "રદ કરો"), SpaceColors.BTN_IDLE, SpaceColors.TEXT, true, 14f * u) { closeRewarded() }
@@ -184,7 +185,7 @@ private fun GameView.drawGameOver(c: Canvas) {
     val mode = s.getString("mode")
     var by = card.top + 310f * u
     if (!r.doubleClaimed) {
-        button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 46f * u), "2× rewards ▶ ad", SpaceColors.BTN_IDLE, SpaceColors.CYAN, true, 15f * u) { cmd("request_ad", args("purpose" to "double_run_rewards")) }
+        button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 46f * u), tr("2× rewards ▶ ad", "2× ઈનામ ▶ જાહેરાત"), SpaceColors.BTN_IDLE, SpaceColors.CYAN, true, 15f * u) { cmd("request_ad", args("purpose" to "double_run_rewards")) }
     }
     by += 56f * u
     button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 50f * u), tr("Play again", "ફરી રમો"), SpaceColors.GOLD, SpaceColors.GOLD_DARK, true, 16f * u) { cmd("new_run", args("mode" to mode)) }

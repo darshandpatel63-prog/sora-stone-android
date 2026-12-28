@@ -320,7 +320,7 @@ private fun GameView.drawAeroMenu(c: Canvas) {
     val txt = sl.filter { it.isNotEmpty() }.joinToString(" · ") { names[it] ?: it }.ifEmpty { "no skills equipped" }
     textC(c, "Skills: " + ellipsize(txt, 12f * u, bw - 60f * u), w / 2f, y + 6f * u, 12f * u, th.muted)
     y += 20f * u
-    textC(c, "Today's wallet reward left: 🪙 ${d.getInt("dailyLeft")}  (max ${d.getInt("runCap")} per run)", w / 2f, y + 6f * u, 11.5f * u, th.muted)
+    textC(c, tr("Every coin you collect goes to your wallet", "ભેગા કરેલા બધા સિક્કા wallet માં જમા થાય છે"), w / 2f, y + 6f * u, 11.5f * u, th.muted)
     y += 22f * u
     textC(c, "Tap to flap · hold & drag in Coin Rush", w / 2f, y + 6f * u, 11.5f * u, th.muted)
 }

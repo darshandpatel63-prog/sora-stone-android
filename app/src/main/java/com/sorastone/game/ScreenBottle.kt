@@ -470,10 +470,7 @@ private fun GameView.bottleMenu(c: Canvas) {
         textC(c, fmt(st.second), pad + bw3 * (i + 0.5f), sr.top + 22f * u, 20f * u, th.text, true)
         textC(c, st.first, pad + bw3 * (i + 0.5f), sr.top + 42f * u, 11f * u, th.muted)
     }
-    val runCap = cat?.optInt("runCap", 20) ?: 20
-    val dayCap = cat?.optInt("dailyCap", 100) ?: 100
-    val paid = if (bs != null && bs.optString("paid_date") == game.dateKey()) bs.optInt("paid_today") else 0
-    val hint = if (b.mode == "practice") "Practice pays no coins." else "🪙 Pays up to $runCap per run · $dayCap per day (${max(0, dayCap - paid)} left today)"
+    val hint = if (b.mode == "practice") "Practice pays no coins." else tr("🪙 Coins you earn here go to your wallet (up to 20 per run)", "🪙 અહીં કમાયેલા સિક્કા wallet માં જમા થાય છે (દરેક run માં 20 સુધી)")
     textC(c, hint, sr.centerX(), sr.bottom - 24f * u, fit(hint, 12f * u, cw - 20f * u), th.muted)
     textC(c, "Perfect = 2🪙 · stable = 1🪙", sr.centerX(), sr.bottom - 9f * u, 10.5f * u, th.muted)
     y = sr.bottom + 12f * u

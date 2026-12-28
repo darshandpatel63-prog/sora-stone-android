@@ -638,7 +638,13 @@ impl Run {
                 Mode::Tdm | Mode::Ffa => match cfg.kill_target {
                     Some(0) => 0,
                     Some(k) => k.min(100),
-                    None => if cfg.mode == Mode::Tdm { (n * 5) as u32 } else { 12 },
+                    None => {
+                        if cfg.mode == Mode::Tdm {
+                            (n * 5) as u32
+                        } else {
+                            12
+                        }
+                    }
                 },
                 _ => 0,
             },
@@ -910,14 +916,16 @@ impl Run {
         match self.mode {
             Mode::Tdm => {
                 let hit_k = self.target > 0 && self.score.iter().any(|&s| s >= self.target);
-                let hit_t = (self.limit > 0.0 && self.time >= self.limit) || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
+                let hit_t = (self.limit > 0.0 && self.time >= self.limit)
+                    || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
                 if hit_k || hit_t {
                     self.over = true;
                 }
             }
             Mode::Ffa => {
                 let hit_k = self.target > 0 && self.f.iter().any(|m| m.kills >= self.target);
-                let hit_t = (self.limit > 0.0 && self.time >= self.limit) || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
+                let hit_t = (self.limit > 0.0 && self.time >= self.limit)
+                    || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
                 if hit_k || hit_t {
                     self.over = true;
                 }
@@ -2015,8 +2023,8 @@ impl Run {
                 m.headshots += 1;
             }
             let team = m.team as usize;
-            if a == 0 {
-                if wi < KILLS_BY_LEN { self.kills_by[wi] += 1; }
+            if a == 0 && wi < KILLS_BY_LEN {
+                self.kills_by[wi] += 1;
             }
             if self.mode == Mode::Tdm {
                 self.score[team.min(1)] += 1;
@@ -2027,12 +2035,36 @@ impl Run {
             let g = self.f[t].guns[0].w;
             let (dx, dy) = (self.f[t].x, self.f[t].y);
             if g != PISTOL {
-                self.loot.push(Loot { x: dx - 10.0, y: dy, kind: 0, w: g, taken: false });
+                self.loot.push(Loot {
+                    x: dx - 10.0,
+                    y: dy,
+                    kind: 0,
+                    w: g,
+                    taken: false,
+                });
             }
-            self.loot.push(Loot { x: dx + 6.0, y: dy, kind: 1, w: 0, taken: false });
-            self.loot.push(Loot { x: dx + 20.0, y: dy, kind: 2, w: 0, taken: false });
+            self.loot.push(Loot {
+                x: dx + 6.0,
+                y: dy,
+                kind: 1,
+                w: 0,
+                taken: false,
+            });
+            self.loot.push(Loot {
+                x: dx + 20.0,
+                y: dy,
+                kind: 2,
+                w: 0,
+                taken: false,
+            });
             if self.f[t].nades > 0 || self.mode != Mode::Br {
-                self.loot.push(Loot { x: dx - 22.0, y: dy, kind: 5, w: 0, taken: false });
+                self.loot.push(Loot {
+                    x: dx - 22.0,
+                    y: dy,
+                    kind: 5,
+                    w: 0,
+                    taken: false,
+                });
             }
             if self.loot.len() > 80 {
                 let drop = self.loot.len() - 60;

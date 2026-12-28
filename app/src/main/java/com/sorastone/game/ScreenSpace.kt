@@ -35,6 +35,8 @@ class SpaceUi {
     var cruise = false
     var boostHeld = false
     var brakeHeld = false
+    var boostId = -1
+    var brakeId = -1
     var autopilot = false
 
     // Free Fire / BGMI-style independent 360° camera (never snaps back while looking around!)
@@ -151,7 +153,7 @@ fun GameView.spaceOpen(initialPlanet: String? = null) {
     }
 }
 
-fun GameView.spaceEnterPlanet(id: String) {
+fun GameView.spaceEnterPlanet(id: String, then: (() -> Unit)? = null) {
     val p = SpaceCatalog.byId(id) ?: return
     val gu = uiPrefs.isGujarati
     runFade("${p.icon}  ${p.name(gu)}") {
@@ -171,6 +173,7 @@ fun GameView.spaceEnterPlanet(id: String) {
         space.lookId = -1
         space.resetChar()
         sfx.play("tap")
+        then?.invoke()
     }
     if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
 }
@@ -227,6 +230,16 @@ fun GameView.spaceTeleport(id: String) {
     notice = tr("Warped to ${p.name(false)}", "${p.name(true)} પર ટેલિપોર્ટ થયા")
     noticeAt = t
     invalidate()
+}
+
+/** Starts the room match once the fleet flight time is over, whatever the pilot touched meanwhile. */
+private fun GameView.spaceFleetTick() {
+    val s = space
+    if (!s.fleetLaunching || t - s.fleetStartAt <= 2800L) return
+    s.fleetLaunching = false
+    s.autopilot = false
+    val id = s.targetId ?: return
+    if (room.role == 1) roomHostLaunchNow() else spaceEnterPlanet(id)
 }
 
 /** Called when host launches the Friends Fleet toward the chosen game planet. */
@@ -331,6 +344,7 @@ fun GameView.drawSpace(c: Canvas) {
     val quality = uiPrefs.spaceQuality
     r3?.show(bannerH.toInt(), quality)
 
+    spaceFleetTick()
     val dt = if (space.lastFrameMs == 0L) 0.016f else ((t - space.lastFrameMs).coerceIn(1L, 50L) / 1000f)
     space.lastFrameMs = t
     space.timeSec += dt
@@ -435,15 +449,8 @@ private fun GameView.stepSolarFlight(dt: Float) {
             val dy = pp.y - s.shipY
             val dz = pp.z - s.shipZ
             val dist = sqrt(dx * dx + dy * dy + dz * dz)
-            if (dist <= p.enterRadius() || (s.fleetLaunching && t - s.fleetStartAt > 2800L)) {
-                if (s.fleetLaunching) {
-                    s.fleetLaunching = false
-                    s.autopilot = false
-                    if (room.role == 1) roomHostLaunchNow()
-                    else spaceEnterPlanet(p.id)
-                } else {
-                    spaceEnterPlanet(p.id)
-                }
+            if (!s.fleetLaunching && dist <= p.enterRadius()) {
+                spaceEnterPlanet(p.id)
                 return
             }
             val wantYaw = atan2(-dx, -dz)
@@ -707,8 +714,7 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
                 strokeRR(c, mpill, 10f * u, mn.color or (0xFF shl 24), 1.1f * u)
                 textC(c, mLbl, mpill.centerX(), mpill.centerY(), 8.8f * u, SpaceColors.TEXT, true)
                 addHit(mpill) {
-                    spaceEnterPlanet(p.id)
-                    activateLandmark(p, mn.role)
+                    spaceEnterPlanet(p.id) { activateLandmark(p, mn.role) }
                 }
             }
         }
@@ -785,7 +791,7 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
         textC(c, tgt.icon, card.left + 26f * u, card.centerY(), 20f * u, Color.WHITE)
         val tx = card.left + 50f * u
         textL(c, tgt.name(gu), tx, card.top + 19f * u, 13.5f * u, SpaceColors.TEXT, true)
-        val sub = "${tgt.loadTier} · Orbit ${tgt.orbitRadius.toInt()} AU · ${td.toInt()}m"
+        val sub = "${tgt.loadTier} · ${tr("Orbit", "કક્ષા")} ${tgt.orbitRadius.toInt()} AU · ${td.toInt()}m"
         textL(c, ellipsize(sub, 9.8f * u, card.width() - 210f * u), tx, card.top + 36f * u, 9.8f * u, SpaceColors.MUTED)
         textL(c, ellipsize(tgt.storageNote(gu), 9.2f * u, card.width() - 210f * u), tx, card.top + 50f * u, 9.2f * u, SpaceColors.GOLD)
 
@@ -1151,7 +1157,7 @@ private fun GameView.activateLandmark(p: GamePlanet, id: String) {
         "shop" -> spaceOpenShop(p.id)
         "native_ad_1" -> spaceOpenNativeAd("billboard_1_${p.id}")
         "native_ad_2" -> spaceOpenNativeAd("billboard_2_${p.id}")
-        "reward_ad" -> { ads?.hideAllNativeBanners(); cmd("request_ad", args("purpose" to "shop_coins")) }
+        "reward_ad" -> { ads?.hideAllNativeBanners(); cmd("request_ad", args("purpose" to "watch_coins")) }
         "rules", "how", "tools", "daily" -> { ads?.hideAllNativeBanners(); space.panel = id }
     }
 }
@@ -1186,7 +1192,7 @@ private fun GameView.drawSpaceNativeAdModal(c: Canvas) {
     var by = slot.bottom + 18f * u
     button(c, RectF(card.left + 16f * u, by, card.right - 16f * u, by + 48f * u), tr("🎁 Watch Rewarded Ad  (+Coins)", "🎁 રિવોર્ડ એડ જુઓ  (+સિક્કા)"), SpaceColors.EMERALD, 0xFF041C11.toInt(), true, 13.5f * u) {
         spaceCloseNativeAd()
-        cmd("request_ad", args("purpose" to "shop_coins"))
+        cmd("request_ad", args("purpose" to "watch_coins"))
     }
     by += 58f * u
     button(c, RectF(card.left + 16f * u, by, card.right - 16f * u, by + 42f * u), tr("Continue Exploring", "અન્વેષણ ચાલુ રાખો"), SpaceColors.BTN_IDLE, SpaceColors.TEXT, true, 13f * u) {
@@ -1423,7 +1429,10 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
     if (e.y > h && e.actionMasked == MotionEvent.ACTION_DOWN) return true
 
     // If a modal overlay (search / info / tools / daily) is open, let GameView handle taps & scrolls normally!
-    if (s.searchOpen || s.panel != null) {
+    if (s.searchOpen || s.panel != null || overlayBlocking()) {
+        // drop every held control, otherwise the finger-up is never seen and the stick stays stuck
+        s.joyId = -1; s.joyX = 0f; s.joyY = 0f; s.lookId = -1
+        s.boostHeld = false; s.brakeHeld = false; s.boostId = -1; s.brakeId = -1
         return false
     }
 
@@ -1490,8 +1499,8 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
                 return true
             }
             when {
-                s.boostRect.contains(x, y) -> { s.boostHeld = true; s.autopilot = false }
-                s.brakeRect.contains(x, y) -> { s.brakeHeld = true; s.autopilot = false; s.cruise = false }
+                s.boostRect.contains(x, y) -> { s.boostHeld = true; s.boostId = pid; s.autopilot = false }
+                s.brakeRect.contains(x, y) -> { s.brakeHeld = true; s.brakeId = pid; s.autopilot = false; s.cruise = false }
                 x < w * 0.48f && y > h * 0.45f && s.joyId == -1 -> {
                     s.joyId = pid; s.joyCx = 70f * u; s.joyCy = h - 74f * u
                     s.autopilot = false
@@ -1527,8 +1536,9 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
                 }
                 s.lookId = -1
             }
-            if (s.boostRect.contains(x, y) || act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) s.boostHeld = false
-            if (s.brakeRect.contains(x, y) || act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) s.brakeHeld = false
+            val all = act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL
+            if (pid == s.boostId || all) { s.boostHeld = false; s.boostId = -1 }
+            if (pid == s.brakeId || all) { s.brakeHeld = false; s.brakeId = -1 }
         }
     }
     invalidate()

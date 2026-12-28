@@ -227,8 +227,13 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     private var fadeAction: (() -> Unit)? = null
     private var fadeLastMs = 0L
 
-    fun runFade(label: String = "", action: () -> Unit) {
+    private var fadePriority = false
+
+    /** [priority] actions (a room match starting) are never replaced by an ordinary transition. */
+    fun runFade(label: String = "", priority: Boolean = false, action: () -> Unit) {
         if (reduced) { action(); invalidate(); return }
+        if (fadePriority && !priority) return
+        fadePriority = priority
         fadeLabel = label
         fadeAction = action
         fadePhase = 1
@@ -248,8 +253,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             if (fadeAlpha >= 1f) {
                 val act = fadeAction
                 fadeAction = null
+                fadePriority = false
                 try { act?.invoke() } catch (_: Exception) {}
-                fadePhase = 2
+                // the action may have queued another transition; run that one too
+                fadePhase = if (fadeAction != null) 1 else 2
             }
         } else if (fadePhase == 2) {
             fadeAlpha = (fadeAlpha - dt * rate).coerceAtLeast(0f)
@@ -629,7 +636,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         drawBanner(c)
         if (inset > 0f) drawRoomStrip(c, inset)
         tickFade(c, now)
-        val animating = fadePhase != 0 || ui == "onboarding" || ui == "space" || ui == "title" || ui == "settings" || ui == "shop" || ui == "missions" || ui == "room" || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
+        val animating = fadePhase != 0 || ui == "space" || (!reduced && (ui == "onboarding" || ui == "title" || ui == "settings" || ui == "shop" || ui == "missions" || ui == "room")) || interDue > 0L || (ui == "nm" && game.state.getJSONObject("nm").let { nm.animating(t, !it.isNull("hint"), it.getBoolean("over")) }) || (ui == "g2048" && g2048.animating(t, !game.state.getJSONObject("g2048").isNull("hint"), game.state.getJSONObject("g2048").getBoolean("wonPending"))) || ui == "play" || ui == "aero" || ui == "table" || ui == "bottle" || ui == "gravity" || ui == "runner" || ui == "combat" || room.playing || room.spectator || (ui == "chess" && chessAnimating()) || celeb != null || adPurpose != null ||
             scrolls.values.any { abs(it.vel) > 30f } || notice != null
         if (animating) postInvalidateOnAnimation()
     }
@@ -844,7 +851,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     /** Android back button. Returns true when consumed. */
     fun onBack(): Boolean {
-        if (ui == "onboarding") return false
+        if (ui == "onboarding") { if (uiPrefs.needsOnboarding) return false; ui = "settings"; return true }
         if (dailyPick) { dailyPick = false; return true }
         if (adPurpose != null) { if (adStage == 2) claimReward() else closeRewarded(); return true }
         if (celeb != null) { celeb = null; return true }

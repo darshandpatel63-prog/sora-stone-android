@@ -288,6 +288,11 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             r.combatKillTarget = m.optInt("cKill", r.combatKillTarget)
             r.stakeC = m.optInt("sc", r.stakeC)
             r.stakeD = m.optInt("sd", r.stakeD)
+            if (r.stakeC == 0 && r.stakeD == 0 && r.stakeActive) {
+                roomEndStake(true)
+                notice = tr("No bets in this game — stake refunded", "આ ગેમમાં શરત નથી — તમારી stake પાછી આવી")
+                noticeAt = SystemClock.uptimeMillis()
+            }
             r.fleetTargetGame = ""
             if (changed) {
                 r.votes = emptyMap(); r.myVote = ""
@@ -345,11 +350,12 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             r.combatKillTarget = m.optInt("cKill", r.combatKillTarget)
             r.startEp = m.optInt("ep", r.startEp)
             r.fleetTargetGame = ""
+            space.fleetLaunching = false; space.autopilot = false
             when {
-                isTableGame(sg) -> runFade(sg.uppercase()) { roomTableOnStart(m) }
-                sg == "combat" -> { r.state = "playing"; runFade("COMBAT ARENA") { combatRoomBegin(m) } }
+                isTableGame(sg) -> runFade(sg.uppercase(), priority = true) { roomTableOnStart(m) }
+                sg == "combat" -> { r.state = "playing"; runFade("COMBAT ARENA", priority = true) { combatRoomBegin(m) } }
                 sg == "chess" -> { r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); r.screen = "bracket"; ui = "room"; r.dash = false }
-                else -> { r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); if (!r.spectator) runFade(ROOM_GAMES.firstOrNull { it.first == sg }?.second ?: sg.uppercase()) { roomBeginGame() } }
+                else -> { r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis(); r.seed = m.optInt("seed", 1); if (!r.spectator) runFade(ROOM_GAMES.firstOrNull { it.first == sg }?.second ?: sg.uppercase(), priority = true) { roomBeginGame() } }
             }
         }
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
@@ -578,6 +584,14 @@ fun GameView.roomSwitchGameDialog() {
             .setTitle(tr("Switch Room Game", "રૂમની ગેમ બદલો"))
             .setItems(labels) { _, i ->
                 val ng = ROOM_GAMES[i].first
+                val seats = if (isTableGame(ng)) tableSeatMax(ng) else if (ng == "combat") 8 else 100
+                val here = r.players.count { it.connected }
+                if (here > seats) {
+                    notice = tr("Too many players for this game (max $seats)", "આ ગેમ માટે ખેલાડી વધારે છે (વધુમાં વધુ $seats)")
+                    noticeAt = SystemClock.uptimeMillis()
+                    invalidate()
+                    return@setItems
+                }
                 val nm = if (isTableGame(ng)) TABLE_MODES[ng]!!.first().first else if (ng == "combat") "tdm" else "score"
                 hub.switchGame(ng, nm, r.durMin, r.combatBots, r.combatLimitSec, r.combatKillTarget)
                 if (ng == "combat") combatRoomHello()
@@ -595,9 +609,9 @@ fun GameView.roomHostLaunchNow() {
     if (hub.state != "lobby") return
     val connected = r.players.count { it.connected }
     when {
-        r.game == "chess" -> if (connected >= 2) hub.chessStartRound() else { notice = "Need at least 2 players"; noticeAt = t }
+        r.game == "chess" -> if (connected >= 2) hub.chessStartRound() else { notice = tr("Need at least 2 players", "ઓછામાં ઓછા 2 ખેલાડી જોઈએ"); noticeAt = t }
         isTableGame(r.game) -> roomStartTable()
-        r.game == "combat" -> if (connected >= 2) combatRoomStart() else { notice = "Need at least 2 players"; noticeAt = t }
+        r.game == "combat" -> if (connected >= 2) combatRoomStart() else { notice = tr("Need at least 2 players", "ઓછામાં ઓછા 2 ખેલાડી જોઈએ"); noticeAt = t }
         else -> hub.start()
     }
 }
@@ -1385,7 +1399,7 @@ private fun GameView.roomStartTable() {
     val r = room
     val hub = r.hub ?: return
     val ids = r.players.filter { it.connected }.map { it.id }.take(tableSeatMax(r.game))
-    if (ids.size < 2) { notice = "Need at least 2 players"; noticeAt = t; return }
+    if (ids.size < 2) { notice = tr("Need at least 2 players", "ઓછામાં ઓછા 2 ખેલાડી જોઈએ"); noticeAt = t; return }
     val cfg = JSONObject().put("seats", ids.size).put("mode", r.aeroMode).put("seed", (System.nanoTime() and 0x7fffffffL).toInt())
     val arr = org.json.JSONArray(); for (i in ids) arr.put(i)
     hub.start(JSONObject().put("seat_ids", arr).put("cfg", cfg))

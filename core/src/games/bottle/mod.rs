@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 pub const SAVE_VERSION: u32 = 1;
 /// Max coins one run may pay into the shared wallet, and per-day cap (tight economy).
 pub const RUN_COIN_CAP: i64 = 20;
-pub const DAILY_COIN_CAP: i64 = 100;
 
 /// rarity: 0 Common · 1 Rare · 2 Epic · 3 Legendary (diamonds only)
 pub struct BottleDef {
@@ -380,7 +379,7 @@ impl BottleSave {
         }
         self.best_score = self.best_score.max(0);
         self.total_coins = self.total_coins.max(0);
-        self.paid_today = self.paid_today.clamp(0, DAILY_COIN_CAP);
+        self.paid_today = self.paid_today.max(0);
     }
 
     pub fn owns(&self, kind: &str, id: &str) -> bool {
@@ -431,10 +430,7 @@ impl BottleSave {
             self.best_score = self.best_score.max(run.score);
             self.best_landings = self.best_landings.max(run.landings);
         }
-        let pay = run
-            .reward_coins()
-            .min((DAILY_COIN_CAP - self.paid_today).max(0))
-            .max(0);
+        let pay = run.reward_coins().max(0);
         self.paid_today += pay;
         self.total_coins += pay;
         pay
@@ -470,7 +466,6 @@ pub fn catalog_json() -> serde_json::Value {
         "powers": POWERS.iter().map(|p| json!({"id":p.id,"name":p.name,"desc":p.desc,"uses":p.uses})).collect::<Vec<_>>(),
         "modes": ["endless","target","time","practice","daily"],
         "runCap": RUN_COIN_CAP,
-        "dailyCap": DAILY_COIN_CAP,
     })
 }
 

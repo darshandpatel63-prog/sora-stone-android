@@ -181,7 +181,7 @@ fn spawned_hazards_keep_reaction_spacing() {
 
 #[test]
 fn every_chunk_passable_by_perfect_bot() {
-    // practice = no rush → every hazard must be dodged; speed reaches the 12 u/s cap after 3000 m
+    // practice = no rush → every hazard must be dodged; speed reaches the 16 u/s cap after 3000 m
     for seed in 1..=30 {
         let r = run_bot(mk("practice", seed), 3300.0);
         assert!(!r.over, "practice seed {seed} died at {:.0} m", r.dist);
@@ -267,10 +267,14 @@ fn flip_buffer_and_physics() {
         n += 1;
     }
     assert!((30..=36).contains(&n), "flight ticks {n}");
-    // speed ramps 6 -> 12
+    // speed ramps 6 -> 10 (first 600 m) -> 16, never dropping
     assert_eq!(speed_at(0.0), 6.0);
-    assert_eq!(speed_at(3000.0), 12.0);
-    assert_eq!(speed_at(9000.0), 12.0);
+    assert_eq!(speed_at(600.0), 10.0);
+    assert_eq!(speed_at(3000.0), 16.0);
+    assert_eq!(speed_at(9000.0), 16.0);
+    for d in 0..320 {
+        assert!(speed_at(f64::from(d + 1) * 10.0) >= speed_at(f64::from(d) * 10.0));
+    }
 }
 
 #[test]
@@ -859,7 +863,7 @@ fn save_roundtrip_and_repair() {
     assert_eq!(x.character, "nova");
     assert!(x.extra.is_empty());
     assert_eq!(x.trail, "none");
-    assert_eq!(x.paid_today, DAILY_COIN_CAP);
+    assert_eq!(x.paid_today, 99999);
     assert!(x.chars.contains(&"pulse".to_string()));
     x.equip("char", "pulse").unwrap();
     assert!(x.set_extra("coin_magnet").is_ok());
@@ -890,13 +894,13 @@ fn reward_caps() {
         b.drive(&mut cfgr, false);
         n += 1;
     }
-    assert!(cfgr.reward_coins() <= RUN_COIN_CAP);
+    assert!(cfgr.reward_coins() >= cfgr.coins_got);
     assert!(cfgr.reward_coins() >= 2);
     let mut paid = 0;
     for _ in 0..10 {
         paid += s.finish_run(&cfgr, "2026-12-21");
     }
-    assert!(paid <= DAILY_COIN_CAP);
+    assert_eq!(paid, 10 * cfgr.reward_coins(), "no daily limit");
     assert_eq!(s.paid_today, paid);
     assert_eq!(s.runs, 10);
     assert!(s.best_dist >= 1000);
@@ -907,7 +911,7 @@ fn reward_caps() {
     assert_eq!(s.best_score, before);
     let p = mk("practice", 1);
     assert_eq!(p.reward_coins(), 0);
-    // cap formula
+    // every collected coin is paid, plus the distance bonus
     let mut big = Run::new(&GravitySave::default(), &cfg("endless", 1, false)).unwrap();
     let mut b = Bot::new();
     let mut n = 0;
@@ -915,10 +919,7 @@ fn reward_caps() {
         b.drive(&mut big, false);
         n += 1;
     }
-    assert_eq!(
-        big.reward_coins(),
-        (big.coins_got / 3 + big.dist as i64 / 400).min(RUN_COIN_CAP)
-    );
+    assert_eq!(big.reward_coins(), big.coins_got + big.dist as i64 / 400);
 }
 
 #[test]

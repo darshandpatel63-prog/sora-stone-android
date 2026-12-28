@@ -286,11 +286,11 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             val cleanNm = RoomLogic.cleanName(h.optString("name"))
             synchronized(lock) {
                 if (state == "ended" && !watch) {
-                    state = "lobby"; paid = false
+                    state = "lobby"; paid = false; bracket = null; tRound = 0; tPts.clear()
                     for (pl in players.values) pl.staked = false
                 }
                 val reuse = if (!watch) players.values.firstOrNull { !it.connected && it.id != 0 && it.name.equals(cleanNm, ignoreCase = true) } else null
-                id = if (reuse != null) { reuse.connected = true; reuse.name = cleanNm; reuse.id } else { nextId++ }
+                id = if (reuse != null) { if (state == "lobby") reuse.staked = false; reuse.connected = true; reuse.name = cleanNm; reuse.id } else { nextId++ }
                 if (watch) specs[id] = cleanNm
                 else if (reuse == null) { players[id] = RPlayer(id, cleanNm); order.add(id) }
             }
@@ -332,7 +332,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         } catch (e: Exception) { /* dropped */ }
         c.close(); conns.remove(c.id); specs.remove(c.id); cWatch.remove(c.id); fleetPos.remove(c.id)
         bracket?.matchOf(c.id)?.let { m -> sendTo(if (m.a == c.id) m.b else m.a, JSONObject().put("t", "cx").put("m", JSONObject().put("t", "bye"))) }
-        players[c.id]?.connected = false
+        players[c.id]?.let { it.connected = false; if (state == "lobby") it.staked = false } // lobby leavers refund their own stake
         broadcastRoster()
     }
 
@@ -406,7 +406,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                     .put(m.optDouble("z", 0.0))
                     .put(m.optDouble("yaw", 0.0))
                     .put(m.optDouble("pit", 0.0))
-                    .put(m.optString("pl", ""))
+                    .put(m.optString("pl", "").take(24))
                     .put(p.name)
                 fleetPos[from] = arr
             }
@@ -683,14 +683,18 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         if (state != "lobby") return
         val tbl = isTableGame(newGame)
         val combat = newGame == "combat"
+        // chess (0) and board games (120) use special values; do not carry them into another game
+        val fromSpecial = settings.game == "chess" || isTableGame(settings.game)
+        val dur = if (fromSpecial && newDurMin == settings.durMin) 5 else newDurMin
         settings.game = newGame
         settings.aeroMode = newMode
-        settings.durMin = if (newGame == "chess") 0 else if (tbl) 120 else newDurMin
+        settings.durMin = if (newGame == "chess") 0 else if (tbl) 120 else dur
         settings.maxPlayers = if (tbl) tableSeatMax(newGame) else if (combat) 8 else 100
         settings.combatBots = bots
         settings.combatLimitSec = limitSec
         settings.combatKillTarget = killTarget
-        if (combat) { settings.stakeC = 0; settings.stakeD = 0; cVotes.clear() }
+        // Combat has no bets: every phone refunds its locked stake when it sees sc = sd = 0
+        if (combat) { settings.stakeC = 0; settings.stakeD = 0; cVotes.clear(); for (pl in players.values) pl.staked = false }
         lastStart = ""
         val cfg = JSONObject()
             .put("t", "cfg")
@@ -796,7 +800,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         try { server?.close() } catch (e: Exception) {}
     }
 
-    companion object { const val PORT = 48124; const val VERSION = 1; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L; const val COMBAT_SPECTATORS = 4 }
+    companion object { const val PORT = 48124; const val VERSION = 2; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L; const val COMBAT_SPECTATORS = 4 }
 }
 
 /** Joiner side: one socket to the hub. */

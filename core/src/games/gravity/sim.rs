@@ -8,7 +8,7 @@
 //!   `skill` are one-shot presses consumed by the next tick), `Run::tick(&Input)` (exactly one tick),
 //!   `Input::from_json(&Value)` (strict, for network/UI), `revive()`, `reward_coins()`, `view()`,
 //!   `plan(horizon_ticks, budget)` (lookahead planner used by Echo's ghost path and by the tests' perfect bot).
-//! * Constants: `RUN_COIN_CAP`/`DAILY_COIN_CAP` (mod.rs), `RUSH_MILESTONES`, speeds, timings below.
+//! * Constants: `RUSH_MILESTONES`, speeds, timings below.
 //!
 //! # VIEW fields
 //! `state ("run"|"over"), mode, ranked, seed, character, abilities[], hero{x,y,vy,g(+1 floor/−1 ceiling),w,h,
@@ -43,7 +43,10 @@ pub const TICK: f64 = 1.0 / 60.0;
 pub const H: f64 = 10.0;
 pub const GRAV: f64 = 60.0;
 pub const V_MIN: f64 = 6.0;
-pub const V_MAX: f64 = 12.0;
+/// Speed climbs quickly at first (noticeable inside one run), then more slowly up to `V_MAX`.
+pub const V_MID: f64 = 10.0;
+pub const V_MAX: f64 = 16.0;
+pub const V_MID_DIST: f64 = 600.0;
 pub const V_RAMP_DIST: f64 = 3000.0;
 pub const BUFFER: f64 = 0.1;
 pub const HERO_SIZE: f64 = 0.8;
@@ -65,7 +68,9 @@ const REVIVE_CLEAR: f64 = 12.0;
 const PLAN_STEP: i32 = 3;
 
 pub fn speed_at(dist: f64) -> f64 {
-    V_MIN + (V_MAX - V_MIN) * (dist / V_RAMP_DIST).clamp(0.0, 1.0)
+    let early = (dist / V_MID_DIST).clamp(0.0, 1.0);
+    let late = ((dist - V_MID_DIST) / (V_RAMP_DIST - V_MID_DIST)).clamp(0.0, 1.0);
+    V_MIN + (V_MID - V_MIN) * early + (V_MAX - V_MID) * late
 }
 
 /// Rush trigger score for the i-th rush (table, then +6000 each).
@@ -732,7 +737,8 @@ impl Run {
         if self.ranked || self.mode == Mode::Practice {
             return 0;
         }
-        (self.coins_got / 3 + self.dist as i64 / 400).min(RUN_COIN_CAP)
+        // every coin picked up reaches the wallet, plus a small distance bonus
+        self.coins_got + self.dist as i64 / 400
     }
     /// Number of live (colliding or fading) hazards – for tests.
     pub fn hazard_count(&self) -> usize {

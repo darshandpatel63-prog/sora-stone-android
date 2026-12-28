@@ -417,7 +417,7 @@ fn save_roundtrip_and_repair() {
     assert_eq!(x.bottle, "water");
     assert_eq!(x.trail, "none");
     assert_eq!(x.powers.len(), POWERS.len());
-    assert_eq!(x.paid_today, DAILY_COIN_CAP);
+    assert_eq!(x.paid_today, 999999);
     assert!(x.bottles.contains(&"robot".to_string()));
     x.best_score = 5;
     x.grant("trail", "comet").unwrap();
@@ -438,14 +438,13 @@ fn reward_caps() {
     r.perfects = 500;
     assert_eq!(r.reward_coins(), RUN_COIN_CAP);
     let mut s = BottleSave::default();
+    // no daily limit: every run pays what it showed
     let mut paid = 0;
-    for _ in 0..10 {
+    for _ in 0..12 {
         paid += s.finish_run(&r, "2026-12-21");
     }
-    assert_eq!(paid, DAILY_COIN_CAP);
-    assert_eq!(s.paid_today, DAILY_COIN_CAP);
-    assert_eq!(s.finish_run(&r, "2026-12-21"), 0);
-    assert_eq!(s.finish_run(&r, "2026-12-22"), RUN_COIN_CAP);
+    assert_eq!(paid, 12 * RUN_COIN_CAP);
+    assert_eq!(s.paid_today, paid);
     assert_eq!(s.runs, 12);
     let p = mk("practice", 1);
     assert_eq!(p.reward_coins(), 0);

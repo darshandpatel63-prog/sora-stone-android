@@ -2164,18 +2164,8 @@ impl Session {
             "last": self.aero_last,
             "doubleOk": self.aero_double_ok,
             "cat": aeroflock::catalog_json(),
-            "dailyLeft": (aeroflock::DAILY_COIN_CAP - self.aero_paid_today()).max(0),
-            "runCap": aeroflock::RUN_COIN_CAP,
             "running": self.aero_run.as_ref().map_or(false, |r| !r.over),
         })
-    }
-
-    fn aero_paid_today(&self) -> i64 {
-        if self.aero.paid_date == self.date {
-            self.aero.paid_today
-        } else {
-            0
-        }
     }
 
     fn cmd_aero(&mut self, cmd: &str, args: &Value) {
@@ -2327,7 +2317,7 @@ impl Session {
             self.aero.paid_date = self.date.clone();
             self.aero.paid_today = 0;
         }
-        let pay = reward.min((aeroflock::DAILY_COIN_CAP - self.aero.paid_today).max(0));
+        let pay = reward.max(0);
         self.aero.paid_today += pay;
         self.aero.total_coins += coins;
         self.profile.coins += pay;
@@ -2360,8 +2350,7 @@ impl Session {
                     .and_then(|v| v.get("reward"))
                     .and_then(|v| v.as_i64())
                     .unwrap_or(0);
-                // Doubling is bounded by the same daily cap.
-                let extra = pay.min((aeroflock::DAILY_COIN_CAP - self.aero.paid_today).max(0));
+                let extra = pay.max(0);
                 self.aero.paid_today += extra;
                 self.profile.coins += extra;
                 self.aero_double_ok = false;
