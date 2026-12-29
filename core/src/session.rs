@@ -149,6 +149,15 @@ fn i(v: &Value, k: &str) -> i64 {
     v.get(k).and_then(|x| x.as_i64()).unwrap_or(0)
 }
 
+/// `gc_<game>` is the rewarded ad that pays that game's own coins.
+fn coin_ad_wallet(purpose: &str) -> Option<&'static str> {
+    let id = purpose.strip_prefix("gc_")?;
+    crate::wallet::RATES
+        .iter()
+        .map(|(k, _)| *k)
+        .find(|k| *k == id)
+}
+
 impl Session {
     /// `saved` = profile JSON produced by `save()` (may be empty for a new player).
     pub fn new(saved: &str, now_ms: i64, date_key: &str) -> Session {
@@ -361,6 +370,7 @@ impl Session {
             c if c.starts_with("chess_") => self.cmd_chess(&c[6..], args),
             c if c.starts_with("af_") => self.cmd_aero(&c[3..], args),
             "buy_tool" => self.buy_tool(args),
+            "wallet_convert" => self.wallet_convert(args),
             c if c.starts_with("room_stake_") => self.room_stake(&c[11..], args),
             // Multiplayer room finished/left: one interstitial, same global 15-minute cadence as everywhere else.
             "room_break" => {
@@ -892,6 +902,21 @@ impl Session {
 
     // ------------------------------------------------------------ rewarded ads
 
+    fn wallet_convert(&mut self, args: &Value) {
+        let get = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let amount = args.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+        match self.profile.convert(get("from"), get("to"), amount) {
+            Some((spent, got)) => {
+                self.sound("coins");
+                self.notice(&format!("Exchanged {} → {}", spent, got));
+            }
+            None => {
+                self.sound("soft");
+                self.notice("Not enough to exchange");
+            }
+        }
+    }
+
     fn request_ad(&mut self, purpose: &str) {
         match purpose {
             "watch_diamonds" => {
@@ -918,7 +943,7 @@ impl Session {
                 }
             }
             p if p.starts_with("double_task:") => {}
-            "watch_coins" => {
+            p if p == "watch_coins" || coin_ad_wallet(p).is_some() => {
                 let ready = self.profile.coin_ad_at_ms + COIN_AD_COOLDOWN_MS;
                 if self.now < ready {
                     self.sound("soft");
@@ -1045,6 +1070,12 @@ impl Session {
             self.grant_2048(&purpose[5..]);
             return;
         }
+        // Coin ads grant only when this exact ad was requested (which enforces the cooldown).
+        if (purpose == "watch_coins" || coin_ad_wallet(purpose).is_some())
+            && self.pending_ad.as_deref() != Some(purpose)
+        {
+            return;
+        }
         self.pending_ad = None;
         let now = self.now;
         self.profile.last_rewarded_at_ms = now;
@@ -1142,6 +1173,19 @@ impl Session {
                         &format!("+{} 💎", granted),
                     );
                 }
+            }
+            p if coin_ad_wallet(p).is_some() => {
+                let game = coin_ad_wallet(p).unwrap_or(crate::wallet::MAIN);
+                let n = crate::wallet::price(game, REWARDED_COIN_PACK);
+                self.profile.coin_ad_at_ms = now;
+                self.profile.add_coins(game, n);
+                self.sound("coins");
+                self.celebrate(
+                    "coins",
+                    "Coins Added!",
+                    "Spend them in this game's shop",
+                    &format!("+{} coins", n),
+                );
             }
             "watch_coins" => {
                 self.profile.coin_ad_at_ms = now;
@@ -2138,6 +2182,7 @@ impl Session {
             "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
+            "walletRates": crate::wallet::RATES.iter().map(|(k, r)| (k.to_string(), json!(r))).collect::<serde_json::Map<_, _>>(),
             "roomEscrow": [self.escrow.0, self.escrow.1],
             "x": self.ext_view(),
             "derived": {
@@ -2278,12 +2323,11 @@ impl Session {
             }
             self.profile.diamonds -= d;
         } else {
-            if c <= 0 || self.profile.coins < c {
+            if self.profile.pay_game("aero", c).is_none() {
                 self.sound("soft");
-                self.notice("Not enough 🪙");
+                self.notice("Not enough coins");
                 return;
             }
-            self.profile.coins -= c;
         }
         match kind {
             "bird" => self.aero.birds.push(id.to_string()),
@@ -2320,7 +2364,7 @@ impl Session {
         let pay = reward.max(0);
         self.aero.paid_today += pay;
         self.aero.total_coins += coins;
-        self.profile.coins += pay;
+        self.profile.add_coins("aero", pay);
         self.aero_double_ok = pay > 0;
         self.aero_last = Some(json!({
             "score": score, "dist": dist, "coins": coins, "near": near, "rushes": rushes,
@@ -2352,7 +2396,7 @@ impl Session {
                     .unwrap_or(0);
                 let extra = pay.max(0);
                 self.aero.paid_today += extra;
-                self.profile.coins += extra;
+                self.profile.add_coins("aero", extra);
                 self.aero_double_ok = false;
                 if let Some(l) = self.aero_last.as_mut() {
                     l["reward"] = json!(pay + extra);

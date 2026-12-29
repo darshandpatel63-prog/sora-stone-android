@@ -427,8 +427,8 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
                 val col = R3_SKINS[id]
                 if (col != null) { circle(c, row.left + 22f * u, row.centerY(), 12f * u, col[0] or 0xFF000000.toInt()); circle(c, row.left + 30f * u, row.centerY() + 6f * u, 6f * u, col[1] or 0xFF000000.toInt()) }
                 textL(c, k.optString("name"), row.left + 46f * u, row.centerY(), 13.5f * u, Color.WHITE, true)
-                val label = if (using == id) "✔ Using" else if (has) "Use" else if (dia > 0) "💎 $dia" else "🪙 $coins"
-                val b = RectF(row.right - 92f * u, row.top + 6f * u, row.right - 8f * u, row.bottom - 6f * u)
+                val label = if (using == id) "✔ Using" else if (has) "Use" else if (dia > 0) "💎 $dia" else gamePrice("runner", coins).first
+                val b = RectF(row.right - 122f * u, row.top + 6f * u, row.right - 8f * u, row.bottom - 6f * u)
                 button(c, b, label, if (has) 0xFF2B3A5E.toInt() else RN_GOLD, if (has) Color.WHITE else 0xFF1A1206.toInt(), using != id, 12.5f * u) {
                     if (has) xcmd("rn_equip", args("kind" to "skin", "id" to id))
                     else { xcmd("rn_buy", args("kind" to "skin", "id" to id)); xcmd("rn_equip", args("kind" to "skin", "id" to id)) }
@@ -451,8 +451,8 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
                 textL(c, ellipsize(k.optString("desc"), 11.5f * u, row.width() - 120f * u), row.left + 12f * u, row.top + 40f * u, 11.5f * u, al(Color.WHITE, 0.7f))
                 for (i in 0 until 3) circle(c, row.left + 18f * u + i * 18f * u, row.top + 60f * u, 6f * u, if (i < lv) RN_GOLD else 0x44FFFFFF)
                 val price = k.optJSONArray("prices")?.optInt(lv) ?: 0
-                val b = RectF(row.right - 96f * u, row.centerY() - 18f * u, row.right - 10f * u, row.centerY() + 18f * u)
-                button(c, b, if (lv >= 3) "MAX" else "🪙 $price", RN_GOLD, 0xFF1A1206.toInt(), lv < 3, 13f * u) { xcmd("rn_buy", args("kind" to "skill", "id" to id)) }
+                val b = RectF(row.right - 122f * u, row.centerY() - 18f * u, row.right - 10f * u, row.centerY() + 18f * u)
+                button(c, b, if (lv >= 3) "MAX" else gamePrice("runner", price).first, RN_GOLD, 0xFF1A1206.toInt(), lv < 3, 13f * u) { xcmd("rn_buy", args("kind" to "skill", "id" to id)) }
                 y += 82f * u
             }
             textC(c, "Skills are not used in room races (everyone equal).", w / 2f, y + 6f * u, 11f * u, al(Color.WHITE, 0.6f))
@@ -466,7 +466,7 @@ private fun GameView.runnerMenu(c: Canvas, quality: Int) {
                 fillRR(c, row, 12f * u, if (using) 0x4463E6FF else 0x22FFFFFF)
                 textL(c, name, row.left + 12f * u, row.top + 19f * u, 13.5f * u, Color.WHITE, true)
                 textL(c, ellipsize(desc, 10.5f * u, row.width() - 122f * u), row.left + 12f * u, row.top + 39f * u, 10.5f * u, al(Color.WHITE, 0.7f))
-                val label = if (using) "✔ Following" else if (has) (if (kind == "pet") "Use" else "✔ Owned") else if (dia > 0) "💎 $dia" else "🪙 $coins"
+                val label = if (using) "✔ Following" else if (has) (if (kind == "pet") "Use" else "✔ Owned") else if (dia > 0) "💎 $dia" else gamePrice("runner", coins).first
                 val b = RectF(row.right - 98f * u, row.top + 10f * u, row.right - 8f * u, row.bottom - 10f * u)
                 button(c, b, label, if (has) 0xFF2B3A5E.toInt() else RN_GOLD, if (has) Color.WHITE else 0xFF1A1206.toInt(), !has || kind == "pet", 12f * u) {
                     if (!has) { xcmd("rn_buy", args("kind" to kind, "id" to id)); if (kind == "pet") xcmd("rn_equip", args("kind" to "pet", "id" to id)) }
@@ -610,7 +610,7 @@ private fun GameView.runnerPlay(c: Canvas, quality: Int) {
 
     // HUD
     glow(c, fmt(v.optLong("score")), w / 2f, 30f * u, 30f * u, Color.WHITE)
-    glow(c, "${v.optInt("d")} m   ·   🪙 ${v.optInt("coins_got")}", w / 2f, 56f * u, 12.5f * u, RN_GOLD)
+    glow(c, "${v.optInt("d")} m   ·   🏃 ${v.optInt("coins_got")}", w / 2f, 56f * u, 12.5f * u, RN_GOLD)
     if (!g.done) {
         val pb = RectF(10f * u, 12f * u, 52f * u, 54f * u)
         panel(c, pb, 14f * u)
@@ -789,7 +789,7 @@ private fun GameView.runnerResult(c: Canvas, v: JSONObject) {
         "Coins collected" to "${last?.optInt("got") ?: v.optInt("coins_got")}",
         "Branch transfers" to "${last?.optInt("transfers") ?: 0}",
         "Best combo" to "×${last?.optInt("combo") ?: 0}",
-        "Wallet" to "+${last?.optInt("coins") ?: 0} 🪙",
+        "Wallet" to "+${last?.optInt("coins") ?: 0} 🏃",
     )
     for ((k, value) in rows) {
         textL(c, k, card.left + 24f * u, y, 13f * u, al(Color.WHITE, 0.7f))

@@ -931,7 +931,7 @@ private fun GameView.drawResult(c: Canvas) {
             "Damage" to r.optInt("damage").toString(),
             "Best streak" to r.optInt("streak").toString(),
             "MVP" to r.optString("mvp"),
-            "Coins" to if (g.net == 3) "—" else "+${r.optInt("coins")} 🪙",
+            "Coins" to if (g.net == 3) "—" else "+${r.optInt("coins")} 🎯",
         )
         for ((i, row) in rows.withIndex()) {
             val y = h * 0.26f + i * 24f * k

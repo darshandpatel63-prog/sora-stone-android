@@ -685,7 +685,7 @@ private fun GameView.combatMenu(c: Canvas) {
                 val labels = items.map {
                     val id = it.getString("id")
                     val free = it.optInt("coins") == 0 && it.optInt("dia") == 0
-                    val price = if (free || id in owned) "" else if (it.optInt("dia") > 0) "  💎${it.optInt("dia")}" else "  🪙${it.optInt("coins")}"
+                    val price = if (free || id in owned) "" else if (it.optInt("dia") > 0) "  💎${it.optInt("dia")}" else "  " + gamePrice("combat", it.optInt("coins")).first
                     (it.getString("name") + price) to (s.optString(kind) == id)
                 }
                 grid(labels, 2, 40f * u) {

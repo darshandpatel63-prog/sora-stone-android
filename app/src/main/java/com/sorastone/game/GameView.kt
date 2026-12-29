@@ -116,6 +116,10 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     var ui = "title" // title | play | shop | missions | settings | g2048
     var shopTab = 0
     var missionTab = 2
+    var exchangeOpen = false
+    var exchangeFrom = "main"
+    var exchangeTo = "aero"
+    var exchangeAmount = 3
     var u = 1f
     var t = 0L
     var w = 0f
@@ -211,6 +215,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     /** Returns to the planet atmosphere if launched from 3D space, otherwise to the home screen. */
     fun goHome() {
+        exchangeOpen = false
         ads?.showNativeAd(false)
         val backPlanet = returnToSpace
         if (backPlanet != null) {
@@ -402,23 +407,27 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         fillP.shader = null
     }
 
+    /** Wallet pills: diamonds, universal coins and (inside a game) that game's coins. Tap = exchange. */
     fun drawWalletAt(c: Canvas, rightX: Float, cy: Float) {
         val dark = isShellDark() || ui == "runner" || ui == "combat"
         val bg = if (dark) SpaceColors.CARD else theme.surfaceBg
         val bd = if (dark) SpaceColors.BORDER else theme.surfaceBorder
         val fg = if (dark) SpaceColors.TEXT else theme.text
-        val coins = "🪙 " + fmt(prof.getLong("coins"))
-        val dia = "💎 " + fmt(prof.getLong("diamonds"))
         val s = 12.5f * u
-        val dw = measure(dia, s, true) + 18f * u
-        val cw = measure(coins, s, true) + 18f * u
         val hh = 28f * u
-        rect.set(rightX - dw, cy - hh / 2f, rightX, cy + hh / 2f)
-        fillRR(c, rect, hh / 2f, bg); strokeRR(c, rect, hh / 2f, bd, 1.2f * u)
-        textC(c, dia, rect.centerX(), rect.centerY(), s, fg, true)
-        rect.set(rightX - dw - 6f * u - cw, cy - hh / 2f, rightX - dw - 6f * u, cy + hh / 2f)
-        fillRR(c, rect, hh / 2f, bg); strokeRR(c, rect, hh / 2f, bd, 1.2f * u)
-        textC(c, coins, rect.centerX(), rect.centerY(), s, fg, true)
+        val labels = ArrayList<String>()
+        labels.add("💎 " + fmt(prof.getLong("diamonds")))
+        labels.add("🪙 " + fmt(prof.getLong("coins")) + " ⇄")
+        screenWallet()?.let { labels.add(walletIcon(it) + " " + fmt(walletBalance(it))) }
+        var right = rightX
+        for (label in labels) {
+            val wd = measure(label, s, true) + 18f * u
+            rect.set(right - wd, cy - hh / 2f, right, cy + hh / 2f)
+            fillRR(c, rect, hh / 2f, bg); strokeRR(c, rect, hh / 2f, bd, 1.2f * u)
+            textC(c, label, rect.centerX(), rect.centerY(), s, fg, true)
+            right -= wd + 6f * u
+        }
+        addHit(RectF(right, cy - hh / 2f - 6f * u, rightX, cy + hh / 2f + 6f * u)) { openExchange() }
     }
 
     /** Standard header of sub screens. Returns the y where content may start. */
@@ -630,6 +639,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
             "combat" -> drawCombat(c)
             "settings" -> drawSettings(c)
         }
+        if (exchangeOpen) drawExchange(c)
         drawOverlays(c)
         drawRoomOverlays(c)
         if (inset > 0f) { c.restore(); h += inset }
@@ -649,7 +659,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     private fun canPlay(): Boolean {
         val r = run ?: return false
-        return ui == "play" && uiScreen == "playing" && !r.reviveOffer && !overlayBlocking()
+        return ui == "play" && uiScreen == "playing" && !r.reviveOffer && !exchangeOpen && !overlayBlocking()
     }
 
     /** Background of the reserved bottom strip; the AdMob banner view sits on top of it (see Ads.kt). */
@@ -854,6 +864,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         if (ui == "onboarding") { if (uiPrefs.needsOnboarding) return false; ui = "settings"; return true }
         if (dailyPick) { dailyPick = false; return true }
         if (adPurpose != null) { if (adStage == 2) claimReward() else closeRewarded(); return true }
+        if (exchangeOpen) { exchangeOpen = false; return true }
         if (celeb != null) { celeb = null; return true }
         if (ui == "space") return spaceBack()
         if (roomBack()) return true

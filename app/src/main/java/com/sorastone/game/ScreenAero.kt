@@ -320,7 +320,7 @@ private fun GameView.drawAeroMenu(c: Canvas) {
     val txt = sl.filter { it.isNotEmpty() }.joinToString(" · ") { names[it] ?: it }.ifEmpty { "no skills equipped" }
     textC(c, "Skills: " + ellipsize(txt, 12f * u, bw - 60f * u), w / 2f, y + 6f * u, 12f * u, th.muted)
     y += 20f * u
-    textC(c, tr("Every coin you collect goes to your wallet", "ભેગા કરેલા બધા સિક્કા wallet માં જમા થાય છે"), w / 2f, y + 6f * u, 11.5f * u, th.muted)
+    textC(c, tr("Every coin you collect is added as AeroFlock coins", "ભેગા કરેલા બધા સિક્કા AeroFlock wallet માં જમા થાય છે"), w / 2f, y + 6f * u, 11.5f * u, th.muted)
     y += 22f * u
     textC(c, "Tap to flap · hold & drag in Coin Rush", w / 2f, y + 6f * u, 11.5f * u, th.muted)
 }
@@ -633,7 +633,7 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, top: Float) {
         val cap = if (room.aeroMode == "team") { val ta = room.players.filter { it.id % 2 == 0 }.sumOf { it.score }; val tb = room.players.filter { it.id % 2 == 1 }.sumOf { it.score }; "A $ta · B $tb · you ${if (room.myId % 2 == 0) "A" else "B"}" } else aeroModeLabel(room.aeroMode) + (if (room.tourRounds > 1) " · R${room.tourRound}/${room.tourRounds}" else "")
         textC(c, cap, w / 2f, top - 8f * u, 10f * u, al(Color.WHITE, 0.85f), true)
     }
-    textL(c, "🪙 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
+    textL(c, "🐦 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
     val pb = RectF(w - 46f * u, 6f * u, w - 8f * u, top - 6f * u)
     if (!(room.playing && !room.spectator)) { fillRR(c, pb, 10f * u, al(Color.WHITE, 0.18f)); textC(c, "❚❚", pb.centerX(), pb.centerY(), 14f * u, Color.WHITE, true) }
     if (!(room.playing && !room.spectator)) addHit(pb) { aero.paused = true }
@@ -676,7 +676,7 @@ private fun GameView.drawAeroEnd(c: Canvas, v: JSONObject) {
     if (a.stage == 1) {
         textC(c, "CRASHED!", card.centerX(), card.top + 36f * u, 26f * u, th.text, true)
         textC(c, fmt(v.getLong("score")), card.centerX(), card.top + 90f * u, 46f * u, th.accent, true)
-        textC(c, "${v.getInt("dist")} m  ·  🪙 ${v.getInt("coins")}", card.centerX(), card.top + 128f * u, 14f * u, th.muted, true)
+        textC(c, "${v.getInt("dist")} m  ·  🐦 ${v.getInt("coins")}", card.centerX(), card.top + 128f * u, 14f * u, th.muted, true)
         var by = card.top + 160f * u
         if (!v.optBoolean("revived")) {
             button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 56f * u), "▶ Revive — watch ad", th.accent, th.accentText, true, 16f * u) { cmd("af_revive") }
@@ -692,11 +692,11 @@ private fun GameView.drawAeroEnd(c: Canvas, v: JSONObject) {
         if (l == null) { cmd("af_finish"); return }
         textC(c, if (l.getBoolean("newBest")) "★ NEW BEST ★" else "RESULTS", card.centerX(), card.top + 34f * u, 22f * u, th.text, true)
         textC(c, fmt(l.getLong("score")), card.centerX(), card.top + 88f * u, 46f * u, th.accent, true)
-        val rows = listOf("Distance" to "${l.getLong("dist")} m", "Coins collected" to "🪙 ${l.getLong("coins")}", "Near misses" to l.getInt("near").toString(), "Coin Rushes" to l.getInt("rushes").toString(), "Best score" to fmt(l.getLong("best")))
+        val rows = listOf("Distance" to "${l.getLong("dist")} m", "Coins collected" to "🐦 ${l.getLong("coins")}", "Near misses" to l.getInt("near").toString(), "Coin Rushes" to l.getInt("rushes").toString(), "Best score" to fmt(l.getLong("best")))
         var y = card.top + 128f * u
         for ((k, vv) in rows) { textL(c, k, card.left + 28f * u, y, 13.5f * u, th.muted); textR(c, vv, card.right - 28f * u, y, 14.5f * u, th.text, true); y += 25f * u }
         val rw = l.getInt("reward")
-        textC(c, "Wallet reward  +🪙 $rw" + if (l.getBoolean("doubled")) "  (2×)" else "", card.centerX(), y + 10f * u, 15f * u, th.accent, true)
+        textC(c, "Wallet reward  +🐦 $rw" + if (l.getBoolean("doubled")) "  (2×)" else "", card.centerX(), y + 10f * u, 15f * u, th.accent, true)
         y += 30f * u
         if (ad.getBoolean("doubleOk")) { button(c, RectF(card.left + 20f * u, y, card.right - 20f * u, y + 42f * u), "2× reward ▶ ad", al(th.accent, 0.2f), th.text, true, 14f * u) { cmd("af_double") }; y += 50f * u }
         button(c, RectF(card.left + 20f * u, y, card.right - 20f * u, y + 48f * u), "Fly again", th.accent, th.accentText, true, 16f * u) { cmd("af_break"); aeroStart() }
@@ -746,8 +746,9 @@ fun GameView.drawAeroShop(c: Canvas, y0: Float) {
             else button(c, br, tr("Equip", "પહેરો"), SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 13f * u) { cmd("af_equip", args("kind" to kind, "id" to id)) }
         } else {
             val dia = it.getInt("diamonds"); val co = it.getInt("coins")
-            val label = if (dia > 0) "💎 $dia" else "🪙 $co"
-            val can = if (dia > 0) prof.getLong("diamonds") >= dia else prof.getLong("coins") >= co
+            val coinPrice = gamePrice("aero", co)
+            val label = if (dia > 0) "💎 $dia" else coinPrice.first
+            val can = if (dia > 0) prof.getLong("diamonds") >= dia else coinPrice.second
             button(c, br, label, if (can) SpaceColors.GOLD else SpaceColors.BTN_IDLE, if (can) SpaceColors.GOLD_DARK else SpaceColors.MUTED, true, 13f * u) { cmd("af_buy", args("kind" to kind, "id" to id)) }
         }
         y += rowH

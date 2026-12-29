@@ -1157,7 +1157,7 @@ private fun GameView.activateLandmark(p: GamePlanet, id: String) {
         "shop" -> spaceOpenShop(p.id)
         "native_ad_1" -> spaceOpenNativeAd("billboard_1_${p.id}")
         "native_ad_2" -> spaceOpenNativeAd("billboard_2_${p.id}")
-        "reward_ad" -> { ads?.hideAllNativeBanners(); cmd("request_ad", args("purpose" to "watch_coins")) }
+        "reward_ad" -> { ads?.hideAllNativeBanners(); cmd("request_ad", args("purpose" to coinAdPurpose(space.planetId))) }
         "rules", "how", "tools", "daily" -> { ads?.hideAllNativeBanners(); space.panel = id }
     }
 }
@@ -1192,7 +1192,7 @@ private fun GameView.drawSpaceNativeAdModal(c: Canvas) {
     var by = slot.bottom + 18f * u
     button(c, RectF(card.left + 16f * u, by, card.right - 16f * u, by + 48f * u), tr("🎁 Watch Rewarded Ad  (+Coins)", "🎁 રિવોર્ડ એડ જુઓ  (+સિક્કા)"), SpaceColors.EMERALD, 0xFF041C11.toInt(), true, 13.5f * u) {
         spaceCloseNativeAd()
-        cmd("request_ad", args("purpose" to "watch_coins"))
+        cmd("request_ad", args("purpose" to coinAdPurpose(space.planetId)))
     }
     by += 58f * u
     button(c, RectF(card.left + 16f * u, by, card.right - 16f * u, by + 42f * u), tr("Continue Exploring", "અન્વેષણ ચાલુ રાખો"), SpaceColors.BTN_IDLE, SpaceColors.TEXT, true, 13f * u) {
@@ -1429,7 +1429,7 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
     if (e.y > h && e.actionMasked == MotionEvent.ACTION_DOWN) return true
 
     // If a modal overlay (search / info / tools / daily) is open, let GameView handle taps & scrolls normally!
-    if (s.searchOpen || s.panel != null || overlayBlocking()) {
+    if (s.searchOpen || s.panel != null || exchangeOpen || overlayBlocking()) {
         // drop every held control, otherwise the finger-up is never seen and the stick stays stuck
         s.joyId = -1; s.joyX = 0f; s.joyY = 0f; s.lookId = -1
         s.boostHeld = false; s.brakeHeld = false; s.boostId = -1; s.brakeId = -1

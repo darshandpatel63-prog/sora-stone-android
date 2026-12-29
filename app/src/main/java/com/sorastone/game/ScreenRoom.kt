@@ -351,6 +351,7 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             r.startEp = m.optInt("ep", r.startEp)
             r.fleetTargetGame = ""
             space.fleetLaunching = false; space.autopilot = false
+            exchangeOpen = false
             when {
                 isTableGame(sg) -> runFade(sg.uppercase(), priority = true) { roomTableOnStart(m) }
                 sg == "combat" -> { r.state = "playing"; runFade("COMBAT ARENA", priority = true) { combatRoomBegin(m) } }

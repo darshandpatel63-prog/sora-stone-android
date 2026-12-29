@@ -32,6 +32,7 @@ fun adCopy(p: String, g: Boolean = false): Pair<String, String> = when {
     p == "2048_revive" -> (if (g) "વધારાનું જીવન ❤️" else "Extra Life ❤️") to (if (g) "નાની tile સાફ થશે, રમત ચાલુ રાખો" else "Clears the smallest tiles so you can keep going")
     p.startsWith("double_task:") -> (if (g) "2× મિશન ઈનામ" else "2× mission reward") to (if (g) "તમે લઈ રહ્યા છો તે ઈનામ બમણું થશે" else "Doubles the reward you are claiming")
     p.startsWith("trial:") -> (if (g) "મફત અજમાયશ" else "Free trial") to (if (g) "આ વસ્તુ 24–48 કલાક મફત વાપરો" else "Use this item free for 24–48 hours")
+    p.startsWith("gc_") -> (if (g) "ગેમ સિક્કા" else "Game coins") + " " + walletIcon(p.removePrefix("gc_")) to (if (g) "આ ગેમના સિક્કા મેળવો" else "Coins for this game's shop")
     else -> (if (g) "ઈનામ" else "Reward") to (if (g) "ઈનામ મેળવવા જુઓ" else "Watch to earn your reward")
 }
 

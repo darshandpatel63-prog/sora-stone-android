@@ -293,7 +293,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         yy += 26f * u
         val dr = tb.doneRes
         val rew = dr?.optInt("reward", 0) ?: 0
-        val msg = if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🪙" else "Daily 🪙 limit reached"
+        val msg = if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
         textC(c, msg, card.centerX(), yy, 17f * u, if (rew > 0) th.accent else th.muted, true)
         val by = card.bottom - 74f * u
         if (tb.room) {
