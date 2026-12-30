@@ -71,7 +71,7 @@ class SpaceUi {
     var adSlot = 0 // native ad slot of the open ad panel
     var touching = false
     var stillSince = 0L
-    var boardRect: RectF? = null // where the board ad sits; fixed until the player touches or moves
+    var boardSlot = -1 // board ad on screen, -1 when none
     var offerLeft = 0f // seconds left on the station bonus intro
     var offerShownAt = 0L
     var bonusAd = false // the pending rewarded ad is the rewarded interstitial
@@ -630,39 +630,35 @@ private const val AD_STILL_MS = 600L
 private class AdBoard(val slot: Int, val x: Float, val y: Float)
 
 /**
- * Puts the native ad on the board nearest the middle of the view. Only while the player stands
- * still with no finger down: the ad never moves and disappears at the first touch, which keeps
- * accidental clicks unlikely. Returns the covered area so nothing tappable is drawn under it.
+ * Keeps the native ad on a board while it is in view, following it as the camera moves. It takes
+ * clicks only after the player has stood still for a moment with no finger down; otherwise touches
+ * pass through to the game. Returns the covered area so nothing tappable is drawn under it.
  */
 private fun GameView.spaceBoardAd(boards: List<AdBoard>, minTop: Float): RectF? {
     val s = space
+    val allowed = s.panel == null && !s.searchOpen && !exchangeOpen && !overlayBlocking()
     val still = !s.touching && s.joyId == -1 && s.lookId == -1 && s.targetYaw == null && abs(s.planetVelYaw) < 0.02f &&
-        s.panel == null && !s.searchOpen && !exchangeOpen && !overlayBlocking() &&
         (s.planetId != null || (abs(s.speed) < 0.5f && !s.autopilot && !s.cruise && !s.boostHeld))
-    if (!still) {
+    // stay on the same board while it is visible, so two ads never flicker
+    val board = boards.firstOrNull { it.slot == s.boardSlot } ?: boards.minByOrNull { hypot(it.x - w / 2f, it.y - h / 2f) }
+    val aw = ads?.nativeDockWidthPx()?.toFloat() ?: 0f
+    val ah = ads?.nativeDockHeightPx()?.toFloat() ?: 0f
+    val maxTop = h - 194f * u - ah // above the buttons and joystick
+    if (!allowed || board == null || aw <= 0f || maxTop < minTop || ads?.isNativeReady(board.slot) != true) {
+        if (allowed && board != null) ads?.preloadNative(board.slot)
+        s.boardSlot = -1
         s.stillSince = 0L
-        s.boardRect = null
         ads?.hideNativeDock()
         return null
     }
-    if (s.stillSince == 0L) s.stillSince = t
-    val board = boards.minByOrNull { hypot(it.x - w / 2f, it.y - h / 2f) }
-    val ready = board != null && ads?.isNativeReady(board.slot) == true
-    if (board != null && !ready) ads?.preloadNative(board.slot)
-    if (s.boardRect == null && ready && board != null && t - s.stillSince >= AD_STILL_MS) {
-        val aw = ads?.nativeDockWidthPx()?.toFloat() ?: 0f
-        val ah = ads?.nativeDockHeightPx()?.toFloat() ?: 0f
-        val maxTop = h - 194f * u - ah // above the buttons and joystick
-        if (aw > 0f && maxTop >= minTop) {
-            val left = (board.x - aw / 2f).coerceIn(0f, max(0f, w - aw))
-            val top = (board.y - ah / 2f).coerceIn(minTop, maxTop)
-            s.adSlot = board.slot
-            s.boardRect = RectF(left, top, left + aw, top + ah)
-        }
-    }
-    val r = s.boardRect
-    if (r != null) ads?.showNativeDock(s.adSlot, r.left.toInt(), (r.top + topInset).toInt()) else ads?.hideNativeDock()
-    return r
+    // a newly shown board also waits before taking clicks
+    if (!still || board.slot != s.boardSlot) s.stillSince = 0L else if (s.stillSince == 0L) s.stillSince = t
+    s.boardSlot = board.slot
+    val left = (board.x - aw / 2f).coerceIn(0f, max(0f, w - aw))
+    val top = (board.y - ah / 2f).coerceIn(minTop, maxTop)
+    val clickable = s.stillSince != 0L && t - s.stillSince >= AD_STILL_MS
+    ads?.showNativeDock(board.slot, left.toInt(), (top + topInset).toInt(), clickable)
+    return RectF(left, top, left + aw, top + ah)
 }
 
 // ============================================================================ Solar System HUD
@@ -1190,7 +1186,7 @@ private fun GameView.drawSpaceNativeAdModal(c: Canvas) {
     val slot = RectF(card.left, card.top + 54f * u, card.right, card.top + 54f * u + adH)
     if (ads?.isNativeReady(space.adSlot) == true && !exchangeOpen && !overlayBlocking()) {
         val adW = ads?.nativeDockWidthPx() ?: 0
-        ads?.showNativeDock(space.adSlot, ((w - adW) / 2f).toInt(), (slot.top + topInset).toInt())
+        ads?.showNativeDock(space.adSlot, ((w - adW) / 2f).toInt(), (slot.top + topInset).toInt(), true)
     } else {
         ads?.hideNativeDock()
         ads?.preloadNative(space.adSlot)
@@ -1439,9 +1435,7 @@ fun GameView.spaceTouch(e: MotionEvent): Boolean {
     if (e.y > h && e.actionMasked == MotionEvent.ACTION_DOWN) return true
     s.touching = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-        // take the ad away before the finger can lift on it
-        s.stillSince = 0L
-        s.boardRect = null
+        s.stillSince = 0L // the ad stops taking clicks while the player is busy
         invalidate()
     }
 

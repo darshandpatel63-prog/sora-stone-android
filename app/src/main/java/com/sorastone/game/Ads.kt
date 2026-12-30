@@ -1,6 +1,8 @@
 package com.sorastone.game
 
 import android.app.Activity
+import android.content.Context
+import android.view.MotionEvent
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
@@ -62,10 +64,10 @@ interface AdHost {
     fun nativeDockWidthPx(): Int = 0
 
     /**
-     * Shows the Native Ad of [slot] at ([leftPx], [topPx]). It is a real Android view; keep the
-     * position fixed while it is visible. Safe to call every frame.
+     * Shows the Native Ad of [slot] at ([leftPx], [topPx]); it may follow a board. While [clickable]
+     * is false (the player is moving) every touch passes through to the game. Safe to call every frame.
      */
-    fun showNativeDock(slot: Int, leftPx: Int, topPx: Int) {}
+    fun showNativeDock(slot: Int, leftPx: Int, topPx: Int, clickable: Boolean) {}
 
     fun hideNativeDock() {}
 
@@ -88,6 +90,13 @@ private const val AD_EXPIRY_MS = 55L * 60L * 1000L // full-screen ads expire aft
  * Debug builds use Google's test IDs. Release builds get the real IDs from GitHub secrets
  * at build time (see app/build.gradle.kts and the "Android Build" workflow).
  */
+/** Holds one native ad view; while not [takesClicks] touches fall through to the game below. */
+private class DockBox(context: Context) : FrameLayout(context) {
+    var takesClicks = false
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = takesClicks && super.dispatchTouchEvent(ev)
+}
+
 class AdManager(private val activity: Activity, private val root: FrameLayout) : AdHost {
     private val handler = Handler(Looper.getMainLooper())
     private val consent: ConsentInformation = UserMessagingPlatform.getConsentInformation(activity)
@@ -103,7 +112,7 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
     private val nativeLoading = booleanArrayOf(false, false)
     private val nativeLoadedAt = longArrayOf(0L, 0L)
     private val nativeFailedAt = longArrayOf(-NATIVE_RETRY_MS, -NATIVE_RETRY_MS)
-    private val dockViews = arrayOfNulls<NativeAdView>(2)
+    private val dockViews = arrayOfNulls<DockBox>(2)
     private var dockKey = "" // last request, so the per-frame call is cheap
 
     private var bonus: RewardedInterstitialAd? = null
@@ -256,34 +265,30 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         return view
     }
 
-    override fun showNativeDock(slot: Int, leftPx: Int, topPx: Int) {
+    override fun showNativeDock(slot: Int, leftPx: Int, topPx: Int, clickable: Boolean) {
         val idx = slot.coerceIn(0, 1)
-        val key = "$idx,$leftPx,$topPx,${nativeAds[idx] != null}"
-        if (key == dockKey) {
-            // loadNative does nothing unless the ad is missing or older than an hour
-            val stale = nativeAds[idx] == null || SystemClock.elapsedRealtime() - nativeLoadedAt[idx] >= AD_EXPIRY_MS
-            if (stale && !nativeLoading[idx]) handler.post { loadNative(idx) }
-            return
-        }
+        // loadNative does nothing unless the ad is missing or older than an hour
+        val stale = nativeAds[idx] == null || SystemClock.elapsedRealtime() - nativeLoadedAt[idx] >= AD_EXPIRY_MS
+        if (stale && !nativeLoading[idx]) handler.post { loadNative(idx) }
+        val key = "$idx,$leftPx,$topPx,$clickable,${nativeAds[idx] != null}"
+        if (key == dockKey) return
         dockKey = key
         handler.post {
-            if (destroyed) return@post
+            if (destroyed || dockKey != key) return@post // hidden or moved meanwhile
             dockViews[1 - idx]?.visibility = View.GONE
-            loadNative(idx) // loads when missing or older than an hour
             val ad = nativeAds[idx] ?: return@post
-            if (dockKey != key) return@post // hidden or moved meanwhile
-            val lp = FrameLayout.LayoutParams(nativeDockWidthPx(), dp(DOCK_HEIGHT_DP)).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                topMargin = topPx
-                leftMargin = leftPx
+            val box = dockViews[idx] ?: DockBox(activity).also {
+                it.addView(buildDockView(ad))
+                val lp = FrameLayout.LayoutParams(nativeDockWidthPx(), dp(DOCK_HEIGHT_DP))
+                lp.gravity = Gravity.TOP or Gravity.LEFT
+                root.addView(it, lp)
+                dockViews[idx] = it
             }
-            val view = dockViews[idx]
-            if (view == null) {
-                dockViews[idx] = buildDockView(ad).also { root.addView(it, lp) }
-            } else {
-                view.layoutParams = lp
-                view.visibility = View.VISIBLE
-            }
+            // translation moves the view without a new layout pass on every frame
+            box.translationX = leftPx.toFloat()
+            box.translationY = topPx.toFloat()
+            box.takesClicks = clickable
+            box.visibility = View.VISIBLE
         }
     }
 
