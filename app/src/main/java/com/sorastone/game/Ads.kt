@@ -56,14 +56,16 @@ interface AdHost {
     /** True when the Native Ad for slot 0 or 1 is loaded. */
     fun isNativeReady(slot: Int): Boolean = false
 
-    /** Height of the fixed native ad panel, so the Canvas UI can keep clear of it. */
+    /** Size of the native ad view, so the Canvas UI can place it on a board and keep clear of it. */
     fun nativeDockHeightPx(): Int = 0
 
+    fun nativeDockWidthPx(): Int = 0
+
     /**
-     * Shows the Native Ad of [slot] in a fixed panel at [topPx]. It is a real Android view that never
-     * moves with the 3D scene. Safe to call every frame.
+     * Shows the Native Ad of [slot] at ([leftPx], [topPx]). It is a real Android view; keep the
+     * position fixed while it is visible. Safe to call every frame.
      */
-    fun showNativeDock(slot: Int, topPx: Int) {}
+    fun showNativeDock(slot: Int, leftPx: Int, topPx: Int) {}
 
     fun hideNativeDock() {}
 
@@ -78,6 +80,7 @@ private const val LOAD_TIMEOUT_MS = 10_000L
 private const val NATIVE_RETRY_MS = 60_000L
 private const val DOCK_MEDIA_DP = 128 // Google requires at least 120 x 120 dp for video
 private const val DOCK_HEIGHT_DP = 164
+private const val DOCK_WIDTH_DP = 300
 private const val AD_EXPIRY_MS = 55L * 60L * 1000L // full-screen ads expire after about an hour
 
 /**
@@ -155,10 +158,13 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         }.start()
     }
 
-    // ---------------------------------------------------------------- native ads (fixed panel, 2 slots)
+    // ---------------------------------------------------------------- native ads (on the boards, 2 slots)
     override fun isNativeReady(slot: Int): Boolean = nativeAds[slot.coerceIn(0, 1)] != null
 
     override fun nativeDockHeightPx(): Int = dp(DOCK_HEIGHT_DP)
+
+    override fun nativeDockWidthPx(): Int =
+        dp(DOCK_WIDTH_DP).coerceAtMost(activity.resources.displayMetrics.widthPixels - dp(20))
 
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
 
@@ -250,9 +256,9 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         return view
     }
 
-    override fun showNativeDock(slot: Int, topPx: Int) {
+    override fun showNativeDock(slot: Int, leftPx: Int, topPx: Int) {
         val idx = slot.coerceIn(0, 1)
-        val key = "$idx,$topPx,${nativeAds[idx] != null}"
+        val key = "$idx,$leftPx,$topPx,${nativeAds[idx] != null}"
         if (key == dockKey) {
             // loadNative does nothing unless the ad is missing or older than an hour
             val stale = nativeAds[idx] == null || SystemClock.elapsedRealtime() - nativeLoadedAt[idx] >= AD_EXPIRY_MS
@@ -266,11 +272,10 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
             loadNative(idx) // loads when missing or older than an hour
             val ad = nativeAds[idx] ?: return@post
             if (dockKey != key) return@post // hidden or moved meanwhile
-            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(DOCK_HEIGHT_DP)).apply {
-                gravity = Gravity.TOP
+            val lp = FrameLayout.LayoutParams(nativeDockWidthPx(), dp(DOCK_HEIGHT_DP)).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
                 topMargin = topPx
-                leftMargin = dp(10)
-                rightMargin = dp(10)
+                leftMargin = leftPx
             }
             val view = dockViews[idx]
             if (view == null) {

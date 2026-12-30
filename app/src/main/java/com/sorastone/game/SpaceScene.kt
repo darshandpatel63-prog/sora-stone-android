@@ -216,6 +216,13 @@ object SpaceScene {
             if (isTarget) {
                 d.add("sp_ring", trs(pp.x, pp.y, pp.z, timeSec * 1.1f, timeSec * 0.7f, 0f, p.radius * 2.75f), 0x56DCFF, emis = 1f, alpha = 0.62f)
             }
+            if (p.isStation) {
+                // framed screen above the station, where the board ad appears
+                val scY = pp.y + p.radius * 1.95f
+                val yaw = atan2(shipPos.x - pp.x, shipPos.z - pp.z)
+                d.add("box", trs(pp.x, scY, pp.z, 0f, yaw, 0f, 5.2f, 3.1f, 0.24f), 0x0E162B, emis = 0.25f)
+                d.add("box", trs(pp.x, scY, pp.z, 0f, yaw, 0f, 5.5f, 3.4f, 0.14f), p.color, emis = 0.9f, alpha = 0.55f)
+            }
             for (mn in p.moons) {
                 val mp = SpaceCatalog.moonPos(p, pp, mn, timeSec)
                 d.add("sp_planet", trs(mp.x, mp.y, mp.z, 0f, timeSec * 0.8f, 0f, mn.size * 2f), mn.color, emis = 0.55f)

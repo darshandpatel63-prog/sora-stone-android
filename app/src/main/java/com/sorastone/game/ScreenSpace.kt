@@ -69,6 +69,9 @@ class SpaceUi {
     var searchFilter = 0 // 0 All, 1 Light, 2 Board, 3 Action, 4 3D
     var panel: String? = null // null | rules | how | tools | daily | native_ad | station_offer
     var adSlot = 0 // native ad slot of the open ad panel
+    var touching = false
+    var stillSince = 0L
+    var boardRect: RectF? = null // where the board ad sits; fixed until the player touches or moves
     var offerLeft = 0f // seconds left on the station bonus intro
     var offerShownAt = 0L
     var bonusAd = false // the pending rewarded ad is the rewarded interstitial
@@ -619,6 +622,49 @@ private fun GameView.stepPlanetLook(dt: Float) {
     }
 }
 
+// ============================================================================ Ads on the boards
+
+private const val AD_STILL_MS = 600L
+
+/** A board screen in view: its ad slot and projected centre. */
+private class AdBoard(val slot: Int, val x: Float, val y: Float)
+
+/**
+ * Puts the native ad on the board nearest the middle of the view. Only while the player stands
+ * still with no finger down: the ad never moves and disappears at the first touch, which keeps
+ * accidental clicks unlikely. Returns the covered area so nothing tappable is drawn under it.
+ */
+private fun GameView.spaceBoardAd(boards: List<AdBoard>, minTop: Float): RectF? {
+    val s = space
+    val still = !s.touching && s.joyId == -1 && s.lookId == -1 && s.targetYaw == null && abs(s.planetVelYaw) < 0.02f &&
+        s.panel == null && !s.searchOpen && !exchangeOpen && !overlayBlocking() &&
+        (s.planetId != null || (abs(s.speed) < 0.5f && !s.autopilot && !s.cruise && !s.boostHeld))
+    if (!still) {
+        s.stillSince = 0L
+        s.boardRect = null
+        ads?.hideNativeDock()
+        return null
+    }
+    if (s.stillSince == 0L) s.stillSince = t
+    val board = boards.minByOrNull { hypot(it.x - w / 2f, it.y - h / 2f) }
+    val ready = board != null && ads?.isNativeReady(board.slot) == true
+    if (board != null && !ready) ads?.preloadNative(board.slot)
+    if (s.boardRect == null && ready && board != null && t - s.stillSince >= AD_STILL_MS) {
+        val aw = ads?.nativeDockWidthPx()?.toFloat() ?: 0f
+        val ah = ads?.nativeDockHeightPx()?.toFloat() ?: 0f
+        val maxTop = h - 194f * u - ah // above the buttons and joystick
+        if (aw > 0f && maxTop >= minTop) {
+            val left = (board.x - aw / 2f).coerceIn(0f, max(0f, w - aw))
+            val top = (board.y - ah / 2f).coerceIn(minTop, maxTop)
+            s.adSlot = board.slot
+            s.boardRect = RectF(left, top, left + aw, top + ah)
+        }
+    }
+    val r = s.boardRect
+    if (r != null) ads?.showNativeDock(s.adSlot, r.left.toInt(), (r.top + topInset).toInt()) else ads?.hideNativeDock()
+    return r
+}
+
 // ============================================================================ Solar System HUD
 
 private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
@@ -627,7 +673,16 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
     val shipPos = space.shipPos()
     val inRoom = room.active() && room.state == "lobby"
 
-    ads?.hideNativeDock() // no ads drawn over the moving solar system
+    // Ad station screens near the parked ship show the native ad
+    val boards = ArrayList<AdBoard>()
+    for (p in SpaceCatalog.all) {
+        if (!p.isStation) continue
+        val pos = SpaceCatalog.planetPos(p)
+        if (SpaceCatalog.dist(shipPos, pos) > 120f) continue
+        val pt = SpaceCatalog.project(V3(pos.x, pos.y + p.radius * 1.95f, pos.z), vp, w, h)
+        if (pt.visible && !pt.behind && pt.x in 0f..w && pt.y in 0f..h) boards.add(AdBoard(boards.size % 2, pt.x, pt.y))
+    }
+    val adRect = spaceBoardAd(boards, if (inRoom) 184f * u else 134f * u)
 
     // Remote Friends Fleet name badges in 3D space
     if (inRoom) {
@@ -660,6 +715,8 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
         val pr = (13f * scale) * u
         val px = pt.x.coerceIn(28f * u, w - 28f * u)
         val py = pt.y.coerceIn(66f * u, h - 140f * u)
+
+        if (adRect != null && adRect.intersects(px - pr, py - pr, px + pr, py + pr + 22f * u)) continue
 
         circle(c, px, py, pr + 2.5f * u, al(p.color or (0xFF shl 24), if (isTgt) 0.9f else 0.55f))
         circle(c, px, py, pr, 0xCC0A1124.toInt())
@@ -696,6 +753,7 @@ private fun GameView.drawSolarHud(c: Canvas, vp: FloatArray) {
                 val mLbl = "${mn.icon} ${if (gu) mn.labelGu else mn.labelEn}"
                 val mw = measure(mLbl, 8.8f * u, true) + 12f * u
                 val mpill = RectF(mx - mw / 2f, my - 10f * u, mx + mw / 2f, my + 10f * u)
+                if (adRect != null && RectF.intersects(adRect, mpill)) continue
                 fillRR(c, mpill, 10f * u, 0xCC0A1124.toInt())
                 strokeRR(c, mpill, 10f * u, mn.color or (0xFF shl 24), 1.1f * u)
                 textC(c, mLbl, mpill.centerX(), mpill.centerY(), 8.8f * u, SpaceColors.TEXT, true)
@@ -983,26 +1041,14 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray, dt:
     val pad = 10f * u
     val landmarks = SpaceScene.landmarks(p)
 
-    // The ad panel is a fixed view under the title: always on a station, near a board on game planets
-    var nearBoard = -1
-    var boardDist = 999f
+    // The two ad boards show the native ad on their own screens
+    val boards = ArrayList<AdBoard>()
     for (lm in landmarks) {
         if (!lm.id.startsWith("native_ad")) continue
-        val lp = lm.pos()
-        val d = hypot(space.charX - lp.x, space.charZ - lp.z)
-        if (d < boardDist) { boardDist = d; nearBoard = if (lm.id == "native_ad_1") 0 else 1 }
+        val pt = SpaceCatalog.project(lm.pos(), vp, w, h)
+        if (pt.visible && !pt.behind && pt.x in 0f..w && pt.y in 0f..h) boards.add(AdBoard(if (lm.id == "native_ad_1") 0 else 1, pt.x, pt.y))
     }
-    val dockTop = pad + 92f * u
-    val dockH = (ads?.nativeDockHeightPx() ?: 0).toFloat()
-    val dockOn = space.panel == null && !space.searchOpen && !exchangeOpen && !overlayBlocking() &&
-        (p.isStation || boardDist < 13f) && ads?.isNativeReady(nearBoard.coerceAtLeast(0)) == true
-    if (dockOn) {
-        ads?.showNativeDock(nearBoard.coerceAtLeast(0), (dockTop + topInset).toInt())
-    } else if (space.panel != "native_ad") {
-        ads?.hideNativeDock()
-        if (p.isStation || boardDist < 13f) ads?.preloadNative(nearBoard.coerceAtLeast(0))
-    }
-    val labelTop = if (dockOn) dockTop + dockH + 22f * u else 88f * u
+    val adRect = spaceBoardAd(boards, pad + 92f * u)
 
     // Floating labels on the monuments
     var nearLm: PlanetLandmark? = null
@@ -1015,10 +1061,11 @@ private fun GameView.drawPlanetHud(c: Canvas, p: GamePlanet, vp: FloatArray, dt:
         if (!pt.visible || pt.behind) continue
 
         val sx = pt.x.coerceIn(48f * u, w - 48f * u)
-        val sy = pt.y.coerceIn(labelTop, max(labelTop, h - 180f * u))
+        val sy = pt.y.coerceIn(88f * u, h - 180f * u)
         val title = "${lm.icon} ${lm.label(gu)}"
         val pw = measure(title, 10.5f * u, true) + 18f * u
         val pill = RectF(sx - pw / 2f, sy - 17f * u, sx + pw / 2f, sy + 17f * u)
+        if (adRect != null && RectF.intersects(adRect, pill)) continue
         fillRR(c, pill, 17f * u, 0xE00A1328.toInt())
         strokeRR(c, pill, 17f * u, lm.color or (0xFF shl 24), if (dChar < 11f) 2.1f * u else 1.4f * u)
         textC(c, title, pill.centerX(), pill.centerY(), 10.5f * u, SpaceColors.TEXT, true)
@@ -1142,7 +1189,8 @@ private fun GameView.drawSpaceNativeAdModal(c: Canvas) {
     val adH = (ads?.nativeDockHeightPx() ?: 0).toFloat().coerceAtLeast(150f * u)
     val slot = RectF(card.left, card.top + 54f * u, card.right, card.top + 54f * u + adH)
     if (ads?.isNativeReady(space.adSlot) == true && !exchangeOpen && !overlayBlocking()) {
-        ads?.showNativeDock(space.adSlot, (slot.top + topInset).toInt())
+        val adW = ads?.nativeDockWidthPx() ?: 0
+        ads?.showNativeDock(space.adSlot, ((w - adW) / 2f).toInt(), (slot.top + topInset).toInt())
     } else {
         ads?.hideNativeDock()
         ads?.preloadNative(space.adSlot)
@@ -1389,6 +1437,13 @@ private fun angleDiffDeg(a: Float, b: Float): Float {
 fun GameView.spaceTouch(e: MotionEvent): Boolean {
     val s = space
     if (e.y > h && e.actionMasked == MotionEvent.ACTION_DOWN) return true
+    s.touching = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
+    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+        // take the ad away before the finger can lift on it
+        s.stillSince = 0L
+        s.boardRect = null
+        invalidate()
+    }
 
     // If a modal overlay (search / info / tools / daily) is open, let GameView handle taps & scrolls normally!
     if (s.searchOpen || s.panel != null || exchangeOpen || overlayBlocking()) {
