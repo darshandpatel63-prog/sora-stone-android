@@ -57,6 +57,8 @@ pub struct Profile {
     pub best_zen_score: i64,
     pub coins: i64,
     pub diamonds: i64,
+    /// Coins of individual games (see `wallet`); `coins` is the universal coin.
+    pub game_coins: std::collections::BTreeMap<String, i64>,
     pub daily_streak: u32,
     pub last_daily_completed_date: Option<String>,
 
@@ -97,6 +99,7 @@ impl Default for Profile {
             best_zen_score: 0,
             coins: 120,
             diamonds: 5,
+            game_coins: Default::default(),
             daily_streak: 0,
             last_daily_completed_date: None,
             unlocked_themes: vec!["hinoki".into()],
@@ -320,6 +323,7 @@ impl Profile {
             self.diamond_ad_ladder = DiamondLadder::default();
         }
         self.coins = self.coins.max(0);
+        self.game_coins.values_mut().for_each(|v| *v = (*v).max(0));
         self.diamonds = self.diamonds.max(0);
         if self.login_calendar.current_day < 1 || self.login_calendar.current_day > 7 {
             self.login_calendar.current_day = 1;

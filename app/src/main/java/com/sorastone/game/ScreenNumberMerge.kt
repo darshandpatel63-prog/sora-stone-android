@@ -233,6 +233,7 @@ fun GameView.drawNm(c: Canvas) {
     if (!over) g.overAt = 0L
 
     // background
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, th.bg2, th.bg, android.graphics.Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null
@@ -591,7 +592,7 @@ private fun GameView.drawNmSettings(c: Canvas, th: NmTheme, st: JSONObject, card
 fun GameView.exitNm() {
     nm.reset()
     cmd("goto_title")
-    ui = "title"
+    goHome()
 }
 
 private fun nmAdjacent(a: Int, b: Int, cols: Int): Boolean =

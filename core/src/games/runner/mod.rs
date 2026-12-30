@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const RUN_COIN_CAP: i64 = 40;
-pub const DAILY_COIN_CAP: i64 = 150;
 pub const SKILL_MAX: u8 = 3;
 
 /// (id, hero, name, coins, diamonds). Legendary = diamonds only. Cosmetic only.
@@ -247,7 +245,7 @@ impl RunnerSave {
             self.paid_date = date.into();
             self.paid_today = 0;
         }
-        let pay = r.reward().min((DAILY_COIN_CAP - self.paid_today).max(0));
+        let pay = r.reward().max(0);
         self.paid_today += pay;
         pay
     }

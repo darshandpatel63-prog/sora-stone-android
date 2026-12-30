@@ -77,21 +77,27 @@ fun GameView.drawTablePlay(c: Canvas) {
     tbDrawOverlays(c, v)
 }
 
+private val TB_SEAT_MARK = arrayOf("●", "◆", "▲", "■", "★", "✚")
+
 fun GameView.tbPlayersRow(c: Canvas, y: Float, hh: Float, n: Int) {
     val th = theme
     val tb = tbl
     val v = tb.view ?: return
+    val vs = tbViewSeat()
     val gap = 4f * u
     val pw = (w - 12f * u - gap * (n - 1)) / n
     val pulse = 0.5f + 0.5f * sin(t / 220f)
     for (s in 0 until n) {
         val r = RectF(6f * u + s * (pw + gap), y, 6f * u + s * (pw + gap) + pw, y + hh)
         val turn = tb.turn == s && !tb.over
-        fillRR(c, r, 12f * u, if (turn) al(tbSeatColor(s), 0.22f) else th.surfaceBg)
-        strokeRR(c, r, 12f * u, if (turn) al(tbSeatColor(s), 0.6f + 0.4f * pulse) else th.surfaceBorder, if (turn) 2.4f * u else 1.1f * u)
-        circle(c, r.left + 11f * u, r.top + 14f * u, 5f * u, tbSeatColor(s))
+        val isOther = vs >= 0 && s != vs
+        val seatCol = if (isOther) al(tbSeatColor(s), 0.72f) else tbSeatColor(s)
+        fillRR(c, r, 12f * u, if (turn) al(tbSeatColor(s), if (isOther) 0.16f else 0.24f) else al(th.surfaceBg, if (isOther) 0.78f else 1f))
+        strokeRR(c, r, 12f * u, if (turn) al(tbSeatColor(s), 0.6f + 0.4f * pulse) else if (!isOther && vs >= 0) al(tbSeatColor(s), 0.55f) else th.surfaceBorder, if (turn) 2.4f * u else if (!isOther && vs >= 0) 1.6f * u else 1.1f * u)
+        val mark = TB_SEAT_MARK[s.coerceIn(0, TB_SEAT_MARK.lastIndex)]
+        textC(c, mark, r.left + 11f * u, r.top + 14f * u, 11f * u, seatCol, true)
         val fs = if (n > 4) 10.5f * u else 12f * u
-        textL(c, ellipsize(tbName(s), fs, pw - 26f * u), r.left + 20f * u, r.top + 14f * u, fs, th.text, true)
+        textL(c, ellipsize(tbName(s), fs, pw - 26f * u), r.left + 20f * u, r.top + 14f * u, fs, th.text, !isOther || turn)
         var info = ""
         try {
             when (tb.game) {
@@ -287,7 +293,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         yy += 26f * u
         val dr = tb.doneRes
         val rew = dr?.optInt("reward", 0) ?: 0
-        val msg = if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🪙" else "Daily 🪙 limit reached"
+        val msg = if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
         textC(c, msg, card.centerX(), yy, 17f * u, if (rew > 0) th.accent else th.muted, true)
         val by = card.bottom - 74f * u
         if (tb.room) {
@@ -327,12 +333,37 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
 
 class TTok(val seat: Int, val tok: Int, var x: Float, var y: Float, val legal: Boolean, val shield: Boolean, val pos: Int)
 
-fun GameView.tbDrawToken(c: Canvas, cx: Float, cy: Float, r: Float, color: Int, cos: IntArray, glow: Boolean, shield: Boolean) {
-    circle(c, cx + r * 0.08f, cy + r * 0.14f, r, Color.argb(70, 0, 0, 0))
-    circle(c, cx, cy, r, 0xFF222222.toInt())
-    circle(c, cx, cy, r * 0.88f, color)
-    circle(c, cx, cy, r * 0.58f, cos[0])
-    circle(c, cx, cy, r * 0.28f, cos[1])
+fun GameView.tbDrawToken(
+    c: Canvas,
+    cx: Float,
+    cy: Float,
+    r: Float,
+    color: Int,
+    cos: IntArray,
+    glow: Boolean,
+    shield: Boolean,
+    dim: Boolean = false,
+    seat: Int = -1,
+) {
+    val bodyAlpha = if (dim) 0.72f else 1f
+    val ringCol = if (dim) al(0xFF222222.toInt(), 0.72f) else 0xFF222222.toInt()
+    circle(c, cx + r * 0.08f, cy + r * 0.14f, r, Color.argb(if (dim) 45 else 75, 0, 0, 0))
+    circle(c, cx, cy, r, ringCol)
+    circle(c, cx, cy, r * 0.88f, al(color, bodyAlpha))
+    circle(c, cx, cy, r * 0.58f, al(cos[0], bodyAlpha))
+    circle(c, cx, cy, r * 0.28f, al(cos[1], bodyAlpha))
+    if (seat >= 0) {
+        val mark = TB_SEAT_MARK[seat.coerceIn(0, TB_SEAT_MARK.lastIndex)]
+        val mkCol = if (tbLum(color) > 0.55f) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
+        textC(c, mark, cx, cy + r * 0.02f, r * 0.62f, al(mkCol, if (dim) 0.68f else 0.92f), true)
+    }
+    if (dim) {
+        circle(c, cx, cy, r * 0.98f, Color.argb(48, 0, 0, 0))
+    } else if (seat >= 0) {
+        strokeP.color = Color.argb(175, 255, 255, 255)
+        strokeP.strokeWidth = max(1.2f * u, r * 0.1f)
+        c.drawCircle(cx, cy, r * 0.96f, strokeP)
+    }
     if (shield) {
         strokeP.color = 0xFF40C4FF.toInt(); strokeP.strokeWidth = 2.4f * u
         c.drawCircle(cx, cy, r * 1.12f, strokeP)
@@ -454,7 +485,8 @@ fun GameView.tbDrawLudo(c: Canvas, br: RectF, v: JSONObject) {
         val sx = br.left + k.x * cell
         val sy = br.top + k.y * cell
         val shieldTarget = tb.shieldMode && myTurn && k.seat == vs && k.pos in 0..50 && !k.shield
-        tbDrawToken(c, sx, sy, cell * 0.36f, col, cosT, k.legal || shieldTarget, k.shield)
+        val isOther = vs >= 0 && k.seat != vs
+        tbDrawToken(c, sx, sy, cell * 0.36f, col, cosT, k.legal || shieldTarget, k.shield, isOther, k.seat)
         if (k.legal && !tb.shieldMode) addHit(RectF(sx - cell * 0.6f, sy - cell * 0.6f, sx + cell * 0.6f, sy + cell * 0.6f)) { tbAct(pJo("t" to "move", "tok" to k.tok)) }
         if (shieldTarget) addHit(RectF(sx - cell * 0.6f, sy - cell * 0.6f, sx + cell * 0.6f, sy + cell * 0.6f)) { tbAct(pJo("t" to "power", "k" to "shield", "tok" to k.tok)) }
     }
@@ -516,11 +548,13 @@ fun GameView.tbDrawIsto(c: Canvas, br: RectF, v: JSONObject) {
     } catch (e: Exception) {
     }
     tbSpread(list)
+    val vs = tbViewSeat()
     for (k in list.sortedBy { if (it.legal) 1 else 0 }) {
         val col = TB_CORNER[corner.getOrElse(k.seat) { k.seat }.coerceIn(0, 3)]
         val sx = X(k.x)
         val sy = Y(k.y)
-        tbDrawToken(c, sx, sy, cell * 0.3f, col, cosT, k.legal, false)
+        val isOther = vs >= 0 && k.seat != vs
+        tbDrawToken(c, sx, sy, cell * 0.3f, col, cosT, k.legal, false, isOther, k.seat)
         if (k.legal) addHit(RectF(sx - cell * 0.5f, sy - cell * 0.5f, sx + cell * 0.5f, sy + cell * 0.5f)) { tbAct(pJo("t" to "move", "tok" to k.tok)) }
     }
 }
@@ -597,8 +631,10 @@ fun GameView.tbDrawSnl(c: Canvas, br: RectF, v: JSONObject) {
     } catch (e: Exception) {
     }
     tbSpread(list)
+    val vs = tbViewSeat()
     for (k in list) {
         val a = TB_SEAT6[k.seat.coerceIn(0, 5)]
-        tbDrawToken(c, X(k.x), Y(k.y), cell * 0.28f, a, cosT, tb.turn == k.seat && !tb.over, false)
+        val isOther = vs >= 0 && k.seat != vs
+        tbDrawToken(c, X(k.x), Y(k.y), cell * 0.28f, a, cosT, tb.turn == k.seat && !tb.over, false, isOther, k.seat)
     }
 }

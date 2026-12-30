@@ -233,7 +233,7 @@ fn save_is_tolerant_and_legendary_is_diamond_only() {
 }
 
 #[test]
-fn rewards_are_capped_and_ranked_pays_nothing() {
+fn every_collected_coin_is_paid_and_ranked_pays_nothing() {
     let mut save = RunnerSave::default();
     let mut r = run(1, Mode::Endless);
     r.coins_got = 100_000;
@@ -241,7 +241,8 @@ fn rewards_are_capped_and_ranked_pays_nothing() {
     for _ in 0..10 {
         total += save.finish_run(&r, "2026-12-23");
     }
-    assert_eq!(total, DAILY_COIN_CAP);
+    assert_eq!(total, 10 * r.reward());
+    assert!(r.reward() >= 100_000);
     r.ranked = true;
     assert_eq!(r.reward(), 0);
 }

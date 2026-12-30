@@ -165,12 +165,28 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
         val dx = b.getDouble(2).toFloat()
         val dy = b.getDouble(3).toFloat()
         val col = GUN_SKIN[b.getInt(5).coerceIn(0, 3)].let { if (b.getInt(5) == 0) 0xFFFFE8A3.toInt() else it }
-        if (b.getInt(4) == 6) {
-            line(c, x - dx * 1.4f, y - dy * 1.4f, x, y, al(0xFFFF9F43.toInt(), 0.6f), 5f)
-            circle(c, x, y, 4.5f, col)
-        } else {
-            line(c, x - dx * 1.3f, y - dy * 1.3f, x, y, al(col, 0.35f), 4f)
-            line(c, x - dx * 0.7f, y - dy * 0.7f, x, y, col, 1.8f)
+        when (b.getInt(4)) {
+            6 -> {
+                line(c, x - dx * 1.4f, y - dy * 1.4f, x, y, al(0xFFFF9F43.toInt(), 0.6f), 5f)
+                circle(c, x, y, 4.5f, col)
+            }
+            8 -> { // Agni Plasma bolt
+                circle(c, x, y, 6.2f, al(0xFF56DCFF.toInt(), 0.35f))
+                line(c, x - dx * 1.1f, y - dy * 1.1f, x, y, al(0xFF56DCFF.toInt(), 0.75f), 4.2f)
+                circle(c, x, y, 3.2f, Color.WHITE)
+            }
+            10 -> { // Indra Railgun beam
+                line(c, x - dx * 3.0f, y - dy * 3.0f, x, y, al(0xFFAE7BFF.toInt(), 0.55f), 7f)
+                line(c, x - dx * 2.4f, y - dy * 2.4f, x, y, Color.WHITE, 2.4f)
+            }
+            7 -> { // Pulse Carbine crisp cyan tracer
+                line(c, x - dx * 1.5f, y - dy * 1.5f, x, y, al(0xFF39E09B.toInt(), 0.42f), 4f)
+                line(c, x - dx * 0.8f, y - dy * 0.8f, x, y, 0xFFCBFFE8.toInt(), 2f)
+            }
+            else -> {
+                line(c, x - dx * 1.3f, y - dy * 1.3f, x, y, al(col, 0.35f), 4f)
+                line(c, x - dx * 0.7f, y - dy * 0.7f, x, y, col, 1.8f)
+            }
         }
     }
 
@@ -221,6 +237,7 @@ internal fun GameView.drawCombatMatch(c: Canvas) {
 }
 
 private fun GameView.drawBack(c: Canvas, th: CTheme, seed: Int, camX: Float, camY: Float, s: Float, mh: Float) {
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, 0f, 0f, h, th.top, th.bottom, Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null
@@ -366,20 +383,90 @@ private fun GameView.drawLoot(c: Canvas, loot: JSONArray, left: Float, right: Fl
 }
 
 /** Weapon built from simple shapes, pointing along `ang` from the hand. */
-private fun GameView.drawGun(c: Canvas, x: Float, y: Float, ang: Float, w: Int, color: Int, flip: Float) {
+private fun GameView.drawGun(c: Canvas, x: Float, y: Float, ang: Float, w: Int, color: Int, flip: Float, attach: Int = 0) {
     c.save()
     c.translate(x, y)
     c.rotate(ang * 180f / PI.toFloat())
     if (flip < 0f) c.scale(1f, -1f)
-    val len = floatArrayOf(10f, 14f, 21f, 18f, 28f, 23f, 22f)[w.coerceIn(0, 6)]
-    val thick = floatArrayOf(3.6f, 4.4f, 4.4f, 5f, 3.6f, 6f, 8f)[w.coerceIn(0, 6)]
-    box(c, -3f, -thick / 2f, len, thick / 2f, 0xFF232838.toInt())
-    box(c, -1f, -thick / 2f, len * 0.6f, -thick / 2f + 1.8f, color)
-    box(c, 0f, thick / 2f, 3f, thick / 2f + 5f, 0xFF232838.toInt())
-    if (w == 1 || w == 2 || w == 5) box(c, 6f, thick / 2f, 9f, thick / 2f + 6f, color)
-    if (w == 4) box(c, 5f, -thick / 2f - 3f, 13f, -thick / 2f, color)
-    if (w == 6) circle(c, len, 0f, 4.6f, color)
+    val wi = w.coerceIn(0, 10)
+    // 0 pistol, 1 smg, 2 rifle, 3 shotgun, 4 sniper, 5 lmg, 6 rocket, 7 burst, 8 plasma, 9 minigun, 10 railgun
+    val len = floatArrayOf(10f, 14f, 21f, 18f, 28f, 23f, 22f, 22f, 20f, 25f, 30f)[wi]
+    val thick = floatArrayOf(3.6f, 4.4f, 4.4f, 5.2f, 3.6f, 6f, 8f, 4.6f, 5.6f, 7.6f, 5.0f)[wi]
+    val body = 0xFF232838.toInt()
+    val dark = 0xFF141824.toInt()
+    // stock for long guns
+    if (wi >= 2 && wi != 9) box(c, -8f, -thick * 0.45f, -2f, thick * 0.4f, dark)
+    // main receiver
+    box(c, -3f, -thick / 2f, len, thick / 2f, body)
+    box(c, -1f, -thick / 2f, len * 0.65f, -thick / 2f + 1.9f, color)
+    // pistol grip
+    box(c, -0.5f, thick / 2f, 3f, thick / 2f + 5.2f, dark)
+    when (wi) {
+        1, 2, 5, 7 -> { // mags
+            val mh = if (attach == 2) 8.2f else if (attach == 4) 4.6f else 6.2f
+            box(c, 6f, thick / 2f, 9.2f, thick / 2f + mh, color)
+        }
+        3 -> { // pump shotgun forend
+            box(c, 7f, thick * 0.35f, 13f, thick * 0.85f, color)
+            box(c, len - 2f, -thick * 0.42f, len + 2.5f, thick * 0.42f, dark)
+        }
+        4 -> { // sniper scope + long barrel
+            box(c, 4f, -thick / 2f - 3.6f, 13f, -thick / 2f, color)
+            box(c, len, -1.2f, len + 5f, 1.2f, dark)
+        }
+        6 -> { // rocket tube bell
+            circle(c, len, 0f, 4.8f, color)
+            box(c, len - 4f, -thick * 0.55f, len + 1f, thick * 0.55f, dark)
+        }
+        8 -> { // Agni Plasma glowing core + prongs
+            box(c, 5f, -1.4f, len - 2f, 1.4f, 0xFF56DCFF.toInt())
+            box(c, len - 3f, -thick * 0.65f, len + 2f, -thick * 0.25f, color)
+            box(c, len - 3f, thick * 0.25f, len + 2f, thick * 0.65f, color)
+        }
+        9 -> { // Chakra Minigun multi-barrels + ammo drum
+            for (dy in floatArrayOf(-2.4f, 0f, 2.4f)) box(c, 6f, dy - 0.9f, len + 4f, dy + 0.9f, dark)
+            box(c, 2f, thick / 2f, 10f, thick / 2f + 7f, color)
+            box(c, -2f, -thick / 2f - 3.2f, 6f, -thick / 2f, dark)
+        }
+        10 -> { // Indra Railgun dual energized rails
+            box(c, 3f, -thick * 0.68f, len + 4f, -thick * 0.22f, color)
+            box(c, 3f, thick * 0.22f, len + 4f, thick * 0.68f, color)
+            box(c, 5f, -1.0f, len + 1f, 1.0f, 0xFFAE7BFF.toInt())
+            box(c, 3f, -thick / 2f - 3.2f, 10f, -thick / 2f - 0.4f, 0xFF56DCFF.toInt())
+        }
+    }
+    // Pulse Carbine glowing burst chevron
+    if (wi == 7) box(c, 10f, -1.0f, len - 1f, 1.0f, 0xFF39E09B.toInt())
+    // Attachments: 1 scope, 2 big mag, 3 grip, 4 fast loader
+    if (attach == 1 && wi != 4) box(c, 4f, -thick / 2f - 3.2f, 11.5f, -thick / 2f - 0.4f, 0xFF56DCFF.toInt())
+    if (attach == 3) box(c, 10f, thick / 2f, 12.6f, thick / 2f + 4.8f, 0xFFFFCA4B.toInt())
     c.restore()
+}
+
+/** Live oversized preview card for the Combat Arena Loadout tab. */
+fun GameView.drawGunPreview(c: Canvas, rect: RectF, weaponIdx: Int, wskinIdx: Int, attachIdx: Int, name: String) {
+    fillRR(c, rect, 16f * u, 0xEE0D152C.toInt())
+    strokeRR(c, rect, 16f * u, 0x8856DCFF.toInt(), 1.4f * u)
+    val skinCol = intArrayOf(0xFF9EB4D8.toInt(), 0xFF39E09B.toInt(), 0xFFFF6B3D.toInt(), 0xFFFFCA4B.toInt())[wskinIdx.coerceIn(0, 3)]
+    // subtle blueprint grid behind weapon
+    strokeP.color = al(0xFF56DCFF.toInt(), 0.1f)
+    strokeP.strokeWidth = 1f
+    var gx = rect.left + 16f * u
+    while (gx < rect.right - 8f * u) { c.drawLine(gx, rect.top + 8f * u, gx, rect.bottom - 8f * u, strokeP); gx += 22f * u }
+    var gy = rect.top + 14f * u
+    while (gy < rect.bottom - 8f * u) { c.drawLine(rect.left + 8f * u, gy, rect.right - 8f * u, gy, strokeP); gy += 22f * u }
+    // soft glow
+    circle(c, rect.centerX() + 10f * u, rect.centerY() - 2f * u, 34f * u, al(skinCol, 0.16f))
+    // scaled procedural gun
+    c.save()
+    c.translate(rect.centerX() - 28f * u, rect.centerY() + 2f * u)
+    val sc = min(rect.width() / 66f, rect.height() / 30f) * 0.72f
+    c.scale(sc, sc)
+    drawGun(c, 0f, 0f, -0.05f, weaponIdx, skinCol, 1f, attachIdx)
+    c.restore()
+    textL(c, name.uppercase(), rect.left + 12f * u, rect.top + 16f * u, 11.5f * u, 0xFFF3F7FF.toInt(), true)
+    val skNames = arrayOf("Steel", "Jade", "Lava", "Suvarna")
+    textR(c, skNames[wskinIdx.coerceIn(0, 3)], rect.right - 12f * u, rect.top + 16f * u, 10.5f * u, skinCol, true)
 }
 
 private val OUTLINE_MINE = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
@@ -844,7 +931,7 @@ private fun GameView.drawResult(c: Canvas) {
             "Damage" to r.optInt("damage").toString(),
             "Best streak" to r.optInt("streak").toString(),
             "MVP" to r.optString("mvp"),
-            "Coins" to if (g.net == 3) "—" else "+${r.optInt("coins")} 🪙",
+            "Coins" to if (g.net == 3) "—" else "+${r.optInt("coins")} 🎯",
         )
         for ((i, row) in rows.withIndex()) {
             val y = h * 0.26f + i * 24f * k

@@ -91,9 +91,9 @@ internal fun GameView.bgWrap(s: String, size: Float, maxW: Float): List<String> 
     return out
 }
 
-internal fun bgPrice(it: JSONObject): String = when {
+internal fun GameView.bgPrice(it: JSONObject, wallet: String): String = when {
     it.optInt("diamonds") > 0 -> "💎 " + it.optInt("diamonds")
-    it.optInt("coins") > 0 -> "🪙 " + it.optInt("coins")
+    it.optInt("coins") > 0 -> walletIcon(wallet) + " " + it.optInt("coins") * walletRate(wallet)
     else -> "Free"
 }
 
@@ -156,7 +156,8 @@ internal fun GameView.bgTrail(c: Canvas, pts: List<FloatArray>, style: Int, c1: 
  */
 internal fun GameView.bgShop(
     c: Canvas, x0: Float, y0: Float, wd: Float, items: List<JSONObject>, owned: Set<String>, eq: String, sel: String,
-    describe: (JSONObject) -> String, pick: (String) -> Unit, buy: (String) -> Unit, equip: (String) -> Unit
+    describe: (JSONObject) -> String, pick: (String) -> Unit, buy: (String) -> Unit, equip: (String) -> Unit,
+    wallet: String
 ): Float {
     val th = theme
     val cols = 3
@@ -181,7 +182,7 @@ internal fun GameView.bgShop(
         val st = when {
             id == eq -> "✓ Equipped"
             owned.contains(id) -> "Owned"
-            else -> bgPrice(it)
+            else -> bgPrice(it, wallet)
         }
         textC(c, st, r.centerX(), r.top + 66f * u, fit(st, 10.5f * u, cw - 8f * u, true), if (id == eq) th.accent else th.muted, true)
         addHit(r) { pick(id) }
@@ -206,8 +207,9 @@ internal fun GameView.bgShop(
             id == eq -> button(c, br, "Equipped", th.accent, th.accentText, false) {}
             owned.contains(id) -> button(c, br, "Equip", th.accent, th.accentText) { equip(id) }
             else -> {
-                val have = if (dia > 0) prof.optLong("diamonds") >= dia else prof.optLong("coins") >= coin
-                val label = (if (have) "Buy  " else "Need  ") + bgPrice(cur)
+                val coinPrice = gamePrice(wallet, coin)
+                val have = if (dia > 0) prof.optLong("diamonds") >= dia else coinPrice.second
+                val label = (if (have) "Buy  " else "Need  ") + (if (dia > 0 || coin == 0) bgPrice(cur, wallet) else coinPrice.first)
                 button(c, br, label, th.accent, th.accentText, have) { buy(id) }
             }
         }
@@ -315,7 +317,7 @@ fun GameView.bottleBack(): Boolean {
         b.paused = !b.paused
         return true
     }
-    ui = "hub"
+    goHome()
     return true
 }
 
@@ -470,12 +472,9 @@ private fun GameView.bottleMenu(c: Canvas) {
         textC(c, fmt(st.second), pad + bw3 * (i + 0.5f), sr.top + 22f * u, 20f * u, th.text, true)
         textC(c, st.first, pad + bw3 * (i + 0.5f), sr.top + 42f * u, 11f * u, th.muted)
     }
-    val runCap = cat?.optInt("runCap", 20) ?: 20
-    val dayCap = cat?.optInt("dailyCap", 100) ?: 100
-    val paid = if (bs != null && bs.optString("paid_date") == game.dateKey()) bs.optInt("paid_today") else 0
-    val hint = if (b.mode == "practice") "Practice pays no coins." else "🪙 Pays up to $runCap per run · $dayCap per day (${max(0, dayCap - paid)} left today)"
+    val hint = if (b.mode == "practice") "Practice pays no coins." else tr("🍾 Coins you earn here are Bottle coins (up to 20 per run)", "🍾 અહીં કમાયેલા સિક્કા Bottle wallet માં જમા થાય છે (દરેક run માં 20 સુધી)")
     textC(c, hint, sr.centerX(), sr.bottom - 24f * u, fit(hint, 12f * u, cw - 20f * u), th.muted)
-    textC(c, "Perfect = 2🪙 · stable = 1🪙", sr.centerX(), sr.bottom - 9f * u, 10.5f * u, th.muted)
+    textC(c, "Perfect = 2🍾 · stable = 1🍾", sr.centerX(), sr.bottom - 9f * u, 10.5f * u, th.muted)
     y = sr.bottom + 12f * u
 
     // picker
@@ -499,7 +498,8 @@ private fun GameView.bottleMenu(c: Canvas) {
         { if (b.tab == 0) it.optString("note") else "Trail effect: " + (BG_TRAIL_NAMES.getOrNull(it.optInt("style")) ?: "Special") + ". Cosmetic only." },
         { b.sel = it },
         { id -> xcmd("bf_buy", args("kind" to kind, "id" to id)); b.sel = id },
-        { id -> xcmd("bf_equip", args("kind" to kind, "id" to id)); cmd("state"); b.sel = id }
+        { id -> xcmd("bf_equip", args("kind" to kind, "id" to id)); cmd("state"); b.sel = id },
+        "bottle"
     )
     y += 14f * u
 
@@ -614,6 +614,7 @@ private fun GameView.bfBottle(c: Canvas, bo: JSONObject, fill: Float, c1: Int, c
     fillRR(c, body, bw * 0.28f, al(Color.WHITE, 0.3f))
     val wt = max(bh / 2f - fill * bh, body.top + 2f)
     val water = RectF(body.left + 2f, wt, body.right - 2f, body.bottom - 2f)
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, water.top, 0f, water.bottom, c1, c2, Shader.TileMode.CLAMP)
     c.drawRoundRect(water, bw * 0.22f, bw * 0.22f, fillP)
     fillP.shader = null
@@ -786,7 +787,7 @@ private fun GameView.bottleResultCard(c: Canvas, v: JSONObject) {
     val coinTxt = when {
         b.room || v.optBoolean("ranked") -> "Ranked race: no coins"
         mode == "practice" -> "Practice pays no coins"
-        paid > 0 -> "🪙 +$paid"
+        paid > 0 -> "🍾 +$paid"
         else -> "No coins this time (cap reached or no landings)"
     }
     textC(c, coinTxt, w / 2f, r.top + 156f * u, fit(coinTxt, 15f * u, r.width() - 24f * u, true), th.text, true)

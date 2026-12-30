@@ -31,7 +31,7 @@ pub fn skin_price(kind: &str, id: &str) -> Option<(i64, i64)> {
 
 pub fn catalog_json() -> Value {
     json!({
-        "weapons": data::WEAPONS.iter().map(|w| json!({"id":w.id,"name":w.name,"dmg":w.dmg * w.pellets as f64,"rate":(1.0/w.interval*10.0).round()/10.0,"mag":w.mag,"range":w.range})).collect::<Vec<_>>(),
+        "weapons": data::WEAPONS.iter().map(|w| json!({"id":w.id,"name":w.name,"dmg":w.dmg * w.pellets as f64,"rate":(1.0/w.interval*10.0).round()/10.0,"mag":w.mag,"range":w.range,"pellets":w.pellets,"reload":w.reload,"blast":w.blast,"recoil":w.recoil})).collect::<Vec<_>>(),
         "skills": data::SKILLS.iter().map(|s| json!({"id":s.0,"name":s.1,"desc":s.2,"cd":s.3})).collect::<Vec<_>>(),
         "passives": data::PASSIVES.iter().map(|s| json!({"id":s.0,"name":s.1,"desc":s.2})).collect::<Vec<_>>(),
         "pets": data::PETS.iter().map(|p| json!({"id":p.0,"name":p.1,"desc":p.2,"cd":p.3,"coins":p.4,"dia":p.5})).collect::<Vec<_>>(),
@@ -65,6 +65,12 @@ pub struct CombatSave {
     pub assist: bool,
     pub left_hand: bool,
     pub shake: bool,
+    /// Match time limit in seconds (0 = unlimited when kill_limit > 0).
+    pub match_time: u16,
+    /// Optional kill target (0 = auto default or no kill cap when match_time > 0).
+    pub kill_limit: u16,
+    /// Allow bots in Friends rooms (default false: players-only).
+    pub room_bots: bool,
     /// Battle Royale squad size: 1, 2 or 4.
     pub br_squad: u8,
     /// Button size: 0 small, 1 normal, 2 large.
@@ -101,6 +107,9 @@ impl Default for CombatSave {
             assist: true,
             left_hand: false,
             shake: true,
+            match_time: 180,
+            kill_limit: 0,
+            room_bots: false,
             br_squad: 1,
             buttons: 1,
             matches: 0,
@@ -178,6 +187,12 @@ impl CombatSave {
         }
         self.team_size = self.team_size.clamp(2, 5);
         self.difficulty = self.difficulty.min(2);
+        if self.match_time > 1800 {
+            self.match_time = 180;
+        }
+        if self.kill_limit > 100 {
+            self.kill_limit = 0;
+        }
         if ![1, 2, 4].contains(&self.br_squad) {
             self.br_squad = 1;
         }
@@ -291,9 +306,10 @@ impl CombatSave {
         for (i, &n) in run.kills_by.iter().enumerate() {
             if n > 0 {
                 let key = match i {
-                    7 => "melee",
-                    8 => "grenade",
-                    _ => data::WEAPONS[i].id,
+                    data::MELEE_KILL_IDX => "melee",
+                    data::NADE_KILL_IDX => "grenade",
+                    k if k < data::WEAPONS.len() => data::WEAPONS[k].id,
+                    _ => continue,
                 };
                 *self.mastery.entry(key.into()).or_insert(0) += n as u64;
             }

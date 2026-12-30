@@ -136,7 +136,7 @@ fun GameView.gravBack(): Boolean {
         g.paused = !g.paused
         return true
     }
-    ui = "hub"
+    goHome()
     return true
 }
 
@@ -223,10 +223,7 @@ private fun GameView.gravMenu(c: Canvas) {
     textC(c, "Best score", pad + cw * 0.25f, sr.top + 42f * u, 11f * u, th.muted)
     textC(c, fmt(gs?.optLong("best_dist") ?: 0L) + " m", pad + cw * 0.75f, sr.top + 22f * u, 20f * u, th.text, true)
     textC(c, "Best distance", pad + cw * 0.75f, sr.top + 42f * u, 11f * u, th.muted)
-    val runCap = cat?.optInt("runCap", 30) ?: 30
-    val dayCap = cat?.optInt("dailyCap", 120) ?: 120
-    val paid = if (gs != null && gs.optString("paid_date") == game.dateKey()) gs.optInt("paid_today") else 0
-    val hint = if (g.mode == "practice") "Practice pays no coins." else "🪙 Pays up to $runCap per run · $dayCap per day (${max(0, dayCap - paid)} left today)"
+    val hint = if (g.mode == "practice") "Practice pays no coins." else tr("🌀 Every coin you collect is added as Gravity coins", "🌀 ભેગા કરેલા બધા સિક્કા Gravity wallet માં જમા થાય છે")
     textC(c, hint, sr.centerX(), sr.bottom - 20f * u, fit(hint, 12f * u, cw - 20f * u), th.muted)
     y = sr.bottom + 12f * u
 
@@ -253,7 +250,8 @@ private fun GameView.gravMenu(c: Canvas) {
         },
         { g.sel = it },
         { id -> xcmd("gf_buy", args("kind" to kind, "id" to id)); g.sel = id },
-        { id -> xcmd("gf_equip", args("kind" to kind, "id" to id)); cmd("state"); g.sel = id }
+        { id -> xcmd("gf_equip", args("kind" to kind, "id" to id)); cmd("state"); g.sel = id },
+        "gravity"
     )
     y += 14f * u
 
@@ -445,6 +443,7 @@ private fun GameView.gravPlay(c: Canvas) {
     val wd = (cat?.optJSONArray("worlds")).bgObjs().getOrNull(v.optInt("world_idx"))
     val s1 = parseColor(wd?.optString("sky1"), th.pageBg)
     val s2 = parseColor(wd?.optString("sky2"), th.surfaceBg)
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, 0f, 0f, h, bgMix(s1, Color.BLACK, 0.2f), bgMix(s1, s2, 0.55f), Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null
@@ -527,7 +526,7 @@ private fun GameView.gravPlay(c: Canvas) {
 
     // HUD
     textC(c, v.optLong("score").toString(), w / 2f, 28f * u, 28f * u, Color.WHITE, true)
-    textC(c, "${v.optLong("dist")} m · 🪙 ${v.optInt("coins_got")}", w / 2f, 52f * u, 12f * u, al(Color.WHITE, 0.85f), true)
+    textC(c, "${v.optLong("dist")} m · 🌀 ${v.optInt("coins_got")}", w / 2f, 52f * u, 12f * u, al(Color.WHITE, 0.85f), true)
     if (!v.isNull("time_left")) textR(c, "⏱ ${v.optDouble("time_left").toInt()}s", w - 12f * u, 26f * u, 15f * u, Color.WHITE, true)
     if (v.optBoolean("ranked")) textR(c, "Ranked", w - 12f * u, 26f * u, 13f * u, Color.WHITE, true)
     val phase = v.optString("phase")
@@ -606,7 +605,7 @@ private fun GameView.gravResultCard(c: Canvas, v: JSONObject) {
     val coinTxt = when {
         g.room || v.optBoolean("ranked") -> "Ranked race: no coins"
         mode == "practice" -> "Practice pays no coins"
-        paid > 0 -> "🪙 +$paid"
+        paid > 0 -> "🌀 +$paid"
         else -> "No coins this time (cap reached or too short)"
     }
     textC(c, coinTxt, w / 2f, r.top + 156f * u, fit(coinTxt, 15f * u, r.width() - 24f * u, true), th.text, true)

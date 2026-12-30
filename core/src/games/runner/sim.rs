@@ -928,12 +928,12 @@ impl Run {
         (self.d + self.bonus) as i64
     }
 
-    /// Small wallet reward (the daily cap is applied by the save).
+    /// Wallet reward: every coin picked up, plus a small distance bonus.
     pub fn reward(&self) -> i64 {
         if self.practice() || self.ranked {
             0
         } else {
-            ((self.coins_got as i64) / 8 + (self.d as i64) / 300).min(super::RUN_COIN_CAP)
+            self.coins_got as i64 + (self.d as i64) / 300
         }
     }
 

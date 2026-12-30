@@ -65,7 +65,18 @@ internal fun GameView.combatRoomStart() {
         val name = r.players.first { it.id == id }.name
         guests.put(JSONObject().put("name", name).put("lo", hub.combatLoadout(id)))
     }
-    val out = xcmd("cb_room_new", args("mode" to r.aeroMode, "name" to r.name, "guests" to guests, "map" to combatVotedMap())).optJSONObject("cb")
+    val out = xcmd(
+        "cb_room_new",
+        args(
+            "mode" to r.aeroMode,
+            "name" to r.name,
+            "guests" to guests,
+            "map" to combatVotedMap(),
+            "bots" to r.combatBots,
+            "limit_sec" to r.combatLimitSec,
+            "kill_target" to r.combatKillTarget
+        )
+    ).optJSONObject("cb")
     val view = out?.optJSONObject("view")
     if (view == null) { notice = "Could not start the match"; noticeAt = t; return }
     cbt.hostView = view

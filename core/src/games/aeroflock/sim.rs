@@ -600,7 +600,7 @@ impl Run {
     }
 
     pub fn reward_coins(&self) -> i64 {
-        (self.coins() / 3 + self.score() / 250).min(RUN_COIN_CAP)
+        self.coins() + self.score() / 250
     }
 
     pub fn view(&self) -> Value {

@@ -93,6 +93,12 @@ pub struct Config {
     pub host_name: String,
     /// Room Team Deathmatch: all friends on one side against bots.
     pub coop: bool,
+    /// Fill empty slots with bots (false = humans only in friends rooms).
+    pub bots: bool,
+    /// Optional match time limit in seconds (Some(0.0) = unlimited).
+    pub limit_sec: Option<f64>,
+    /// Optional kill target to win (Some(0) = no kill cap).
+    pub kill_target: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -390,7 +396,7 @@ pub struct Run {
     pub difficulty: u8,
     assist: bool,
     /// Player kills per weapon index; 7 = melee, 8 = grenade.
-    pub kills_by: [u32; 9],
+    pub kills_by: [u32; KILLS_BY_LEN],
     /// A match with friends: pays nothing and keeps no personal record.
     pub room: bool,
     /// Latest buttons of the friends, by fighter index.
@@ -416,11 +422,16 @@ impl Run {
         let mut rng = Rng::new(cfg.seed | 1);
         let humans = 1 + cfg.guests.len().min(MAX_HUMANS - 1);
         let room = humans > 1;
+        let fill_bots = !room || cfg.bots || cfg.coop;
         let mut n = cfg.team_size.clamp(2, 5);
         if room {
-            n = n.max(if cfg.coop { humans } else { humans.div_ceil(2) });
+            n = if fill_bots {
+                n.max(if cfg.coop { humans } else { humans.div_ceil(2) })
+            } else {
+                humans.div_ceil(2)
+            };
         }
-        // friends take turns between the two sides, bots fill the empty places
+        // friends take turns between the two sides; bots fill empty places only when enabled
         let mut friends_team0 = 0;
         let mut sides: Vec<u8> = Vec::new();
         if room && cfg.mode == Mode::Tdm {
@@ -429,12 +440,26 @@ impl Run {
                 friends_team0 += usize::from(side == 0);
                 sides.push(side);
             }
-            let zeros = n - friends_team0;
-            sides.extend((humans..n * 2).map(|i| u8::from(i >= humans + zeros)));
+            if fill_bots {
+                let zeros = n.saturating_sub(friends_team0);
+                sides.extend((humans..n * 2).map(|i| u8::from(i >= humans + zeros)));
+            }
         }
         let count = match cfg.mode {
-            Mode::Tdm => n * 2,
-            Mode::Ffa => 8.max(humans),
+            Mode::Tdm => {
+                if fill_bots {
+                    n * 2
+                } else {
+                    humans
+                }
+            }
+            Mode::Ffa => {
+                if fill_bots {
+                    8.max(humans)
+                } else {
+                    humans
+                }
+            }
             Mode::Br => {
                 if cfg.br_squad == 4 {
                     16
@@ -610,12 +635,25 @@ impl Run {
             loot,
             score: [0, 0],
             target: match cfg.mode {
-                Mode::Tdm => (n * 5) as u32,
-                Mode::Ffa => 12,
+                Mode::Tdm | Mode::Ffa => match cfg.kill_target {
+                    Some(0) => 0,
+                    Some(k) => k.min(100),
+                    None => {
+                        if cfg.mode == Mode::Tdm {
+                            (n * 5) as u32
+                        } else {
+                            12
+                        }
+                    }
+                },
                 _ => 0,
             },
             limit: match cfg.mode {
-                Mode::Tdm | Mode::Ffa => 180.0,
+                Mode::Tdm | Mode::Ffa => match cfg.limit_sec {
+                    Some(s) if s <= 0.0 => 0.0,
+                    Some(s) => s.min(1800.0),
+                    None => 180.0,
+                },
                 _ => 0.0,
             },
             time: 0.0,
@@ -625,7 +663,7 @@ impl Run {
             ev: vec![],
             difficulty: cfg.difficulty.min(2),
             assist: cfg.assist,
-            kills_by: [0; 9],
+            kills_by: [0; KILLS_BY_LEN],
             room,
             remote: vec![Input::default(); count],
             backlog: vec![],
@@ -877,12 +915,18 @@ impl Run {
     fn check_end(&mut self) {
         match self.mode {
             Mode::Tdm => {
-                if self.score.iter().any(|&s| s >= self.target) || self.time >= self.limit {
+                let hit_k = self.target > 0 && self.score.iter().any(|&s| s >= self.target);
+                let hit_t = (self.limit > 0.0 && self.time >= self.limit)
+                    || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
+                if hit_k || hit_t {
                     self.over = true;
                 }
             }
             Mode::Ffa => {
-                if self.f.iter().any(|m| m.kills >= self.target) || self.time >= self.limit {
+                let hit_k = self.target > 0 && self.f.iter().any(|m| m.kills >= self.target);
+                let hit_t = (self.limit > 0.0 && self.time >= self.limit)
+                    || (self.limit <= 0.0 && self.target == 0 && self.time >= 1800.0);
+                if hit_k || hit_t {
                     self.over = true;
                 }
             }
@@ -943,7 +987,7 @@ impl Run {
                     && (o.y - y).abs() < 30.0
             });
             if !self.standing_mate(i) {
-                self.kill(i, None, "Bled out", false, 9);
+                self.kill(i, None, "Bled out", false, NONE_KILL_IDX);
                 continue;
             }
             let m = &mut self.f[i];
@@ -961,7 +1005,7 @@ impl Run {
                 m.downed -= DT;
                 if m.downed <= 0.0 {
                     m.downed = 0.001;
-                    self.kill(i, None, "Bled out", false, 9);
+                    self.kill(i, None, "Bled out", false, NONE_KILL_IDX);
                 }
             }
         }
@@ -1296,7 +1340,7 @@ impl Run {
         }
         self.weapon_tick(i, inp.fire || inp.auto);
         self.melee_tick(i);
-        if self.mode == Mode::Br {
+        if self.mode != Mode::Training {
             self.auto_loot(i);
         }
     }
@@ -1476,13 +1520,13 @@ impl Run {
         m.vy = nvy;
         m.ground = ground;
         if fell {
-            self.kill(i, None, "Fall", false, 9);
+            self.kill(i, None, "Fall", false, NONE_KILL_IDX);
         } else if hazard {
             let m = &mut self.f[i];
             m.hp -= 45.0 * DT;
             m.vy = m.vy.min(60.0);
             if m.hp <= 0.0 {
-                self.kill(i, None, "Hazard", false, 9);
+                self.kill(i, None, "Hazard", false, NONE_KILL_IDX);
             }
         }
     }
@@ -1628,7 +1672,7 @@ impl Run {
                 let (px, py) = (b.x + dx * stop, b.y + dy * stop);
                 if w.blast > 0.0 {
                     let (ex, ey) = (px - dx * 0.05, py - dy * 0.05);
-                    self.explode(ex, ey, w.blast, w.dmg, b.owner, w.name, 6);
+                    self.explode(ex, ey, w.blast, w.dmg, b.owner, w.name, b.w);
                 } else if let Some((_, j, reg)) = hit {
                     // damage falls to 60% past 60% of the range
                     let d = b.travelled + (dx * dx + dy * dy).sqrt() * stop;
@@ -1648,7 +1692,7 @@ impl Run {
                 && b.y > -200.0
                 && b.y < self.map.h + 100.0;
             if !alive && w.blast > 0.0 {
-                self.explode(b.x, b.y, w.blast, w.dmg, b.owner, w.name, 6);
+                self.explode(b.x, b.y, w.blast, w.dmg, b.owner, w.name, b.w);
             }
             alive
         });
@@ -1724,7 +1768,7 @@ impl Run {
                 return true;
             }
             match n.kind {
-                0 => self.explode(n.x, n.y - 4.0, 100.0, 90.0, n.owner, "Frag", 8),
+                0 => self.explode(n.x, n.y - 4.0, 100.0, 90.0, n.owner, "Frag", NADE_KILL_IDX),
                 1 => {
                     self.smoke.push((n.x, n.y - 20.0, 7.0));
                     self.ev.push(json!(["smoke", n.x.round(), n.y.round()]));
@@ -1819,7 +1863,7 @@ impl Run {
                 m.block = false;
             }
             self.ev.push(json!(["block", tx, ty]));
-            self.damage(t, d.dmg * 0.2, None, Some(a), d.name, 7);
+            self.damage(t, d.dmg * 0.2, None, Some(a), d.name, MELEE_KILL_IDX);
             return;
         }
         {
@@ -1838,7 +1882,7 @@ impl Run {
             }
         }
         self.ev.push(json!(["thud", tx, ty, mv]));
-        self.damage(t, d.dmg, None, Some(a), d.name, 7);
+        self.damage(t, d.dmg, None, Some(a), d.name, MELEE_KILL_IDX);
     }
 
     fn damage(
@@ -1979,32 +2023,53 @@ impl Run {
                 m.headshots += 1;
             }
             let team = m.team as usize;
-            if a == 0 {
-                self.kills_by[wi.min(8)] += u32::from(wi < 9);
+            if a == 0 && wi < KILLS_BY_LEN {
+                self.kills_by[wi] += 1;
             }
             if self.mode == Mode::Tdm {
                 self.score[team.min(1)] += 1;
             }
         }
-        if self.mode == Mode::Br {
-            // fallen fighters leave their main weapon and a medkit behind
+        if self.mode != Mode::Training {
+            // fallen fighters drop their weapon, ammo, medkit, and grenade in ALL combat modes
             let g = self.f[t].guns[0].w;
+            let (dx, dy) = (self.f[t].x, self.f[t].y);
             if g != PISTOL {
                 self.loot.push(Loot {
-                    x: self.f[t].x,
-                    y: self.f[t].y,
+                    x: dx - 10.0,
+                    y: dy,
                     kind: 0,
                     w: g,
                     taken: false,
                 });
             }
             self.loot.push(Loot {
-                x: self.f[t].x + 14.0,
-                y: self.f[t].y,
+                x: dx + 6.0,
+                y: dy,
+                kind: 1,
+                w: 0,
+                taken: false,
+            });
+            self.loot.push(Loot {
+                x: dx + 20.0,
+                y: dy,
                 kind: 2,
                 w: 0,
                 taken: false,
             });
+            if self.f[t].nades > 0 || self.mode != Mode::Br {
+                self.loot.push(Loot {
+                    x: dx - 22.0,
+                    y: dy,
+                    kind: 5,
+                    w: 0,
+                    taken: false,
+                });
+            }
+            if self.loot.len() > 80 {
+                let drop = self.loot.len() - 60;
+                self.loot.drain(0..drop);
+            }
         }
         let kn = killer.map(|a| self.f[a].name.clone()).unwrap_or_default();
         self.ev.push(json!([
@@ -2113,7 +2178,7 @@ impl Run {
             if m.x < self.zone.x0 || m.x > self.zone.x1 || (sudden && self.zone.t < 0.0) {
                 m.hp -= dps * DT;
                 if m.hp <= 0.0 {
-                    self.kill(i, None, "Zone", false, 9);
+                    self.kill(i, None, "Zone", false, NONE_KILL_IDX);
                 }
             }
         }

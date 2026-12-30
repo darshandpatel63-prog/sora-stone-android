@@ -132,14 +132,22 @@ jobs:
           ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
           ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
           ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
+          ADMOB_NATIVE_ID: ${{ secrets.ADMOB_NATIVE_ADVANCED_ID }}
+          ADMOB_REWARDED_INTERSTITIAL_ID: ${{ secrets.ADMOB_REWARDED_INTERSTITIAL_ID }}
         run: |
           set -euo pipefail
           export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$KEYSTORE_FILE"' EXIT
           printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+          # optional units: warn instead of failing the build
+          for n in ADMOB_NATIVE_ID ADMOB_REWARDED_INTERSTITIAL_ID; do
+            v="$(printf '%s' "${!n}" | tr -d '[:space:]')"
+            [ -n "$v" ] || { echo "::warning::$n is empty, that ad type is off in this build"; continue; }
+            [[ "$v" =~ ^ca-app-pub-[0-9]{16}/[0-9]{10}$ ]] || { echo "::error::$n is not an Ad unit ID (it has a / sign)"; exit 1; }
+          done
           keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null \
             || { echo "::error::Keystore, KEYSTORE_PASSWORD or KEY_ALIAS is wrong"; exit 1; }
-          for n in ADMOB_APP_ID ADMOB_BANNER_ID ADMOB_INTERSTITIAL_ID ADMOB_REWARDED_ID; do
+          for n in ADMOB_APP_ID ADMOB_BANNER_ID ADMOB_INTERSTITIAL_ID ADMOB_REWARDED_ID ADMOB_NATIVE_ID ADMOB_REWARDED_INTERSTITIAL_ID; do
             export "$n=$(printf '%s' "${!n}" | tr -d '[:space:]')"
           done
 

@@ -467,26 +467,30 @@ object R3Scene {
         out.ball(lower, 0f, -len, -0.04f, thick * 1.05f, thick * 0.8f, thick * 1.35f, tip)
     }
 
-    /** Procedural rig: the pose is computed from time, there are no animation files. */
+    /** Procedural rig: athletic human sprint biomechanics computed live from time. */
     private fun hero(out: Draws, at: FloatArray, k: R3Look, pose: String, time: Float, biome: Int) {
-        val c = time * 13f
-        var lean = -0.18f
+        val c = time * 13.8f
+        val sc = sin(c)
+        val cc = cos(c)
+        // Natural athletic forward sprint lean (-X tilts top toward -Z forward) + dynamic knee drive
+        var lean = -0.20f
         var crouch = 0f
-        var legL = sin(c) * 0.95f
-        var legR = -legL
-        var kneeL = -max(0f, -cos(c)) * 1.5f - 0.15f
-        var kneeR = -max(0f, cos(c)) * 1.5f - 0.15f
-        var armL = -sin(c) * 0.95f
-        var armR = -armL
-        var elbow = 1.2f
-        var bob = abs(sin(c)) * 0.09f
+        var legL = sc * 1.05f + 0.14f
+        var legR = -sc * 1.05f + 0.14f
+        var kneeL = -max(0f, -cc) * 1.55f - 0.18f
+        var kneeR = -max(0f, cc) * 1.55f - 0.18f
+        var armL = -sc * 1.02f + 0.15f
+        var armR = sc * 1.02f + 0.15f
+        var elbow = 1.45f
+        var bob = abs(sc) * 0.095f
+        var swayX = if (pose == "run") cc * 0.035f else 0f
         var root = at
         when (pose) {
-            "jump" -> { legL = 0.9f; legR = -0.2f; kneeL = -1.6f; kneeR = -1.1f; armL = 2.4f; armR = 2.1f; elbow = 0.4f; bob = 0f }
+            "jump" -> { lean = -0.14f; legL = 0.95f; legR = -0.25f; kneeL = -1.65f; kneeR = -1.05f; armL = 2.35f; armR = 2.0f; elbow = 0.55f; bob = 0f }
             "slide" -> { root = M4.mul(at, M4.mul(M4.translate(0f, 0.3f, 0.2f), M4.rotX(1.25f))); crouch = 0.62f; lean = 0f; legL = 0.25f; legR = 0.1f; kneeL = -0.2f; kneeR = -0.7f; armL = -0.5f; armR = -0.3f; bob = 0f }
-            "zip" -> { lean = 0f; legL = 0.35f + sin(time * 3f) * 0.1f; legR = 0.1f; kneeL = -0.7f; kneeR = -0.5f; armL = 3.0f; armR = 3.0f; elbow = 0.1f; bob = 0f }
-            "glide" -> { lean = -0.55f; legL = -0.35f; legR = -0.55f; kneeL = -0.3f; kneeR = -0.5f; armL = 1.7f; armR = 1.7f; elbow = 0.1f; bob = sin(time * 8f) * 0.03f }
-            "vault" -> { root = M4.mul(at, M4.mul(M4.translate(0f, 0.2f, 0f), M4.rotZ(0.45f))); lean = -0.5f; legL = 1.5f; legR = 1.1f; kneeL = -1.7f; kneeR = -1.4f; armL = 0.9f; armR = 2.4f; elbow = 0.3f; bob = 0f }
+            "zip" -> { lean = -0.08f; legL = 0.35f + sin(time * 3f) * 0.1f; legR = 0.1f; kneeL = -0.7f; kneeR = -0.5f; armL = 3.0f; armR = 3.0f; elbow = 0.12f; bob = 0f }
+            "glide" -> { lean = -0.55f; legL = -0.35f; legR = -0.55f; kneeL = -0.3f; kneeR = -0.5f; armL = 1.7f; armR = 1.7f; elbow = 0.15f; bob = sin(time * 8f) * 0.03f }
+            "vault" -> { root = M4.mul(at, M4.mul(M4.translate(0f, 0.2f, 0f), M4.rotZ(0.45f))); lean = -0.45f; legL = 1.5f; legR = 1.1f; kneeL = -1.7f; kneeR = -1.4f; armL = 0.9f; armR = 2.4f; elbow = 0.3f; bob = 0f }
             "hang", "swing" -> {
                 val sw = if (pose == "hang") sin(time * 4.2f) * 0.45f else 0.6f
                 root = M4.mul(at, M4.mul(M4.translate(0f, 1.6f, 0f), M4.mul(M4.rotX(sw), M4.translate(0f, -1.6f, 0f))))
@@ -498,82 +502,92 @@ object R3Scene {
                 lean = 0f; legL = sin(c * 0.7f) * 0.4f; legR = -legL; kneeL = -0.3f; kneeR = -0.3f
                 armL = (time * 6f) % 6.283f; armR = (time * 6f + 3.14f) % 6.283f; elbow = 0.2f; bob = sin(time * 3f) * 0.04f
             }
-            "ride" -> { lean = -0.25f; crouch = 0.14f; legL = 0.55f; legR = -0.45f; kneeL = -0.9f; kneeR = -0.5f; armL = 0.5f; armR = -0.6f; elbow = 0.5f; bob = sin(time * 6f) * 0.03f }
-            "fall" -> { lean = 0.5f; armL = 2.6f; armR = -1.2f; legL = -0.5f; legR = 0.8f; kneeL = -1.2f; kneeR = -0.6f; bob = 0f }
+            "ride" -> { lean = -0.22f; crouch = 0.14f; legL = 0.55f; legR = -0.45f; kneeL = -0.9f; kneeR = -0.5f; armL = 0.5f; armR = -0.6f; elbow = 0.5f; bob = sin(time * 6f) * 0.03f }
+            "fall" -> { lean = 0.45f; armL = 2.6f; armR = -1.2f; legL = -0.5f; legR = 0.8f; kneeL = -1.2f; kneeR = -0.6f; bob = 0f }
         }
         val v = k.vanara
-        val hipY = 0.92f - crouch * 0.35f + bob
-        // shoulders and hips twist against each other while running
-        val twist = if (pose == "run" || pose == "ride") sin(c) * 0.13f else 0f
-        val body = M4.mul(root, M4.mul(M4.translate(0f, hipY, 0f), M4.mul(M4.rotX(lean), M4.rotY(twist))))
+        val hipY = 0.94f - crouch * 0.35f + bob
+        // Counter-rotating shoulders and hips for realistic human sprint!
+        val twist = if (pose == "run" || pose == "ride") sc * 0.18f else 0f
+        val hipRoll = if (pose == "run") sc * 0.055f else 0f
+        val body = M4.mul(root, M4.mul(M4.translate(swayX, hipY, 0f), M4.mul(M4.rotX(lean), M4.mul(M4.rotY(twist), M4.rotZ(-hipRoll)))))
         fun part(mesh: String, p: FloatArray, x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, color: Int, emis: Float = 0f) =
             out.add(mesh, M4.mul(p, M4.mul(M4.translate(x, y, z), M4.scale(sx, sy, sz))), color, emis)
 
-        val wide = if (v) 0.7f else 0.6f
-        part("torso", body, 0f, 0.02f, 0f, wide, 0.72f, wide * 0.92f, k.body)
-        part("sball", body, 0f, 0.04f, 0f, 0.44f, 0.24f, 0.34f, k.legs) // hips
-        part("sball", body, 0f, 0.12f, 0f, 0.47f, 0.09f, 0.36f, k.accent) // belt
-        for (s in intArrayOf(-1, 1)) part("sball", body, s * 0.28f, 0.6f, 0f, 0.22f, 0.22f, 0.22f, k.body) // shoulders
-        part("slimb", body, 0f, 0.92f, 0f, 0.16f, 0.2f, 0.16f, k.skin) // neck
+        // Athletic V-taper torso & pelvis (no floating gap!)
+        val wide = if (v) 0.72f else 0.58f
+        part("torso", body, 0f, -0.02f, 0f, wide, 0.76f, wide * 0.84f, k.body)
+        part("sball", body, 0f, 0.02f, 0f, 0.42f, 0.25f, 0.31f, k.legs) // pelvis
+        part("sball", body, 0f, 0.11f, 0f, 0.44f, 0.075f, 0.33f, k.accent) // athletic belt/waistband
+        for (s in intArrayOf(-1, 1)) part("sball", body, s * 0.26f, 0.63f, 0f, 0.19f, 0.19f, 0.19f, k.body) // sculpted deltoids
+        part("slimb", body, 0f, 0.89f, -0.01f, 0.135f, 0.17f, 0.135f, k.skin) // neck
 
-        val head = M4.mul(body, M4.mul(M4.translate(0f, 1.02f, -0.02f), M4.rotX(-lean * 0.6f)))
-        part("head", head, 0f, 0f, 0f, 0.38f, 0.4f, 0.38f, if (v) k.body else k.skin)
+        // Realistic human head scale & stabilization looking forward down the track
+        val head = M4.mul(body, M4.mul(M4.translate(0f, 0.99f, -0.015f), M4.mul(M4.rotX(-lean * 0.75f), M4.rotY(-twist * 0.55f))))
+        part("head", head, 0f, 0f, 0f, 0.30f, 0.33f, 0.31f, if (v) k.body else k.skin)
         for (s in intArrayOf(-1, 1)) {
-            part("sball", head, s * 0.175f, 0f, 0.01f, 0.06f, 0.11f, 0.08f, k.skin) // ears
-            part("sball", head, s * 0.066f, 0.025f, -0.17f, 0.062f, 0.042f, 0.03f, 0xF6F4F0) // eyes
-            part("sball", head, s * 0.066f, 0.025f, -0.186f, 0.028f, 0.03f, 0.015f, 0x2A1A10, 0.2f)
-            part("box", head, s * 0.068f, 0.068f, -0.178f, 0.075f, 0.016f, 0.02f, 0x241813) // brows
+            part("sball", head, s * 0.145f, 0f, 0.01f, 0.048f, 0.09f, 0.06f, k.skin) // ears
+            part("sball", head, s * 0.056f, 0.022f, -0.142f, 0.050f, 0.032f, 0.024f, 0xF6F4F0) // eyes
+            part("sball", head, s * 0.056f, 0.022f, -0.155f, 0.024f, 0.024f, 0.014f, 0x24160E, 0.18f)
+            part("box", head, s * 0.058f, 0.058f, -0.148f, 0.064f, 0.013f, 0.018f, 0x1E140F) // brows
         }
-        part("sball", head, 0f, -0.03f, -0.19f, 0.052f, 0.085f, 0.07f, k.skin) // nose
-        part("box", head, 0f, -0.098f, -0.168f, 0.085f, 0.018f, 0.02f, 0x9C4A42) // mouth
+        part("sball", head, 0f, -0.025f, -0.155f, 0.040f, 0.068f, 0.056f, k.skin) // nose
+        part("box", head, 0f, -0.082f, -0.135f, 0.068f, 0.014f, 0.016f, 0x9C4A42) // mouth
         if (v) {
-            part("sball", head, 0f, -0.075f, -0.13f, 0.24f, 0.17f, 0.17f, k.skin) // muzzle
-            part("box", head, 0f, -0.11f, -0.214f, 0.09f, 0.016f, 0.02f, 0x5A2A20)
-            part("head", head, 0f, 0.115f, 0.03f, 0.4f, 0.2f, 0.4f, k.body)
-            part("slimb", head, 0f, 0.2f, 0f, 0.46f, 0.045f, 0.46f, 0xFFD34D, 0.35f) // crown
-            part("cone", head, 0f, 0.19f, -0.04f, 0.14f, 0.17f, 0.14f, 0xFFD34D, 0.35f)
+            part("sball", head, 0f, -0.062f, -0.105f, 0.19f, 0.13f, 0.14f, k.skin) // muzzle
+            part("box", head, 0f, -0.092f, -0.174f, 0.072f, 0.014f, 0.018f, 0x5A2A20)
+            part("head", head, 0f, 0.098f, 0.022f, 0.32f, 0.16f, 0.32f, k.body)
+            part("slimb", head, 0f, 0.168f, 0f, 0.37f, 0.038f, 0.37f, 0xFFD34D, 0.35f) // crown
+            part("cone", head, 0f, 0.16f, -0.03f, 0.11f, 0.14f, 0.11f, 0xFFD34D, 0.35f)
         } else {
-            part("head", head, 0f, 0.085f, 0.028f, 0.405f, 0.29f, 0.41f, 0x241813) // hair
-            part("sball", head, 0f, -0.02f, 0.11f, 0.31f, 0.27f, 0.16f, 0x241813)
-            part("slimb", head, 0f, 0.125f, 0f, 0.405f, 0.04f, 0.41f, k.accent) // headband
+            // Swept athletic hair + headband
+            part("head", head, 0f, 0.074f, 0.025f, 0.328f, 0.23f, 0.335f, 0x1E1410)
+            part("sball", head, 0f, -0.01f, 0.105f, 0.26f, 0.22f, 0.15f, 0x1E1410)
+            part("sball", head, 0f, 0.02f, 0.16f, 0.18f, 0.12f, 0.14f, 0x1E1410) // flowing back tuft
+            part("slimb", head, 0f, 0.108f, 0f, 0.328f, 0.032f, 0.336f, k.accent) // headband
         }
 
-        val sleeve = k.body
-        val arm = if (v) 0.4f else 0.35f
-        person(out, body, -0.36f, 0.6f, armL, elbow, arm, 0.17f, sleeve, k.skin, k.skin, hand = true)
-        person(out, body, 0.36f, 0.6f, armR, elbow, arm, 0.17f, sleeve, k.skin, k.skin, hand = true)
-        val hips = M4.mul(root, M4.translate(0f, hipY, 0f))
-        val shoe = if (v) k.skin else 0x2B2119
-        person(out, hips, -0.13f, 0f, legL, kneeL, 0.43f, 0.23f, k.legs, k.legs, shoe, hand = false)
-        person(out, hips, 0.13f, 0f, legR, kneeR, 0.43f, 0.23f, k.legs, k.legs, shoe, hand = false)
+        // Athletic arms with forearm wristbands
+        val arm = if (v) 0.39f else 0.33f
+        person(out, body, -0.32f, 0.62f, armL, elbow, arm, 0.145f, k.body, k.skin, k.skin, hand = true, band = k.accent)
+        person(out, body, 0.32f, 0.62f, armR, elbow, arm, 0.145f, k.body, k.skin, k.skin, hand = true, band = k.accent)
+
+        // Athletic legs with sculpted calves & running shoes
+        val hips = M4.mul(root, M4.mul(M4.translate(swayX, hipY, 0f), M4.rotZ(hipRoll)))
+        val shoe = if (v) k.skin else k.accent
+        person(out, hips, -0.12f, 0f, legL, kneeL, 0.45f, 0.205f, k.legs, if (v) k.legs else k.skin, shoe, hand = false, band = k.accent)
+        person(out, hips, 0.12f, 0f, legR, kneeR, 0.45f, 0.205f, k.legs, if (v) k.legs else k.skin, shoe, hand = false, band = k.accent)
+
         if (v) {
             var tail = M4.mul(hips, M4.mul(M4.translate(0f, 0.05f, 0.16f), M4.rotX(-2.0f)))
             for (s in 0..6) {
-                out.add("slimb", M4.mul(tail, M4.scale(0.12f - s * 0.008f, 0.17f, 0.12f - s * 0.008f)), k.body)
-                tail = M4.mul(tail, M4.mul(M4.translate(0f, -0.16f, 0f), M4.rotX(-0.25f + sin(time * 5f + s) * 0.16f)))
+                out.add("slimb", M4.mul(tail, M4.scale(0.11f - s * 0.008f, 0.16f, 0.11f - s * 0.008f)), k.body)
+                tail = M4.mul(tail, M4.mul(M4.translate(0f, -0.15f, 0f), M4.rotX(-0.25f + sin(time * 5f + s) * 0.16f)))
             }
         } else {
-            part("sball", body, 0f, 0.46f, 0.21f, 0.36f, 0.42f, 0.2f, k.accent) // backpack
-            for (s in intArrayOf(-1, 1)) part("box", body, s * 0.13f, 0.52f, 0.17f, 0.05f, 0.4f, 0.05f, 0x5B3D22)
+            part("sball", body, 0f, 0.45f, 0.19f, 0.30f, 0.38f, 0.16f, k.accent) // sleek runner pack
+            for (s in intArrayOf(-1, 1)) part("box", body, s * 0.11f, 0.50f, 0.15f, 0.042f, 0.36f, 0.042f, 0x3D2A1C)
         }
-        if (pose == "glide") for (s in intArrayOf(-1, 1)) { // open cape, in three tapering strips
+        if (pose == "glide") for (s in intArrayOf(-1, 1)) {
             val flap = M4.mul(body, M4.mul(M4.translate(s * 0.2f, 0.72f, 0.24f), M4.rotZ(s * (0.1f + sin(time * 9f) * 0.05f))))
             for (i in 0..2) out.box(flap, s * (0.14f + i * 0.26f), -0.2f + i * 0.08f, i * 0.02f, 0.27f, 0.5f - i * 0.13f, 0.03f, mix(k.accent, 0xB03A1E, 0.3f + i * 0.2f), 0.1f)
         }
     }
 
-    /** Arm or leg with a joint in the middle and a hand or shoe at the end. */
-    private fun person(out: Draws, at: FloatArray, x: Float, y: Float, a: Float, bend: Float, len: Float, thick: Float, upperColor: Int, lowerColor: Int, tip: Int, hand: Boolean) {
+    /** Arm or leg with sculpted joint, cuff/sock band, and hand or running sneaker at the end. */
+    private fun person(out: Draws, at: FloatArray, x: Float, y: Float, a: Float, bend: Float, len: Float, thick: Float, upperColor: Int, lowerColor: Int, tip: Int, hand: Boolean, band: Int = 0) {
         val upper = M4.mul(at, M4.mul(M4.translate(x, y, 0f), M4.rotX(a)))
         out.add("slimb", M4.mul(upper, M4.scale(thick, len, thick)), upperColor)
         val lower = M4.mul(upper, M4.mul(M4.translate(0f, -len, 0f), M4.rotX(bend)))
-        out.ball(lower, 0f, 0f, 0f, thick * 0.72f, thick * 0.72f, thick * 0.72f, upperColor)
-        out.add("slimb", M4.mul(lower, M4.scale(thick * 0.78f, len, thick * 0.78f)), lowerColor)
+        out.ball(lower, 0f, 0f, 0f, thick * 0.68f, thick * 0.68f, thick * 0.68f, upperColor)
+        out.add("slimb", M4.mul(lower, M4.scale(thick * 0.76f, len, thick * 0.76f)), lowerColor)
         if (hand) {
-            out.add("sball", M4.mul(lower, M4.mul(M4.translate(0f, -len - 0.05f, 0f), M4.scale(thick * 0.6f, thick * 0.85f, thick * 0.75f))), tip)
-            out.add("sball", M4.mul(lower, M4.mul(M4.translate(0f, -len - 0.02f, -thick * 0.38f), M4.scale(thick * 0.24f, thick * 0.5f, thick * 0.24f))), tip)
+            if (band != 0) out.add("slimb", M4.mul(lower, M4.mul(M4.translate(0f, -len * 0.76f, 0f), M4.scale(thick * 0.72f, 0.06f, thick * 0.72f))), band)
+            out.add("sball", M4.mul(lower, M4.mul(M4.translate(0f, -len - 0.04f, 0f), M4.scale(thick * 0.55f, thick * 0.80f, thick * 0.72f))), tip)
+            out.add("sball", M4.mul(lower, M4.mul(M4.translate(0f, -len - 0.015f, -thick * 0.34f), M4.scale(thick * 0.22f, thick * 0.45f, thick * 0.22f))), tip)
         } else {
-            out.add("sball", M4.mul(lower, M4.mul(M4.translate(0f, -len - 0.01f, -0.07f), M4.scale(thick * 0.82f, thick * 0.55f, thick * 1.55f))), tip)
+            if (band != 0) out.add("slimb", M4.mul(lower, M4.mul(M4.translate(0f, -len * 0.80f, 0f), M4.scale(thick * 0.66f, 0.09f, thick * 0.66f))), 0xF4F7FF) // ankle sock
+            out.add("shoe", M4.mul(lower, M4.mul(M4.translate(0f, -len + 0.01f, 0.01f), M4.scale(thick * 1.45f, thick * 1.45f, thick * 1.45f))), tip)
         }
     }
 

@@ -9,9 +9,6 @@ pub mod sim;
 use serde::{Deserialize, Serialize};
 
 pub const SAVE_VERSION: u32 = 1;
-/// Max coins one run may pay into the shared wallet, and per-day cap (economy is deliberately tight).
-pub const RUN_COIN_CAP: i64 = 40;
-pub const DAILY_COIN_CAP: i64 = 150;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -568,7 +565,7 @@ impl AeroSave {
         }
         self.best_score = self.best_score.max(0);
         self.best_dist = self.best_dist.max(0);
-        self.paid_today = self.paid_today.clamp(0, DAILY_COIN_CAP);
+        self.paid_today = self.paid_today.max(0);
     }
 
     pub fn owns_skill(&self, sk: &str) -> bool {

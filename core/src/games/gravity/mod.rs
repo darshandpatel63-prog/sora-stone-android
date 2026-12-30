@@ -7,9 +7,6 @@ pub mod sim;
 use serde::{Deserialize, Serialize};
 
 pub const SAVE_VERSION: u32 = 1;
-/// Max coins one run may pay into the shared wallet, and per-day cap (tight economy).
-pub const RUN_COIN_CAP: i64 = 30;
-pub const DAILY_COIN_CAP: i64 = 120;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -419,7 +416,7 @@ impl GravitySave {
         self.best_dist = self.best_dist.max(0);
         self.best_score = self.best_score.max(0);
         self.total_coins = self.total_coins.max(0);
-        self.paid_today = self.paid_today.clamp(0, DAILY_COIN_CAP);
+        self.paid_today = self.paid_today.max(0);
     }
 
     pub fn owns(&self, kind: &str, id: &str) -> bool {
@@ -490,10 +487,7 @@ impl GravitySave {
             self.best_dist = self.best_dist.max(run.dist as i64);
             self.best_score = self.best_score.max(run.score());
         }
-        let pay = run
-            .reward_coins()
-            .min((DAILY_COIN_CAP - self.paid_today).max(0))
-            .max(0);
+        let pay = run.reward_coins().max(0);
         self.paid_today += pay;
         self.total_coins += pay;
         pay
@@ -554,8 +548,6 @@ pub fn catalog_json() -> serde_json::Value {
         "modes": ["endless","daily","coin_rush","time","practice"],
         "rushMilestones": sim::RUSH_MILESTONES,
         "worldLen": WORLD_LEN,
-        "runCap": RUN_COIN_CAP,
-        "dailyCap": DAILY_COIN_CAP,
     })
 }
 

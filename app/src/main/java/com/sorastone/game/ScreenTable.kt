@@ -439,7 +439,7 @@ fun GameView.tableBack(): Boolean {
         }
         "cos" -> { tb.screen = "menu"; return true }
         else -> {
-            ui = if (tb.fromTitle) "title" else "hub"
+            goHome()
             return true
         }
     }
@@ -909,7 +909,7 @@ fun GameView.drawTableMenu(c: Canvas) {
     y = tbSection(c, y, "Opponents")
     y = tbChips(c, y, listOf("Easy", "Normal", "Expert"), cf.level - 1, !cf.pass) { cf.level = it + 1 }
     val left = try { game.state.getJSONObject("x").optInt("tPaidLeft", 0) } catch (e: Exception) { 0 }
-    val hint = if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🪙 · loss 1 🪙 · $left 🪙 left today"
+    val hint = if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
     textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
     y += 20f * u
     y = tbToggle(c, y, "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
@@ -990,7 +990,7 @@ fun GameView.drawTableCos(c: Canvas) {
         } else if (owned) {
             button(c, br, "Equip", th.accent, th.accentText, true, 13f * u) { xcmd("tb_equip", JSONObject().put("id", id)) }
         } else {
-            val label = if (dia > 0) "💎 $dia" else "🪙 $coins"
+            val label = if (dia > 0) "💎 $dia" else gamePrice("table", coins).first
             button(c, br, label, th.surfaceBg, th.text, true, 13f * u) {
                 val r2 = tbCall("tb_buy", "id" to id)
                 if (r2.optBoolean("ok")) tbCall("tb_equip", "id" to id)

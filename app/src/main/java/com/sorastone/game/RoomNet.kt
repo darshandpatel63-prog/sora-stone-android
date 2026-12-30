@@ -156,7 +156,21 @@ class Bracket(order: List<Int>, private val seed: Long) {
 fun isTableGame(g: String): Boolean = g == "ludo" || g == "isto" || g == "snl" || g == "uno"
 fun tableSeatMax(g: String): Int = if (g == "uno") 6 else 4
 
-class RoomSettings(val game: String, val durMin: Int, val spectators: Boolean = true, val chessBase: Int = 3, val chessInc: Int = 0, val stakeC: Int = 0, val stakeD: Int = 0, val maxPlayers: Int = 100, val aeroMode: String = "score", val aeroRounds: Int = 1)
+class RoomSettings(
+    var game: String,
+    var durMin: Int,
+    var spectators: Boolean = true,
+    var chessBase: Int = 3,
+    var chessInc: Int = 0,
+    var stakeC: Int = 0,
+    var stakeD: Int = 0,
+    var maxPlayers: Int = 100,
+    var aeroMode: String = "score",
+    var aeroRounds: Int = 1,
+    var combatBots: Boolean = false,
+    var combatLimitSec: Int = 180,
+    var combatKillTarget: Int = 0
+)
 
 private fun readLine(ins: InputStream, max: Int): String? {
     val bo = ByteArrayOutputStream()
@@ -193,6 +207,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
     private val conns = ConcurrentHashMap<Int, Conn>()
     private val specs = ConcurrentHashMap<Int, String>()
     private val snaps = ConcurrentHashMap<Int, String>()
+    private val fleetPos = ConcurrentHashMap<Int, JSONArray>()
     @Volatile private var hostWatch = -1
     @Volatile private var server: ServerSocket? = null
     @Volatile private var closed = false
@@ -218,7 +233,9 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
 
     fun open(): Boolean {
         return try {
-            val ss = ServerSocket(PORT)
+            val ss = ServerSocket()
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(PORT))
             server = ss
             Thread { acceptLoop(ss) }.start()
             Thread { ticker() }.start()
@@ -248,7 +265,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 else if (h.optString("token") != token) { failures++; if (failures >= 20) { lockUntil = now + 30_000L; failures = 0 }; reason = "Wrong code" }
                 else if (h.optString("role") == "watch" && !settings.spectators) reason = "Spectators are not allowed in this room"
                 else if (h.optString("role") == "watch" && settings.game == "combat" && specs.size >= COMBAT_SPECTATORS) reason = "All spectator places are taken"
-                else if (h.optString("role") != "watch" && state != "lobby") reason = "Room already started"
+                else if (h.optString("role") != "watch" && state == "playing") reason = "Room already started"
                 else if (h.optString("role") != "watch" && players.size >= settings.maxPlayers) reason = "Room is full"
                 else if (conns.size >= 149) reason = "Room is full"
             }
@@ -256,6 +273,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             if (reason.isEmpty() && h.optBoolean("peek")) {
                 val info = JSONObject().put("t", "info").put("game", settings.game).put("durMin", settings.durMin).put("allowSpec", settings.spectators)
                     .put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).put("mode", settings.aeroMode).put("rounds", settings.aeroRounds)
+                    .put("bots", settings.combatBots).put("cLimit", settings.combatLimitSec).put("cKill", settings.combatKillTarget)
                     .put("state", state).put("n", players.size)
                 out.write((info.toString() + "\n").toByteArray()); out.flush(); s.close(); return
             }
@@ -264,14 +282,23 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             }
             s.soTimeout = 0
             val id: Int
-            synchronized(lock) { id = nextId++ }
-            val c = Conn(s, id)
             val watch = h.optString("role") == "watch"
+            val cleanNm = RoomLogic.cleanName(h.optString("name"))
+            synchronized(lock) {
+                if (state == "ended" && !watch) {
+                    state = "lobby"; paid = false; bracket = null; tRound = 0; tPts.clear()
+                    for (pl in players.values) pl.staked = false
+                }
+                val reuse = if (!watch) players.values.firstOrNull { !it.connected && it.id != 0 && it.name.equals(cleanNm, ignoreCase = true) } else null
+                id = if (reuse != null) { if (state == "lobby") reuse.staked = false; reuse.connected = true; reuse.name = cleanNm; reuse.id } else { nextId++ }
+                if (watch) specs[id] = cleanNm
+                else if (reuse == null) { players[id] = RPlayer(id, cleanNm); order.add(id) }
+            }
+            val c = Conn(s, id)
             c.spectator = watch
-            if (watch) specs[id] = RoomLogic.cleanName(h.optString("name")) else { players[id] = RPlayer(id, RoomLogic.cleanName(h.optString("name"))); order.add(id) }
             conns[id] = c
             Thread { writer(c) }.start()
-            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).put("mode", settings.aeroMode).put("rounds", settings.aeroRounds).toString())
+            c.send(JSONObject().put("t", "welcome").put("id", id).put("game", settings.game).put("durMin", settings.durMin).put("spec", watch).put("allowSpec", settings.spectators).put("cBase", settings.chessBase).put("cInc", settings.chessInc).put("sc", settings.stakeC).put("sd", settings.stakeD).put("mode", settings.aeroMode).put("rounds", settings.aeroRounds).put("bots", settings.combatBots).put("cLimit", settings.combatLimitSec).put("cKill", settings.combatKillTarget).put("ep", epoch).toString())
             broadcastRoster()
             if (watch && state == "playing" && tableGame) {
                 if (lastStart.isNotEmpty()) c.send(lastStart)
@@ -303,9 +330,9 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
                 handle(c.id, m)
             }
         } catch (e: Exception) { /* dropped */ }
-        c.close(); conns.remove(c.id); specs.remove(c.id); cWatch.remove(c.id)
+        c.close(); conns.remove(c.id); specs.remove(c.id); cWatch.remove(c.id); fleetPos.remove(c.id)
         bracket?.matchOf(c.id)?.let { m -> sendTo(if (m.a == c.id) m.b else m.a, JSONObject().put("t", "cx").put("m", JSONObject().put("t", "bye"))) }
-        players[c.id]?.connected = false
+        players[c.id]?.let { it.connected = false; if (state == "lobby") it.staked = false } // lobby leavers refund their own stake
         broadcastRoster()
     }
 
@@ -371,6 +398,24 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
             }
             "cq" -> if (p != null) cQuit.add(from)
             "cw" -> if (specs.containsKey(from) && settings.game == "combat") cWatch[from] = m.optInt("i").coerceIn(0, 63)
+            "fpos" -> if (p != null && state == "lobby") {
+                val arr = JSONArray()
+                    .put(from)
+                    .put(m.optDouble("x", 0.0))
+                    .put(m.optDouble("y", 0.0))
+                    .put(m.optDouble("z", 0.0))
+                    .put(m.optDouble("yaw", 0.0))
+                    .put(m.optDouble("pit", 0.0))
+                    .put(m.optString("pl", "").take(24))
+                    .put(p.name)
+                fleetPos[from] = arr
+            }
+            "fleet_go" -> if (from == 0 && state == "lobby") {
+                val out = JSONObject().put("t", "fleet_go").put("game", settings.game).put("pl", m.optString("pl", settings.game))
+                val line = out.toString()
+                for (c in conns.values) c.send(line)
+                onLocal(out)
+            }
             "ci" -> if (p != null && state == "playing" && settings.game == "combat") synchronized(cInputs) {
                 // newest buttons win; presses are kept until the host has used them
                 val acts = cInputs[from]?.optJSONArray("a") ?: JSONArray()
@@ -579,16 +624,28 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         if (state != "lobby") return
         dropUnstaked()
         val now = System.currentTimeMillis()
-        startMs = now; endMs = now + settings.durMin * 60_000L
+        val safeMin = settings.durMin.coerceAtLeast(1)
+        startMs = now; endMs = now + (if (settings.game == "chess" || settings.game == "combat") 120 else safeMin) * 60_000L
         state = "playing"
         for (p in players.values) { p.score = 0; p.over = false; p.playMs = 0; p.endedAt = 0; p.deadMs = 0 }
         lifeReqs.clear(); livesUsed.clear(); tourScored = false; tRound++
         aps.clear()
+        fleetPos.clear()
         synchronized(cInputs) { cInputs.clear() }
         cQuit.clear()
         cWatch.clear()
         epoch++
-        val m = JSONObject().put("t", "start").put("game", settings.game).put("remMs", endMs - now).put("mode", settings.aeroMode).put("round", tRound).put("seed", (now and 0x3fffffffL).toInt() or 1).put("ep", epoch)
+        val m = JSONObject()
+            .put("t", "start")
+            .put("game", settings.game)
+            .put("remMs", endMs - now)
+            .put("mode", settings.aeroMode)
+            .put("round", tRound)
+            .put("seed", (now and 0x3fffffffL).toInt() or 1)
+            .put("ep", epoch)
+            .put("bots", settings.combatBots)
+            .put("cLimit", settings.combatLimitSec)
+            .put("cKill", settings.combatKillTarget)
         if (extra != null) {
             val keys = extra.keys()
             while (keys.hasNext()) { val k = keys.next(); m.put(k, extra.get(k)) }
@@ -614,6 +671,48 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         for ((i, p) in rank.withIndex()) tPts[p.id] = (tPts[p.id] ?: 0) + TOUR_POINTS[minOf(i, TOUR_POINTS.size - 1)]
     }
 
+    /** Host: live game & option switch while in lobby (works even after friends joined). */
+    fun switchGame(
+        newGame: String,
+        newMode: String = settings.aeroMode,
+        newDurMin: Int = settings.durMin,
+        bots: Boolean = settings.combatBots,
+        limitSec: Int = settings.combatLimitSec,
+        killTarget: Int = settings.combatKillTarget
+    ) {
+        if (state != "lobby") return
+        val tbl = isTableGame(newGame)
+        val combat = newGame == "combat"
+        // chess (0) and board games (120) use special values; do not carry them into another game
+        val fromSpecial = settings.game == "chess" || isTableGame(settings.game)
+        val dur = if (fromSpecial && newDurMin == settings.durMin) 5 else newDurMin
+        settings.game = newGame
+        settings.aeroMode = newMode
+        settings.durMin = if (newGame == "chess") 0 else if (tbl) 120 else dur
+        settings.maxPlayers = if (tbl) tableSeatMax(newGame) else if (combat) 8 else 100
+        settings.combatBots = bots
+        settings.combatLimitSec = limitSec
+        settings.combatKillTarget = killTarget
+        // Combat has no bets: every phone refunds its locked stake when it sees sc = sd = 0
+        if (combat) { settings.stakeC = 0; settings.stakeD = 0; cVotes.clear(); for (pl in players.values) pl.staked = false }
+        lastStart = ""
+        val cfg = JSONObject()
+            .put("t", "cfg")
+            .put("game", settings.game)
+            .put("durMin", settings.durMin)
+            .put("mode", settings.aeroMode)
+            .put("rounds", settings.aeroRounds)
+            .put("bots", settings.combatBots)
+            .put("cLimit", settings.combatLimitSec)
+            .put("cKill", settings.combatKillTarget)
+            .put("sc", settings.stakeC)
+            .put("sd", settings.stakeD)
+        val line = cfg.toString()
+        for (c in conns.values) c.send(line)
+        onLocal(cfg)
+        broadcastRoster()
+    }
+
     private fun rosterJson(): JSONObject {
         val now = System.currentTimeMillis()
         val arr = JSONArray()
@@ -624,11 +723,21 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         val rem = if (state == "playing") (endMs - now).coerceAtLeast(0L) else 0L
         val tp = JSONArray(); for ((id, v) in tPts) tp.put(JSONArray().put(id).put(v))
         return JSONObject().put("t", "roster").put("ep", epoch).put("state", state).put("remMs", rem).put("sp", specs.size).put("players", arr)
+            .put("game", settings.game).put("mode", settings.aeroMode).put("durMin", settings.durMin)
+            .put("bots", settings.combatBots).put("cLimit", settings.combatLimitSec).put("cKill", settings.combatKillTarget)
             .put("tr", tRound).put("trs", settings.aeroRounds).put("tp", tp)
     }
 
     /** Host: results → back to the lobby for another round. */
-    fun reset() { if (state == "ended") { if (tRound >= settings.aeroRounds) { tRound = 0; tPts.clear() }; state = "lobby"; paid = false; for (p in players.values) p.staked = false; broadcastRoster() } }
+    fun reset() {
+        if (state == "ended") {
+            if (tRound >= settings.aeroRounds) { tRound = 0; tPts.clear() }
+            state = "lobby"; paid = false; lastStart = ""
+            cQuit.clear(); synchronized(cInputs) { cInputs.clear() }; aps.clear()
+            for (p in players.values) p.staked = false
+            broadcastRoster()
+        }
+    }
 
     fun broadcastRoster() {
         val j = rosterJson()
@@ -637,12 +746,25 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         onLocal(j)
     }
 
-    /** AeroFlock ghost positions: players send ~5 Hz, the host relays ONE batched message every 250 ms (never N×N spam). */
+    /** AeroFlock/Runner ghost positions AND Space Fleet positions: one batched message every 250 ms. */
     private val aps = java.util.concurrent.ConcurrentHashMap<Int, DoubleArray>()
 
     private fun apLoop() {
         while (!closed) {
             try { Thread.sleep(250) } catch (e: InterruptedException) { break }
+            if (state == "lobby" && fleetPos.isNotEmpty()) {
+                val arr = JSONArray()
+                for ((id, v) in fleetPos.entries) {
+                    if (id == 0 || isConnected(id)) arr.put(v)
+                }
+                if (arr.length() > 0) {
+                    val m = JSONObject().put("t", "fps").put("p", arr)
+                    val line = m.toString()
+                    for (c in conns.values) c.send(line)
+                    onLocal(m)
+                }
+                continue
+            }
             if (state != "playing" || (settings.game != "aero" && settings.game != "runner") || aps.isEmpty()) continue
             val arr = org.json.JSONArray()
             for ((id, v) in aps.entries.sortedByDescending { it.value[0] }.take(60)) arr.put(org.json.JSONArray().put(id).put(v[0]).put(v[1]).put(v[2]))
@@ -678,7 +800,7 @@ class RoomHub(val token: String, val settings: RoomSettings, hostName: String, p
         try { server?.close() } catch (e: Exception) {}
     }
 
-    companion object { const val PORT = 48124; const val VERSION = 1; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L; const val COMBAT_SPECTATORS = 4 }
+    companion object { const val PORT = 48124; const val VERSION = 2; const val MAX_LIVES = 2; const val LIFE_WAIT_MS = 20_000L; const val COMBAT_SPECTATORS = 4 }
 }
 
 /** Joiner side: one socket to the hub. */

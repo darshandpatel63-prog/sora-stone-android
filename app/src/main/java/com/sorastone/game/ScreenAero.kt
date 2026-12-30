@@ -123,6 +123,7 @@ fun GameView.aeroGhosts(m: JSONObject) {
 
 /** Spectator thumbnail of someone's AeroFlock run. */
 fun GameView.aeroSnapDraw(c: Canvas, sn: JSONObject, box: RectF) {
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, box.top, 0f, box.bottom, Color.parseColor("#6cc7ff"), Color.parseColor("#d8f1ff"), Shader.TileMode.CLAMP)
     c.drawRect(box, fillP); fillP.shader = null
     val y = sn.optDouble("y", 50.0).toFloat()
@@ -180,7 +181,7 @@ fun GameView.aeroBack(): Boolean {
             else -> { cmd("af_break"); cmd("af_quit"); a.screen = "menu" }
         }
         "loadout" -> if (a.pick != -1) a.pick = -1 else a.screen = "menu"
-        else -> { cmd("goto_title"); ui = "title" }
+        else -> { cmd("goto_title"); goHome() }
     }
     return true
 }
@@ -258,6 +259,7 @@ private fun GameView.aeroSky(c: Canvas, cat: JSONObject, wi: Int, frac: Float, t
     val f = ((frac - 0.9f) / 0.1f).coerceIn(0f, 1f) // blend into the next world over the last 10%
     val s1 = lerpC(parseColor(cur.getString("sky1")), parseColor(nxt.getString("sky1")), f)
     val s2 = lerpC(parseColor(cur.getString("sky2")), parseColor(nxt.getString("sky2")), f)
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, top, 0f, h, s1, s2, Shader.TileMode.CLAMP)
     c.drawRect(0f, top, w, h, fillP)
     fillP.shader = null
@@ -288,6 +290,7 @@ private fun GameView.drawAeroMenu(c: Canvas) {
     c.save(); c.clipRect(card)
     val wi = ((t / 6000L) % 5).toInt()
     val ws = cat.arr("worlds").objs()
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, card.top, 0f, card.bottom, parseColor(ws[wi].getString("sky1")), parseColor(ws[wi].getString("sky2")), Shader.TileMode.CLAMP)
     c.drawRect(card, fillP); fillP.shader = null
     val bd = birdOf(cat, sv.getString("bird"))!!
@@ -317,7 +320,7 @@ private fun GameView.drawAeroMenu(c: Canvas) {
     val txt = sl.filter { it.isNotEmpty() }.joinToString(" · ") { names[it] ?: it }.ifEmpty { "no skills equipped" }
     textC(c, "Skills: " + ellipsize(txt, 12f * u, bw - 60f * u), w / 2f, y + 6f * u, 12f * u, th.muted)
     y += 20f * u
-    textC(c, "Today's wallet reward left: 🪙 ${d.getInt("dailyLeft")}  (max ${d.getInt("runCap")} per run)", w / 2f, y + 6f * u, 11.5f * u, th.muted)
+    textC(c, tr("Every coin you collect is added as AeroFlock coins", "ભેગા કરેલા બધા સિક્કા AeroFlock wallet માં જમા થાય છે"), w / 2f, y + 6f * u, 11.5f * u, th.muted)
     y += 22f * u
     textC(c, "Tap to flap · hold & drag in Coin Rush", w / 2f, y + 6f * u, 11.5f * u, th.muted)
 }
@@ -630,7 +633,7 @@ private fun GameView.drawHud(c: Canvas, v: JSONObject, top: Float) {
         val cap = if (room.aeroMode == "team") { val ta = room.players.filter { it.id % 2 == 0 }.sumOf { it.score }; val tb = room.players.filter { it.id % 2 == 1 }.sumOf { it.score }; "A $ta · B $tb · you ${if (room.myId % 2 == 0) "A" else "B"}" } else aeroModeLabel(room.aeroMode) + (if (room.tourRounds > 1) " · R${room.tourRound}/${room.tourRounds}" else "")
         textC(c, cap, w / 2f, top - 8f * u, 10f * u, al(Color.WHITE, 0.85f), true)
     }
-    textL(c, "🪙 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
+    textL(c, "🐦 ${v.getInt("coins")}", 12f * u, top / 2f, 15f * u, Color.WHITE, true)
     val pb = RectF(w - 46f * u, 6f * u, w - 8f * u, top - 6f * u)
     if (!(room.playing && !room.spectator)) { fillRR(c, pb, 10f * u, al(Color.WHITE, 0.18f)); textC(c, "❚❚", pb.centerX(), pb.centerY(), 14f * u, Color.WHITE, true) }
     if (!(room.playing && !room.spectator)) addHit(pb) { aero.paused = true }
@@ -673,7 +676,7 @@ private fun GameView.drawAeroEnd(c: Canvas, v: JSONObject) {
     if (a.stage == 1) {
         textC(c, "CRASHED!", card.centerX(), card.top + 36f * u, 26f * u, th.text, true)
         textC(c, fmt(v.getLong("score")), card.centerX(), card.top + 90f * u, 46f * u, th.accent, true)
-        textC(c, "${v.getInt("dist")} m  ·  🪙 ${v.getInt("coins")}", card.centerX(), card.top + 128f * u, 14f * u, th.muted, true)
+        textC(c, "${v.getInt("dist")} m  ·  🐦 ${v.getInt("coins")}", card.centerX(), card.top + 128f * u, 14f * u, th.muted, true)
         var by = card.top + 160f * u
         if (!v.optBoolean("revived")) {
             button(c, RectF(card.left + 20f * u, by, card.right - 20f * u, by + 56f * u), "▶ Revive — watch ad", th.accent, th.accentText, true, 16f * u) { cmd("af_revive") }
@@ -689,11 +692,11 @@ private fun GameView.drawAeroEnd(c: Canvas, v: JSONObject) {
         if (l == null) { cmd("af_finish"); return }
         textC(c, if (l.getBoolean("newBest")) "★ NEW BEST ★" else "RESULTS", card.centerX(), card.top + 34f * u, 22f * u, th.text, true)
         textC(c, fmt(l.getLong("score")), card.centerX(), card.top + 88f * u, 46f * u, th.accent, true)
-        val rows = listOf("Distance" to "${l.getLong("dist")} m", "Coins collected" to "🪙 ${l.getLong("coins")}", "Near misses" to l.getInt("near").toString(), "Coin Rushes" to l.getInt("rushes").toString(), "Best score" to fmt(l.getLong("best")))
+        val rows = listOf("Distance" to "${l.getLong("dist")} m", "Coins collected" to "🐦 ${l.getLong("coins")}", "Near misses" to l.getInt("near").toString(), "Coin Rushes" to l.getInt("rushes").toString(), "Best score" to fmt(l.getLong("best")))
         var y = card.top + 128f * u
         for ((k, vv) in rows) { textL(c, k, card.left + 28f * u, y, 13.5f * u, th.muted); textR(c, vv, card.right - 28f * u, y, 14.5f * u, th.text, true); y += 25f * u }
         val rw = l.getInt("reward")
-        textC(c, "Wallet reward  +🪙 $rw" + if (l.getBoolean("doubled")) "  (2×)" else "", card.centerX(), y + 10f * u, 15f * u, th.accent, true)
+        textC(c, "Wallet reward  +🐦 $rw" + if (l.getBoolean("doubled")) "  (2×)" else "", card.centerX(), y + 10f * u, 15f * u, th.accent, true)
         y += 30f * u
         if (ad.getBoolean("doubleOk")) { button(c, RectF(card.left + 20f * u, y, card.right - 20f * u, y + 42f * u), "2× reward ▶ ad", al(th.accent, 0.2f), th.text, true, 14f * u) { cmd("af_double") }; y += 50f * u }
         button(c, RectF(card.left + 20f * u, y, card.right - 20f * u, y + 48f * u), "Fly again", th.accent, th.accentText, true, 16f * u) { cmd("af_break"); aeroStart() }
@@ -705,7 +708,6 @@ private fun GameView.drawAeroEnd(c: Canvas, v: JSONObject) {
 // ============================================================================ shop tabs (3 = birds, 4 = skins, 5 = chirplets)
 
 fun GameView.drawAeroShop(c: Canvas, y0: Float) {
-    val th = theme
     val d = ad; val sv = asave; val cat = d.getJSONObject("cat")
     val kind = when (shopTab) { 3 -> "bird"; 4 -> "skin"; else -> "chirp" }
     val items = cat.arr(when (shopTab) { 3 -> "birds"; 4 -> "skins"; else -> "chirps" }).objs()
@@ -716,36 +718,38 @@ fun GameView.drawAeroShop(c: Canvas, y0: Float) {
     val viewport = RectF(0f, y0, w, h)
     beginScroll(c, "aeroShop$shopTab", viewport, items.size * rowH + 40f * u)
     var y = viewport.top
-    textC(c, "Legendary items cost 💎 only — higher tiers cost more", w / 2f, y + 8f * u, 11.5f * u, th.muted, true)
+    textC(c, tr("Legendary items cost 💎 only — higher tiers cost more", "લેજેન્ડરી આઈટમ ફક્ત 💎 થી — ઊંચા ટાયર વધુ કિંમતના"), w / 2f, y + 8f * u, 11.5f * u, SpaceColors.MUTED, true)
     y += 22f * u
-    val rcol = arrayOf("#7C8A82", "#3A9BE0", "#B26CFF", "#E8A317"); val rname = arrayOf("COMMON", "RARE", "EPIC", "LEGENDARY")
+    val rcol = arrayOf("#9AA8C4", "#56DCFF", "#C08CFF", "#FFCA4B"); val rname = arrayOf("COMMON", "RARE", "EPIC", "LEGENDARY")
     for (it in items) {
-        val id = it.getString("id"); val rar = it.getInt("rarity")
+        val id = it.getString("id"); val rar = it.getInt("rarity").coerceIn(0, 3)
         val r = RectF(12f * u, y, w - 12f * u, y + rowH - 8f * u)
-        fillRR(c, r, 16f * u, th.surfaceBg)
-        strokeRR(c, r, 16f * u, if (id == equipped) th.accent else th.surfaceBorder, if (id == equipped) 2.5f * u else 1.2f * u)
+        fillRR(c, r, 16f * u, SpaceColors.CARD)
+        strokeRR(c, r, 16f * u, if (id == equipped) SpaceColors.CYAN else SpaceColors.BORDER_SOFT, if (id == equipped) 2.2f * u else 1.2f * u)
         val sw = RectF(r.left + 10f * u, r.top + 10f * u, r.left + 58f * u, r.top + 58f * u)
-        fillRR(c, sw, 12f * u, al(th.divider, 0.3f))
+        fillRR(c, sw, 12f * u, SpaceColors.BTN_IDLE)
+        strokeRR(c, sw, 12f * u, SpaceColors.BORDER_SOFT, 1f * u)
         when (kind) {
             "bird" -> circle(c, sw.centerX(), sw.centerY(), 15f * u, parseColor(it.getString("color")))
             "skin" -> { circle(c, sw.centerX() - 6f * u, sw.centerY(), 12f * u, parseColor(it.getString("c1"))); circle(c, sw.centerX() + 7f * u, sw.centerY() + 3f * u, 10f * u, parseColor(it.getString("c2"))) }
-            else -> textC(c, "🐣", sw.centerX(), sw.centerY(), 26f * u, th.text)
+            else -> textC(c, "🐣", sw.centerX(), sw.centerY(), 26f * u, SpaceColors.TEXT)
         }
         val tx = r.left + 68f * u; val tw = r.width() - 80f * u - 92f * u
-        textL(c, it.getString("name"), tx, r.top + 17f * u, fit(it.getString("name"), 14.5f * u, tw, true), th.text, true)
+        textL(c, it.getString("name"), tx, r.top + 17f * u, fit(it.getString("name"), 14.5f * u, tw, true), SpaceColors.TEXT, true)
         textL(c, rname[rar], tx, r.top + 35f * u, 10f * u, Color.parseColor(rcol[rar]), true)
-        val sub = when (kind) { "bird" -> skills[it.getString("skill")]?.let { s -> s.getString("name") + " · " + s.getString("kind") } ?: ""; "skin" -> "Flight trail effect"; else -> it.getString("desc") }
-        textL(c, ellipsize(sub, 11f * u, tw), tx, r.top + 52f * u, 11f * u, th.muted)
+        val sub = when (kind) { "bird" -> skills[it.getString("skill")]?.let { s -> s.getString("name") + " · " + s.getString("kind") } ?: ""; "skin" -> tr("Flight trail effect", "ફ્લાઇટ ટ્રેઇલ ઇફેક્ટ"); else -> it.getString("desc") }
+        textL(c, ellipsize(sub, 11f * u, tw), tx, r.top + 52f * u, 11f * u, SpaceColors.MUTED)
         val br = RectF(r.right - 92f * u, r.centerY() - 20f * u, r.right - 10f * u, r.centerY() + 20f * u)
         if (owned.contains(id)) {
-            if (kind == "chirp") button(c, br, "Owned ✓", al(th.divider, 0.25f), th.muted, false, 12f * u) {}
-            else if (id == equipped) button(c, br, "Equipped", al(th.divider, 0.25f), th.muted, false, 12f * u) {}
-            else button(c, br, "Equip", th.accent, th.accentText, true, 13f * u) { cmd("af_equip", args("kind" to kind, "id" to id)) }
+            if (kind == "chirp") button(c, br, tr("Owned ✓", "ખરીદેલ ✓"), SpaceColors.BTN_IDLE, SpaceColors.MUTED, false, 12f * u) {}
+            else if (id == equipped) button(c, br, tr("Equipped", "પહેરેલ"), al(SpaceColors.CYAN, 0.2f), SpaceColors.CYAN, false, 12f * u) {}
+            else button(c, br, tr("Equip", "પહેરો"), SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 13f * u) { cmd("af_equip", args("kind" to kind, "id" to id)) }
         } else {
             val dia = it.getInt("diamonds"); val co = it.getInt("coins")
-            val label = if (dia > 0) "💎 $dia" else "🪙 $co"
-            val can = if (dia > 0) prof.getLong("diamonds") >= dia else prof.getLong("coins") >= co
-            button(c, br, label, if (can) th.accent else al(th.divider, 0.25f), if (can) th.accentText else th.muted, true, 13f * u) { cmd("af_buy", args("kind" to kind, "id" to id)) }
+            val coinPrice = gamePrice("aero", co)
+            val label = if (dia > 0) "💎 $dia" else coinPrice.first
+            val can = if (dia > 0) prof.getLong("diamonds") >= dia else coinPrice.second
+            button(c, br, label, if (can) SpaceColors.GOLD else SpaceColors.BTN_IDLE, if (can) SpaceColors.GOLD_DARK else SpaceColors.MUTED, true, 13f * u) { cmd("af_buy", args("kind" to kind, "id" to id)) }
         }
         y += rowH
     }

@@ -244,3 +244,24 @@ fn combat_buttons_can_be_moved_and_saved() {
     );
     assert!(s.save_x("combat").contains("\"layout\":{}"));
 }
+
+#[test]
+fn game_wallets_are_funded_by_ads_exchanged_and_spent() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    let o = call(&mut s, "request_ad", json!({"purpose":"gc_runner"}));
+    assert_eq!(o["walletRates"]["runner"], 8);
+    let o = call(&mut s, "reward_complete", json!({"purpose":"gc_runner"}));
+    assert_eq!(o["profile"]["gameCoins"]["runner"], 320, "{}", o["profile"]);
+    assert_eq!(o["profile"]["coins"], 120);
+    // the same cooldown covers every coin ad
+    call(&mut s, "request_ad", json!({"purpose":"gc_aero"}));
+    let o = call(&mut s, "reward_complete", json!({"purpose":"gc_aero"}));
+    assert!(o["profile"]["gameCoins"]["aero"].is_null());
+    let o = call(
+        &mut s,
+        "wallet_convert",
+        json!({"from":"runner","to":"main","amount":80}),
+    );
+    assert_eq!(o["profile"]["coins"], 130);
+    assert_eq!(o["profile"]["gameCoins"]["runner"], 240);
+}

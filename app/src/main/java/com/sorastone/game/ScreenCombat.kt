@@ -190,7 +190,7 @@ fun GameView.combatBack(): Boolean {
         return true
     }
     if (g.screen == "layout") { g.screen = "menu"; g.dragId = null; return true }
-    ui = "title"
+    goHome()
     return true
 }
 
@@ -534,6 +534,7 @@ private fun GameView.combatMenu(c: Canvas) {
     val g = cbt
     val s = csave() ?: return
     val cat = ccat() ?: return
+    fillP.color = Color.WHITE; fillP.colorFilter = null
     fillP.shader = LinearGradient(0f, 0f, 0f, h, 0xFF141B45.toInt(), C_BG, Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fillP)
     fillP.shader = null
@@ -547,7 +548,7 @@ private fun GameView.combatMenu(c: Canvas) {
     val back = RectF(10f * u, 10f * u, 54f * u, 54f * u)
     fillRR(c, back, 14f * u, C_CARD)
     textC(c, "‹", back.centerX(), back.centerY() - 2f * u, 30f * u, Color.WHITE, true)
-    addHit(back) { ui = "title" }
+    addHit(back) { goHome() }
     drawWalletAt(c, w - 12f * u, 32f * u)
     textC(c, "COMBAT ARENA", w / 2f, 78f * u, fit("COMBAT ARENA", 32f * u, w - 36f * u, true), Color.WHITE, true)
     textC(c, "S O R A   S T O N E", w / 2f, 102f * u, 11f * u, C_CYAN, true)
@@ -610,21 +611,55 @@ private fun GameView.combatMenu(c: Canvas) {
                 title("BOT LEVEL")
                 grid(listOf("Easy", "Normal", "Hard").mapIndexed { i, n -> n to (s.optInt("difficulty") == i) }, 3) { setting("difficulty", it) }
             }
+            if (mode == "tdm" || mode == "ffa") {
+                title("MATCH TIME LIMIT")
+                val tOpts = listOf(60 to "1m", 120 to "2m", 180 to "3m", 300 to "5m", 600 to "10m", 0 to "None")
+                val curT = s.optInt("match_time", 180)
+                grid(tOpts.map { it.second to (curT == it.first) }, 6) { setting("match_time", tOpts[it].first) }
+                title("KILL LIMIT (OPTIONAL)")
+                val kOpts = listOf(0 to "Auto", 5 to "5", 10 to "10", 15 to "15", 20 to "20", 30 to "30")
+                val curK = s.optInt("kill_limit", 0)
+                grid(kOpts.map { it.second to (curK == it.first) }, 6) { setting("kill_limit", kOpts[it].first) }
+            }
             title("YOUR RECORD")
             note("Matches ${s.optInt("matches")}  ·  Wins ${s.optInt("wins")}  ·  Kills ${s.optLong("kills")}")
             note("Headshots ${s.optLong("headshots")}  ·  Best streak ${s.optInt("best_streak")}")
             note("Offline vs bots. Coins: max 40 a match, 150 a day.")
-            note("Play with friends: Friends → Create room → Combat Arena.")
+            note("Defeated enemies drop guns, ammo, medkits & grenades.")
         }
         1 -> {
-            title("MAIN WEAPON (sidearm: Kite Pistol)")
-            val weapons = cat.getJSONArray("weapons").list().filter { it.getString("id") != "pistol" }
-            grid(weapons.map { it.getString("name") to (s.optString("primary") == it.getString("id")) }, 2, 40f * u) { equipC("primary", weapons[it].getString("id")) }
-            weapons.firstOrNull { it.getString("id") == s.optString("primary") }?.let {
-                val kills = s.optJSONObject("mastery")?.optLong(it.getString("id")) ?: 0L
-                note("Damage ${it.optInt("dmg")} · ${it.optDouble("rate")}/s · Mag ${it.optInt("mag")} · Range ${it.optInt("range")}")
-                note("Mastery level ${masteryLevel(kills)}  ($kills kills)")
+            val allWeapons = cat.getJSONArray("weapons").list()
+            val curId = s.optString("primary")
+            val curIdx = allWeapons.indexOfFirst { it.getString("id") == curId }.coerceAtLeast(1)
+            val curW = allWeapons.getOrNull(curIdx)
+            val wskinIdx = cat.getJSONArray("wskins").list().indexOfFirst { it.getString("id") == s.optString("wskin") }.coerceAtLeast(0)
+            val attachIdx = cat.getJSONArray("attachments").list().indexOfFirst { it.getString("id") == s.optString("attach") }.coerceAtLeast(0)
+            if (curW != null) {
+                val pRect = RectF(pad, y, w - pad, y + 104f * u)
+                drawGunPreview(c, pRect, curIdx, wskinIdx, attachIdx, curW.getString("name"))
+                y += 112f * u
+                val bars = listOf(
+                    Triple("DMG", (curW.optDouble("dmg") / 100.0).toFloat(), curW.optInt("dmg").toString()),
+                    Triple("ROF", (curW.optDouble("rate") / 16.0).toFloat(), "${curW.optDouble("rate")}/s"),
+                    Triple("MAG", (curW.optInt("mag") / 100.0).toFloat(), curW.optInt("mag").toString()),
+                    Triple("RNG", (curW.optDouble("range") / 1300.0).toFloat(), curW.optInt("range").toString())
+                )
+                val bw4 = (w - 2f * pad - 18f * u) / 4f
+                for ((i, b) in bars.withIndex()) {
+                    val bx = pad + i * (bw4 + 6f * u)
+                    textL(c, b.first, bx, y + 7f * u, 9.5f * u, C_DIM, true)
+                    textR(c, b.third, bx + bw4, y + 7f * u, 9.5f * u, Color.WHITE, true)
+                    fillRR(c, RectF(bx, y + 14f * u, bx + bw4, y + 20f * u), 3f * u, 0xFF1E294A.toInt())
+                    fillRR(c, RectF(bx, y + 14f * u, bx + bw4 * b.second.coerceIn(0.08f, 1f), y + 20f * u), 3f * u, C_CYAN)
+                }
+                y += 28f * u
+                val kills = s.optJSONObject("mastery")?.optLong(curW.getString("id")) ?: 0L
+                val extra = if (curW.optDouble("blast") > 0.0) " · Splash ${curW.optInt("blast")}" else ""
+                note("Reload ${curW.optDouble("reload")}s$extra · Mastery Lv ${masteryLevel(kills)} ($kills kills)")
             }
+            title("MAIN WEAPON (sidearm: Kite Pistol)")
+            val weapons = allWeapons.filter { it.getString("id") != "pistol" }
+            grid(weapons.map { it.getString("name") to (s.optString("primary") == it.getString("id")) }, 2, 40f * u) { equipC("primary", weapons[it].getString("id")) }
             title("ATTACHMENT (main weapon)")
             val atts = cat.getJSONArray("attachments").list()
             grid(atts.map { it.getString("name") to (s.optString("attach") == it.getString("id")) }, 2) { equipC("attach", atts[it].getString("id")) }
@@ -650,7 +685,7 @@ private fun GameView.combatMenu(c: Canvas) {
                 val labels = items.map {
                     val id = it.getString("id")
                     val free = it.optInt("coins") == 0 && it.optInt("dia") == 0
-                    val price = if (free || id in owned) "" else if (it.optInt("dia") > 0) "  💎${it.optInt("dia")}" else "  🪙${it.optInt("coins")}"
+                    val price = if (free || id in owned) "" else if (it.optInt("dia") > 0) "  💎${it.optInt("dia")}" else "  " + gamePrice("combat", it.optInt("coins")).first
                     (it.getString("name") + price) to (s.optString(kind) == id)
                 }
                 grid(labels, 2, 40f * u) {
@@ -687,7 +722,7 @@ private fun GameView.combatMenu(c: Canvas) {
             grid(listOf("✥ Move buttons" to false), 1, 42f * u) { g.screen = "layout"; g.dragId = null }
         }
         else -> {
-            val help = listOf(
+            val help = if (uiPrefs.isGujarati) listOf(
                 "કેવી રીતે રમવું" to listOf(
                     "ડાબો અંગૂઠો: ખસો. ઉપર ખેંચો = કૂદકો, પકડી રાખો = jetpack.",
                     "નીચે ખેંચો = ઝૂકો. થોડી વાર રાખો = પાતળા platform પરથી ઊતરો.",
@@ -705,6 +740,25 @@ private fun GameView.combatMenu(c: Canvas) {
                     "Duo/Squad: પડેલા સાથી પાસે 3 સેકન્ડ ઊભા રહો = revive.",
                     "4 સેકન્ડ માર ન પડે તો health પાછી આવે (BR સિવાય).",
                     "⬇ બટન દેખાય ત્યારે નવું હથિયાર ઉપાડો.",
+                ),
+            ) else listOf(
+                "How to play" to listOf(
+                    "Left thumb: move. Drag up = jump, hold = jetpack.",
+                    "Drag down = crouch. Hold briefly = drop through thin platforms.",
+                    "Hold the red FIRE button = auto-aim fire at the nearest enemy.",
+                    "Drag FIRE = manual aim. Empty space on the right side also aims.",
+                ),
+                "Close combat" to listOf(
+                    "👊 Tap repeatedly: jab → cross → hook → uppercut.",
+                    "🦵 Kick. While crouching = low kick, in air = side kick.",
+                    "🛡 Hold = block. Tap at the right instant = parry.",
+                ),
+                "Winning tips" to listOf(
+                    "Headshots deal double damage. Crouch to make a smaller target.",
+                    "In Battle Royale, stay out of the shrinking red zone.",
+                    "Duo/Squad: stand near a downed teammate for 3 s to revive.",
+                    "Health regenerates after 4 s without taking hits (except BR).",
+                    "Tap ⬇ whenever it appears to pick up a new weapon.",
                 ),
             )
             for ((head, lines) in help) {

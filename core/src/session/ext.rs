@@ -393,22 +393,10 @@ impl Session {
                 if self.ext.tsave.owns(&id) {
                     return json!({"tb": {"ok": true}});
                 }
-                if d > 0 {
-                    if self.profile.diamonds < d {
-                        self.notice("Not enough 💎");
-                        return json!({"tb": {"ok": false}});
-                    }
-                    self.profile.diamonds -= d;
-                } else {
-                    if c <= 0 || self.profile.coins < c {
-                        self.notice("Not enough 🪙");
-                        return json!({"tb": {"ok": false}});
-                    }
-                    self.profile.coins -= c;
+                if !self.pay("table", c, d) {
+                    return json!({"tb": {"ok": false}});
                 }
                 self.ext.tsave.owned.insert(id);
-                self.sound(if d > 0 { "diamonds" } else { "coins" });
-                self.notice("Unlocked!");
                 json!({"tb": {"ok": true}})
             }
             "equip" => {
@@ -479,7 +467,7 @@ impl Session {
             };
             reward = want.min((table::DAILY_COIN_CAP - self.ext.tsave.paid_today).max(0));
             self.ext.tsave.paid_today += reward;
-            self.profile.coins += reward;
+            self.profile.add_coins("table", reward);
             if reward > 0 {
                 self.sound("coins");
             }
@@ -536,7 +524,7 @@ impl Session {
                         let pay = self.ext.bsave.finish_run(r, &date);
                         let v = r.view();
                         let ranked = r.ranked;
-                        self.profile.coins += pay;
+                        self.profile.add_coins("bottle", pay);
                         self.ext.blast = Some(json!({"coins": pay, "score": num(&v, "score"),
                             "streak": num(&v, "best_streak"), "landings": num(&v, "landings")}));
                         if pay > 0 {
@@ -564,7 +552,7 @@ impl Session {
                     Some(p) => p,
                     None => return self.bf_pack(false, "unknown"),
                 };
-                if !self.ext.bsave.owns(&kind, &id) && self.pay(c, d) {
+                if !self.ext.bsave.owns(&kind, &id) && self.pay("bottle", c, d) {
                     let _ = self.ext.bsave.grant(&kind, &id);
                 }
                 self.bf_pack(true, "")
@@ -577,8 +565,9 @@ impl Session {
         }
     }
 
-    /// Takes the price from the wallet (legendary = diamonds only). False + notice if too poor.
-    fn pay(&mut self, coins: i64, dia: i64) -> bool {
+    /// Takes the price (legendary = diamonds only). Coin prices are the catalog price times the
+    /// game's rate, paid from the game wallet first and universal coins for the rest.
+    fn pay(&mut self, game: &str, coins: i64, dia: i64) -> bool {
         if dia > 0 {
             if self.profile.diamonds < dia {
                 self.sound("soft");
@@ -588,12 +577,11 @@ impl Session {
             self.profile.diamonds -= dia;
             self.sound("diamonds");
         } else {
-            if coins <= 0 || self.profile.coins < coins {
+            if self.profile.pay_game(game, coins).is_none() {
                 self.sound("soft");
-                self.notice("Not enough 🪙");
+                self.notice("Not enough coins");
                 return false;
             }
-            self.profile.coins -= coins;
             self.sound("coins");
         }
         self.notice("Unlocked!");
@@ -637,7 +625,7 @@ impl Session {
                         let date = self.date.clone();
                         let pay = self.ext.gsave.finish_run(r, &date);
                         let v = r.view();
-                        self.profile.coins += pay;
+                        self.profile.add_coins("gravity", pay);
                         self.ext.glast = Some(json!({"coins": pay, "score": num(&v, "score"),
                             "dist": num(&v, "dist"), "got": num(&v, "coins_got")}));
                         if pay > 0 {
@@ -662,7 +650,7 @@ impl Session {
                     Some(p) => p,
                     None => return self.gf_pack(false, "unknown"),
                 };
-                if !self.ext.gsave.owns(&kind, &id) && self.pay(c, d) {
+                if !self.ext.gsave.owns(&kind, &id) && self.pay("gravity", c, d) {
                     let _ = self.ext.gsave.grant(&kind, &id);
                 }
                 self.gf_pack(true, "")
@@ -716,6 +704,15 @@ impl Session {
                     guests: vec![],
                     host_name: String::new(),
                     coop: false,
+                    bots: true,
+                    limit_sec: Some(st.match_time as f64),
+                    kill_target: if st.kill_limit > 0 {
+                        Some(st.kill_limit as u32)
+                    } else if st.match_time == 0 {
+                        Some(12)
+                    } else {
+                        None
+                    },
                 };
                 let run = CRun::new(&cfg);
                 let out = json!({"cb": {
@@ -755,6 +752,19 @@ impl Session {
                     return self.cb_pack(false);
                 }
                 let kind = s(args, "mode");
+                let bots = args
+                    .get("bots")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(kind == "coop");
+                let limit_sec = args
+                    .get("limit_sec")
+                    .and_then(|x| x.as_f64())
+                    .or(Some(st.match_time as f64));
+                // 0 from the room host means "Auto"; only a missing value uses the solo setting
+                let kill_target = match args.get("kill_target").and_then(|x| x.as_u64()) {
+                    Some(v) => (v > 0).then_some(v as u32),
+                    None => (st.kill_limit > 0).then_some(st.kill_limit as u32),
+                };
                 let cfg = CConfig {
                     mode: CMode::parse(if kind == "ffa" { "ffa" } else { "tdm" }),
                     map: args
@@ -775,6 +785,9 @@ impl Session {
                     guests,
                     host_name: name(args.get("name")),
                     coop: kind == "coop",
+                    bots,
+                    limit_sec,
+                    kill_target,
                 };
                 let run = CRun::new(&cfg);
                 let out = json!({"cb": {
@@ -806,7 +819,7 @@ impl Session {
                         let pay = self.ext.csave.finish(&run, &date);
                         let mut res = run.result();
                         res["coins"] = json!(pay);
-                        self.profile.coins += pay;
+                        self.profile.add_coins("combat", pay);
                         if pay > 0 {
                             self.sound("coins");
                         }
@@ -829,7 +842,9 @@ impl Session {
                 let id = s(args, "id").to_string();
                 let kind = s(args, "kind").to_string();
                 let ok = match combat::skin_price(&kind, &id) {
-                    Some((c, d)) if !self.ext.csave.owns(&kind, &id) && self.pay(c, d) => {
+                    Some((c, d))
+                        if !self.ext.csave.owns(&kind, &id) && self.pay("combat", c, d) =>
+                    {
                         self.ext.csave.owned.insert(id);
                         true
                     }
@@ -890,6 +905,15 @@ impl Session {
                 }
                 if let Some(v) = args.get("shake").and_then(|x| x.as_bool()) {
                     st.shake = v;
+                }
+                if let Some(v) = args.get("match_time").and_then(|x| x.as_u64()) {
+                    st.match_time = v.min(1800) as u16;
+                }
+                if let Some(v) = args.get("kill_limit").and_then(|x| x.as_u64()) {
+                    st.kill_limit = v.min(100) as u16;
+                }
+                if let Some(v) = args.get("room_bots").and_then(|x| x.as_bool()) {
+                    st.room_bots = v;
                 }
                 self.cb_pack(true)
             }
@@ -960,7 +984,7 @@ impl Session {
                             "transfers": transfers, "dodges": r.dodges, "turns": r.turns,
                             "combo": r.best_combo, "newBest": !lab && r.score() > best,
                         }));
-                        self.profile.coins += pay;
+                        self.profile.add_coins("runner", pay);
                         if pay > 0 {
                             self.sound("coins");
                         }
@@ -978,21 +1002,23 @@ impl Session {
                 let id = s(args, "id").to_string();
                 let ok = match s(args, "kind") {
                     "skin" => match runner::skin_price(&id) {
-                        Some((c, d)) if !self.ext.rsave.owns(&id) && self.pay(c, d) => {
+                        Some((c, d)) if !self.ext.rsave.owns(&id) && self.pay("runner", c, d) => {
                             self.ext.rsave.owned.insert(id);
                             true
                         }
                         _ => false,
                     },
                     kind @ ("gear" | "pet") => match runner::item_price(kind, &id) {
-                        Some((c, d)) if !self.ext.rsave.owned.contains(&id) && self.pay(c, d) => {
+                        Some((c, d))
+                            if !self.ext.rsave.owned.contains(&id) && self.pay("runner", c, d) =>
+                        {
                             self.ext.rsave.owned.insert(id);
                             true
                         }
                         _ => false,
                     },
                     "skill" => match self.ext.rsave.skill_price(&id) {
-                        Some(c) if self.pay(c, 0) => {
+                        Some(c) if self.pay("runner", c, 0) => {
                             *self.ext.rsave.skills.entry(id).or_insert(0) += 1;
                             true
                         }
