@@ -76,7 +76,7 @@ internal fun GameView.openExchange() {
 internal fun GameView.drawExchange(c: Canvas) {
     hits.clear()
     scrollAreas.clear()
-    ads?.hideAllNativeBanners()
+    ads?.hideNativeDock()
     fillP.shader = null
     fillP.color = 0xF2070B18.toInt()
     c.drawRect(0f, 0f, w, h, fillP)

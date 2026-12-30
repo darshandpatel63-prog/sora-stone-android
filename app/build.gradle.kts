@@ -11,6 +11,7 @@ val testBannerId = "ca-app-pub-3940256099942544/6300978111"
 val testInterstitialId = "ca-app-pub-3940256099942544/1033173712"
 val testRewardedId = "ca-app-pub-3940256099942544/5224354917"
 val testNativeId = "ca-app-pub-3940256099942544/1044960115"
+val testRewardedInterstitialId = "ca-app-pub-3940256099942544/5354046379"
 
 // Real IDs and the signing key come only from the environment (GitHub secrets). Never write them here.
 fun env(name: String): String? = System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
@@ -68,6 +69,7 @@ android {
             buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$testInterstitialId\"")
             buildConfigField("String", "ADMOB_REWARDED_ID", "\"$testRewardedId\"")
             buildConfigField("String", "ADMOB_NATIVE_ID", "\"$testNativeId\"")
+            buildConfigField("String", "ADMOB_REWARDED_INTERSTITIAL_ID", "\"$testRewardedInterstitialId\"")
         }
         release {
             isMinifyEnabled = true
@@ -79,7 +81,9 @@ android {
             buildConfigField("String", "ADMOB_BANNER_ID", "\"${env("ADMOB_BANNER_ID") ?: testBannerId}\"")
             buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"${env("ADMOB_INTERSTITIAL_ID") ?: testInterstitialId}\"")
             buildConfigField("String", "ADMOB_REWARDED_ID", "\"${env("ADMOB_REWARDED_ID") ?: testRewardedId}\"")
+            // optional units: an empty id switches that ad off
             buildConfigField("String", "ADMOB_NATIVE_ID", "\"${env("ADMOB_NATIVE_ID") ?: ""}\"")
+            buildConfigField("String", "ADMOB_REWARDED_INTERSTITIAL_ID", "\"${env("ADMOB_REWARDED_INTERSTITIAL_ID") ?: ""}\"")
         }
     }
 

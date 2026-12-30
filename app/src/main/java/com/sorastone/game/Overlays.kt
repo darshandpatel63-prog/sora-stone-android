@@ -38,6 +38,7 @@ fun adCopy(p: String, g: Boolean = false): Pair<String, String> = when {
 
 fun GameView.closeRewarded(message: String? = null) {
     ads?.cancelRewarded()
+    space.bonusAd = false
     adPurpose = null
     adStage = 0
     if (message != null) { notice = message; noticeAt = t }
@@ -149,12 +150,15 @@ fun GameView.drawOverlays(c: Canvas) {
 private fun GameView.requestRewarded(purpose: String) {
     if (adPurpose != purpose) return
     val host = ads ?: return closeRewarded("Ad not available")
-    host.showRewarded { earned ->
+    val bonus = space.bonusAd && purpose == "watch_coins"
+    space.bonusAd = false
+    val done = { earned: Boolean ->
         if (adPurpose == purpose) {
             if (earned) { adStage = 2; invalidate() }
             else closeRewarded("No ad reward. Check internet and try again")
         }
     }
+    if (bonus) host.showRewardedInterstitial(done) else host.showRewarded(done)
 }
 
 private fun GameView.drawGameOver(c: Canvas) {

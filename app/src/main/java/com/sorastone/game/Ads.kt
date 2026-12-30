@@ -30,6 +30,8 @@ import com.google.android.gms.ads.nativead.NativeAdOptions
 import com.google.android.gms.ads.nativead.NativeAdView
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
@@ -48,23 +50,34 @@ interface AdHost {
     /** Shows an interstitial if one is ready; otherwise this break is skipped. */
     fun showInterstitial()
 
-    /** Returns true when a video-capable Native Ad is ready in the given slot (0 or 1). */
-    fun isNativeReady(slot: Int = 0): Boolean = false
+    /** Like [showRewarded] with the rewarded interstitial unit. Show an intro with a skip button first. */
+    fun showRewardedInterstitial(onDone: (earned: Boolean) -> Unit) = showRewarded(onDone)
 
-    /** Shows or hides the centered 16:9 Native/Video Ad showcase modal overlay. */
-    fun showNativeAd(visible: Boolean) {}
+    /** True when the Native Ad for slot 0 or 1 is loaded. */
+    fun isNativeReady(slot: Int): Boolean = false
 
-    /** Positions and displays a live always-on Native/Video Ad directly over a 3D billboard or Ad Planet screen rect. */
-    fun setNativeBannerRect(slot: Int, leftPx: Int, topPx: Int, widthPx: Int, heightPx: Int, visible: Boolean) {}
+    /** Height of the fixed native ad panel, so the Canvas UI can keep clear of it. */
+    fun nativeDockHeightPx(): Int = 0
 
-    /** Hides all live in-world Native Ad banners immediately (used when leaving 3D space or opening modals). */
-    fun hideAllNativeBanners() {}
+    /**
+     * Shows the Native Ad of [slot] in a fixed panel at [topPx]. It is a real Android view that never
+     * moves with the 3D scene. Safe to call every frame.
+     */
+    fun showNativeDock(slot: Int, topPx: Int) {}
+
+    fun hideNativeDock() {}
+
+    /** Starts loading the Native Ad of [slot] if needed, without showing it. */
+    fun preloadNative(slot: Int) {}
 
     val privacyOptionsRequired: Boolean
     fun showPrivacyOptions()
 }
 
 private const val LOAD_TIMEOUT_MS = 10_000L
+private const val NATIVE_RETRY_MS = 60_000L
+private const val DOCK_MEDIA_DP = 128 // Google requires at least 120 x 120 dp for video
+private const val DOCK_HEIGHT_DP = 164
 private const val AD_EXPIRY_MS = 55L * 60L * 1000L // full-screen ads expire after about an hour
 
 /**
@@ -85,10 +98,13 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
 
     private val nativeAds = arrayOfNulls<NativeAd>(2)
     private val nativeLoading = booleanArrayOf(false, false)
-    private val bannerOverlays = arrayOfNulls<NativeAdView>(2)
-    private val bannerRectKey = arrayOf("", "")
-    private var nativeOverlay: NativeAdView? = null
-    private var nativeWanted = false
+    private val nativeLoadedAt = longArrayOf(0L, 0L)
+    private val nativeFailedAt = longArrayOf(-NATIVE_RETRY_MS, -NATIVE_RETRY_MS)
+    private val dockViews = arrayOfNulls<NativeAdView>(2)
+    private var dockKey = "" // last request, so the per-frame call is cheap
+
+    private var bonus: RewardedInterstitialAd? = null
+    private var bonusLoading = false
 
     private var interstitial: InterstitialAd? = null
     private var interstitialAt = 0L
@@ -134,171 +150,201 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
                 loadRewarded()
                 loadNative(0)
                 loadNative(1)
+                loadBonus()
             }
         }.start()
     }
 
-    // ---------------------------------------------------------------- native / video ads (2 live always-on slots)
+    // ---------------------------------------------------------------- native ads (fixed panel, 2 slots)
     override fun isNativeReady(slot: Int): Boolean = nativeAds[slot.coerceIn(0, 1)] != null
 
+    override fun nativeDockHeightPx(): Int = dp(DOCK_HEIGHT_DP)
+
+    private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
+
     private fun loadNative(slot: Int) {
-        val idx = slot.coerceIn(0, 1)
         val id = BuildConfig.ADMOB_NATIVE_ID
-        if (!ready || destroyed || nativeLoading[idx] || nativeAds[idx] != null || id.isEmpty()) return
-        nativeLoading[idx] = true
+        if (!ready || destroyed || nativeLoading[slot] || id.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - nativeFailedAt[slot] < NATIVE_RETRY_MS) return
+        if (nativeAds[slot] != null && now - nativeLoadedAt[slot] < AD_EXPIRY_MS) return
+        nativeLoading[slot] = true
         try {
-            val loader = AdLoader.Builder(activity, id)
+            AdLoader.Builder(activity, id)
                 .forNativeAd { ad ->
-                    nativeLoading[idx] = false
-                    if (destroyed) { ad.destroy(); return@forNativeAd }
-                    nativeAds[idx]?.destroy()
-                    nativeAds[idx] = ad
-                    bannerOverlays[idx]?.let { root.removeView(it) }
-                    bannerOverlays[idx] = null
-                    bannerRectKey[idx] = ""
-                    if (idx == 0 && nativeWanted) renderNativeOverlay()
+                    nativeLoading[slot] = false
+                    if (destroyed) {
+                        ad.destroy()
+                        return@forNativeAd
+                    }
+                    removeDock(slot)
+                    nativeAds[slot]?.destroy()
+                    nativeAds[slot] = ad
+                    nativeLoadedAt[slot] = SystemClock.elapsedRealtime()
+                    dockKey = ""
                 }
                 .withAdListener(object : AdListener() {
-                    override fun onAdFailedToLoad(error: LoadAdError) { nativeLoading[idx] = false }
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        nativeLoading[slot] = false
+                        nativeFailedAt[slot] = SystemClock.elapsedRealtime()
+                    }
                 })
                 .withNativeAdOptions(NativeAdOptions.Builder().setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT).build())
                 .build()
-            loader.loadAd(AdRequest.Builder().build())
+                .loadAd(AdRequest.Builder().build())
         } catch (_: Exception) {
-            nativeLoading[idx] = false
+            nativeLoading[slot] = false
+            nativeFailedAt[slot] = now
         }
     }
 
-    private fun buildNativeAdView(ad: NativeAd, compact: Boolean): NativeAdView {
-        val d = activity.resources.displayMetrics.density
-        val pad = if (compact) (3 * d).toInt() else (12 * d).toInt()
-        val adView = NativeAdView(activity).apply {
-            setBackgroundColor(Color.parseColor("#0D152C"))
-            setPadding(pad, pad, pad, pad)
-        }
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    /** Media on the left; "Ad" badge, headline, text and button on the right. */
+    private fun buildDockView(ad: NativeAd): NativeAdView {
+        val view = NativeAdView(activity)
+        view.setBackgroundColor(Color.parseColor("#F50D152C"))
+        view.setPadding(dp(8), dp(18), dp(8), dp(18)) // top padding keeps AdChoices clear
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         val media = MediaView(activity)
-        val mediaLp = if (compact) {
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        } else {
-            val widthPx = (activity.resources.displayMetrics.widthPixels - 64 * d).toInt().coerceAtLeast((220 * d).toInt())
-            val mediaH = (widthPx * 9f / 16f).toInt().coerceAtMost((230 * d).toInt())
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mediaH)
+        row.addView(media, LinearLayout.LayoutParams(dp(DOCK_MEDIA_DP), dp(DOCK_MEDIA_DP)))
+        val col = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), 0, 0, 0)
         }
-        box.addView(media, mediaLp)
-
-        val head = TextView(activity).apply {
-            text = (if (compact) "AD · " else "") + (ad.headline ?: "Sponsored")
-            setTextColor(Color.WHITE)
-            textSize = if (compact) 9.5f else 14f
-            maxLines = 1
+        fun text(value: String, size: Float, color: Int, lines: Int) = TextView(activity).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            maxLines = lines
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, if (compact) (2 * d).toInt() else (6 * d).toInt(), 0, if (compact) 0 else (2 * d).toInt())
         }
-        box.addView(head)
-
+        val badge = text("Ad", 11f, Color.parseColor("#1A1200"), 1).apply {
+            setBackgroundColor(Color.parseColor("#FFCA4B"))
+            setPadding(dp(5), 0, dp(5), 0)
+            minWidth = dp(22)
+            minHeight = dp(16)
+        }
+        col.addView(badge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val head = text(ad.headline ?: "", 13f, Color.WHITE, 2)
+        col.addView(head)
+        val body = text(ad.body ?: "", 11f, Color.parseColor("#B8C4E0"), 2)
+        col.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val cta = Button(activity).apply {
-            text = ad.callToAction ?: "Learn More"
+            text = ad.callToAction ?: ""
+            textSize = 12f
+            setAllCaps(false)
             setBackgroundColor(Color.parseColor("#FFCA4B"))
             setTextColor(Color.parseColor("#1A1200"))
-            textSize = if (compact) 9f else 13f
             minHeight = 0
             minimumHeight = 0
-            if (compact) setPadding((4 * d).toInt(), (1 * d).toInt(), (4 * d).toInt(), (1 * d).toInt())
+            setPadding(dp(4), 0, dp(4), 0)
             visibility = if (ad.callToAction.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
-        box.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        adView.addView(box)
-        adView.mediaView = media
-        adView.headlineView = head
-        adView.callToActionView = cta
-        adView.setNativeAd(ad)
-        return adView
+        col.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+        row.addView(col, LinearLayout.LayoutParams(0, dp(DOCK_MEDIA_DP), 1f))
+        view.addView(row)
+        view.mediaView = media
+        view.headlineView = head
+        view.bodyView = body
+        view.callToActionView = cta
+        view.setNativeAd(ad)
+        return view
     }
 
-    override fun showNativeAd(visible: Boolean) {
-        handler.post {
-            nativeWanted = visible
-            if (!visible) {
-                nativeOverlay?.let { root.removeView(it) }
-                nativeOverlay = null
-                return@post
-            }
-            if (nativeAds[0] != null) renderNativeOverlay() else loadNative(0)
-        }
-    }
-
-    override fun setNativeBannerRect(slot: Int, leftPx: Int, topPx: Int, widthPx: Int, heightPx: Int, visible: Boolean) {
+    override fun showNativeDock(slot: Int, topPx: Int) {
         val idx = slot.coerceIn(0, 1)
-        val qLeft = (leftPx / 3) * 3
-        val qTop = (topPx / 3) * 3
-        val qW = (widthPx / 4) * 4
-        val qH = (heightPx / 4) * 4
-        val key = if (visible && qW > 0 && qH > 0) "$qLeft,$qTop,$qW,$qH" else ""
-        if (key == bannerRectKey[idx]) return
-        bannerRectKey[idx] = key
+        val key = "$idx,$topPx,${nativeAds[idx] != null}"
+        if (key == dockKey) {
+            // loadNative does nothing unless the ad is missing or older than an hour
+            val stale = nativeAds[idx] == null || SystemClock.elapsedRealtime() - nativeLoadedAt[idx] >= AD_EXPIRY_MS
+            if (stale && !nativeLoading[idx]) handler.post { loadNative(idx) }
+            return
+        }
+        dockKey = key
         handler.post {
-            if (destroyed || nativeWanted) {
-                bannerOverlays[idx]?.visibility = View.GONE
-                return@post
+            if (destroyed) return@post
+            dockViews[1 - idx]?.visibility = View.GONE
+            loadNative(idx) // loads when missing or older than an hour
+            val ad = nativeAds[idx] ?: return@post
+            if (dockKey != key) return@post // hidden or moved meanwhile
+            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(DOCK_HEIGHT_DP)).apply {
+                gravity = Gravity.TOP
+                topMargin = topPx
+                leftMargin = dp(10)
+                rightMargin = dp(10)
             }
-            if (key.isEmpty()) {
-                bannerOverlays[idx]?.visibility = View.GONE
-                return@post
-            }
-            val ad = nativeAds[idx]
-            if (ad == null) {
-                bannerOverlays[idx]?.visibility = View.GONE
-                loadNative(idx)
-                return@post
-            }
-            var v = bannerOverlays[idx]
-            if (v == null) {
-                v = buildNativeAdView(ad, compact = true)
-                val lp = FrameLayout.LayoutParams(qW, qH).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    leftMargin = qLeft
-                    topMargin = qTop
-                }
-                root.addView(v, lp)
-                bannerOverlays[idx] = v
+            val view = dockViews[idx]
+            if (view == null) {
+                dockViews[idx] = buildDockView(ad).also { root.addView(it, lp) }
             } else {
-                val lp = (v.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(qW, qH)
-                lp.width = qW
-                lp.height = qH
-                lp.leftMargin = qLeft
-                lp.topMargin = qTop
-                lp.gravity = Gravity.TOP or Gravity.START
-                v.layoutParams = lp
-                v.visibility = View.VISIBLE
+                view.layoutParams = lp
+                view.visibility = View.VISIBLE
             }
         }
     }
 
-    override fun hideAllNativeBanners() {
-        var changed = false
-        for (i in 0..1) {
-            if (bannerRectKey[i].isNotEmpty()) { bannerRectKey[i] = ""; changed = true }
-        }
-        if (!changed) return
-        handler.post {
-            for (i in 0..1) bannerOverlays[i]?.visibility = View.GONE
-        }
+    override fun preloadNative(slot: Int) {
+        val idx = slot.coerceIn(0, 1)
+        if (nativeAds[idx] == null && !nativeLoading[idx]) handler.post { loadNative(idx) }
     }
 
-    private fun renderNativeOverlay() {
-        val ad = nativeAds[0] ?: return
-        nativeOverlay?.let { root.removeView(it) }
-        val d = activity.resources.displayMetrics.density
-        val widthPx = (activity.resources.displayMetrics.widthPixels - 64 * d).toInt().coerceAtLeast((220 * d).toInt())
-        val adView = buildNativeAdView(ad, compact = false)
-        val lp = FrameLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            topMargin = (activity.resources.displayMetrics.heightPixels * 0.24f).toInt()
+    override fun hideNativeDock() {
+        // dockKey is also cleared when a new ad arrives, so check the views themselves too
+        if (dockKey.isEmpty() && dockViews.none { it?.visibility == View.VISIBLE }) return
+        dockKey = ""
+        handler.post { dockViews.forEach { it?.visibility = View.GONE } }
+    }
+
+    private fun removeDock(slot: Int) {
+        dockViews[slot]?.let { root.removeView(it) }
+        dockViews[slot] = null
+    }
+
+    // ---------------------------------------------------------------- rewarded interstitial
+    private fun loadBonus() {
+        val id = BuildConfig.ADMOB_REWARDED_INTERSTITIAL_ID
+        if (!ready || destroyed || bonusLoading || bonus != null || id.isEmpty()) return
+        bonusLoading = true
+        RewardedInterstitialAd.load(
+            activity, id, AdRequest.Builder().build(),
+            object : RewardedInterstitialAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedInterstitialAd) {
+                    bonusLoading = false
+                    bonus = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    bonusLoading = false
+                }
+            }
+        )
+    }
+
+    /** Uses the rewarded interstitial if one is ready, otherwise an ordinary rewarded ad. */
+    override fun showRewardedInterstitial(onDone: (earned: Boolean) -> Unit) {
+        val ad = bonus
+        if (ad == null || !resumed || showingFullScreen) {
+            loadBonus()
+            showRewarded(onDone)
+            return
         }
-        root.addView(adView, lp)
-        nativeOverlay = adView
+        bonus = null
+        rewardCb = onDone
+        showingFullScreen = true
+        var earned = false
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                showingFullScreen = false
+                finishReward(earned)
+                loadBonus()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                showingFullScreen = false
+                finishReward(false)
+                loadBonus()
+            }
+        }
+        ad.show(activity) { earned = true }
     }
 
     // ---------------------------------------------------------------- banner
@@ -465,15 +511,12 @@ class AdManager(private val activity: Activity, private val root: FrameLayout) :
         destroyed = true
         handler.removeCallbacksAndMessages(null)
         rewardCb = null
-        nativeOverlay?.let { root.removeView(it) }
-        nativeOverlay = null
         for (i in 0..1) {
-            bannerOverlays[i]?.let { root.removeView(it) }
-            bannerOverlays[i] = null
+            removeDock(i)
             nativeAds[i]?.destroy()
             nativeAds[i] = null
-            bannerRectKey[i] = ""
         }
+        bonus = null
         banner?.destroy()
         banner = null
     }

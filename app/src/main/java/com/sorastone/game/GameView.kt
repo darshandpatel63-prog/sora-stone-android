@@ -216,7 +216,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
     /** Returns to the planet atmosphere if launched from 3D space, otherwise to the home screen. */
     fun goHome() {
         exchangeOpen = false
-        ads?.showNativeAd(false)
+        ads?.hideNativeDock()
         val backPlanet = returnToSpace
         if (backPlanet != null) {
             returnToSpace = null
@@ -607,7 +607,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         hits.clear()
         scrollAreas.clear()
         if (ui != "runner" && ui != "space") r3?.hide()
-        if (ui != "space") ads?.hideAllNativeBanners()
+        if (ui != "space") ads?.hideNativeDock()
         combatOrientation()
         for (s in scrolls.values) {
             if (abs(s.vel) > 30f) {

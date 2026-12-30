@@ -30,17 +30,28 @@ class PlanetLandmark(
  * 2) Each planet's living 3D interior atmosphere (game-themed ground + 360° sky monuments)
  */
 object SpaceScene {
-    val LANDMARKS: List<PlanetLandmark> = listOf(
+    private val GAME_LANDMARKS: List<PlanetLandmark> = listOf(
         PlanetLandmark("play", 0f, 24f, 6.2f, 0xFFD166, "▶", "PLAY GAME", "ગેમ શરૂ કરો"),
-        PlanetLandmark("native_ad_1", 38f, 25f, 6.6f, 0xFFB830, "📺", "LIVE AD 1", "લાઇવ એડ 1"),
-        PlanetLandmark("tools", 78f, 23f, 8.8f, 0x56DCFF, "⚙", "TOOLS & TIME", "ટૂલ્સ અને સમય"),
-        PlanetLandmark("shop", 118f, 28f, 11.2f, 0xFF9F43, "🏢", "OFFICE SHOP", "ઓફિસ શોપ"),
-        PlanetLandmark("rules", 158f, 23f, 7.6f, 0x39E09B, "📜", "RULES", "નિયમો"),
-        PlanetLandmark("how", 198f, 23f, 7.6f, 0x62EFFF, "🎓", "HOW TO PLAY", "કેવી રીતે રમવું"),
-        PlanetLandmark("reward_ad", 238f, 22f, 6.4f, 0x39E09B, "🎁", "FREE COINS AD", "મફત સિક્કા"),
-        PlanetLandmark("daily", 278f, 24f, 8.0f, 0xAE7BFF, "🏆", "DAILY & STATS", "ડેઇલી અને સ્ટેટ્સ"),
-        PlanetLandmark("native_ad_2", 322f, 25f, 6.6f, 0x56DCFF, "📺", "LIVE AD 2", "લાઇવ એડ 2"),
+        PlanetLandmark("native_ad_1", 36f, 25f, 6.6f, 0xFFB830, "📺", "AD BOARD 1", "જાહેરાત બોર્ડ 1"),
+        PlanetLandmark("tools", 72f, 23f, 8.8f, 0x56DCFF, "⚙", "TOOLS & TIME", "ટૂલ્સ અને સમય"),
+        PlanetLandmark("shop", 108f, 28f, 11.2f, 0xFF9F43, "🏢", "OFFICE SHOP", "ઓફિસ શોપ"),
+        PlanetLandmark("rules", 144f, 23f, 7.6f, 0x39E09B, "📜", "RULES", "નિયમો"),
+        PlanetLandmark("how", 180f, 23f, 7.6f, 0x62EFFF, "🎓", "HOW TO PLAY", "કેવી રીતે રમવું"),
+        PlanetLandmark("reward_ad", 216f, 22f, 6.4f, 0x39E09B, "🎁", "COINS PILLAR", "સિક્કા પિલર"),
+        PlanetLandmark("daily", 252f, 24f, 8.0f, 0xAE7BFF, "🏆", "DAILY & STATS", "ડેઇલી અને સ્ટેટ્સ"),
+        PlanetLandmark("reward_gems", 288f, 22f, 6.4f, 0x56DCFF, "💎", "GEM PILLAR", "ડાયમંડ પિલર"),
+        PlanetLandmark("native_ad_2", 324f, 25f, 6.6f, 0x56DCFF, "📺", "AD BOARD 2", "જાહેરાત બોર્ડ 2"),
     )
+
+    private val STATION_LANDMARKS: List<PlanetLandmark> = listOf(
+        PlanetLandmark("native_ad_1", 330f, 20f, 6.6f, 0xFFB830, "📺", "AD BOARD 1", "જાહેરાત બોર્ડ 1"),
+        PlanetLandmark("native_ad_2", 30f, 20f, 6.6f, 0x56DCFF, "📺", "AD BOARD 2", "જાહેરાત બોર્ડ 2"),
+        PlanetLandmark("reward_ad", 100f, 20f, 6.4f, 0x39E09B, "🎁", "COINS PILLAR", "સિક્કા પિલર"),
+        PlanetLandmark("reward_gems", 260f, 20f, 6.4f, 0x56DCFF, "💎", "GEM PILLAR", "ડાયમંડ પિલર"),
+    )
+
+    /** Monuments on one planet: at least two ad boards and two reward pillars everywhere. */
+    fun landmarks(planet: GamePlanet): List<PlanetLandmark> = if (planet.isStation) STATION_LANDMARKS else GAME_LANDMARKS
 
     private class DrawList {
         val solid = ArrayList<R3Draw>(320)
@@ -181,21 +192,21 @@ object SpaceScene {
         val beltCount = intArrayOf(18, 34, 52)[quality.coerceIn(0, 2)]
         for (i in 0 until beltCount) {
             val a = i * 6.2831855f / beltCount + timeSec * 0.015f
-            val r = 86f + (spHash(i, 7) - 0.5f) * 6f
+            val r = SpaceCatalog.beltRadius + (spHash(i, 7) - 0.5f) * 2f
             val y = (spHash(i, 8) - 0.5f) * 7f
             val s = 0.45f + spHash(i, 9) * 0.85f
             d.add("rock", trs(cos(a) * r, y, sin(a) * r, timeSec * 0.2f + i, a, 0f, s), 0x7A8299, emis = 0.15f)
         }
 
-        // All 13 game planets + inclined orbital tracks + 4 moons each
-        for (p in SpaceCatalog.planets) {
+        // Game planets and ad stations on inclined orbital tracks, game planets with 4 moons
+        for (p in SpaceCatalog.all) {
             val inc = p.inclinationDeg * 0.017453292f
             val asc = p.ascNodeDeg * 0.017453292f
             val isTarget = p.id == targetId
             val orbitM = M4.mul(M4.mul(M4.rotY(asc), M4.rotX(inc)), M4.scale(p.orbitRadius, 1f, p.orbitRadius))
             d.add("sp_orbit", orbitM, if (isTarget) 0x56DCFF else p.color, emis = if (isTarget) 1f else 0.75f, alpha = if (isTarget) 0.55f else 0.22f)
 
-            val pp = SpaceCatalog.planetPos(p, timeSec)
+            val pp = SpaceCatalog.planetPos(p)
             val spin = timeSec * (0.28f + 0.01f * (100 - p.loadScore) / 20f)
             d.add("sp_planet", trs(pp.x, pp.y, pp.z, 0.18f, spin, 0.08f, p.radius * 2f), p.color, emis = 0.26f)
             d.add("sp_planet", trs(pp.x, pp.y, pp.z, 0f, -spin * 0.4f, 0f, p.radius * 2.38f), p.accent, emis = 0.9f, alpha = if (isTarget) 0.30f else 0.14f)
@@ -206,31 +217,15 @@ object SpaceScene {
                 d.add("sp_ring", trs(pp.x, pp.y, pp.z, timeSec * 1.1f, timeSec * 0.7f, 0f, p.radius * 2.75f), 0x56DCFF, emis = 1f, alpha = 0.62f)
             }
             for (mn in p.moons) {
-                val mp = SpaceCatalog.moonPos(pp, mn, timeSec)
+                val mp = SpaceCatalog.moonPos(p, pp, mn, timeSec)
                 d.add("sp_planet", trs(mp.x, mp.y, mp.z, 0f, timeSec * 0.8f, 0f, mn.size * 2f), mn.color, emis = 0.55f)
             }
-        }
-
-        // 4 holographic Native / Video Ad Planets spaced every 2–3 game planets!
-        for (ap in SpaceCatalog.adPlanets) {
-            val inc = ap.inclinationDeg * 0.017453292f
-            val asc = ap.ascNodeDeg * 0.017453292f
-            val orbitM = M4.mul(M4.mul(M4.rotY(asc), M4.rotX(inc)), M4.scale(ap.orbitRadius, 1f, ap.orbitRadius))
-            d.add("sp_orbit", orbitM, ap.color, emis = 0.85f, alpha = 0.18f)
-            val pos = SpaceCatalog.adPlanetPos(ap, timeSec)
-            d.add("sp_planet", trs(pos.x, pos.y, pos.z, 0.1f, timeSec * 0.6f, 0f, ap.radius * 1.65f), ap.color, emis = 0.72f)
-            d.add("sp_ring", trs(pos.x, pos.y, pos.z, 0.65f, -timeSec * 0.9f, 0.25f, ap.radius * 2.4f), ap.accent, emis = 1f, alpha = 0.72f)
-            // Sleek framed 16:9 live video ad screen above the planet (never a blank white square!)
-            val scY = pos.y + ap.radius * 1.95f
-            val yawToShip = atan2(shipPos.x - pos.x, shipPos.z - pos.z)
-            d.add("box", trs(pos.x, scY, pos.z, 0f, yawToShip, 0f, 5.2f, 3.1f, 0.24f), 0x0E162B, emis = 0.25f)
-            d.add("box", trs(pos.x, scY, pos.z, 0f, yawToShip, 0f, 5.5f, 3.4f, 0.14f), ap.accent, emis = 0.9f, alpha = 0.55f)
         }
 
         // Guiding energy line from aircraft toward targeted planet
         val tgt = SpaceCatalog.byId(targetId)
         if (tgt != null) {
-            val tp = SpaceCatalog.planetPos(tgt, timeSec)
+            val tp = SpaceCatalog.planetPos(tgt)
             val dx = tp.x - shipPos.x
             val dy = tp.y - shipPos.y
             val dz = tp.z - shipPos.z
@@ -377,9 +372,10 @@ object SpaceScene {
         // ---- Living game-themed terrain & animated world props ----
         val detail = intArrayOf(1, 2, 3)[quality.coerceIn(0, 2)]
         buildPlanetTerrain(d, planet, timeSec, detail)
+        buildWater(d, planet, timeSec)
 
         // ---- 9 monumental 360° sky & horizon landmarks (including 2 live Native Ad Billboards!) ----
-        for (lm in LANDMARKS) {
+        for (lm in landmarks(planet)) {
             val p = lm.pos()
             val faceAngle = atan2(-p.x, -p.z) // orient front toward center player
             val bob = sin(timeSec * 1.4f + lm.angleDeg * 0.05f) * 0.45f
@@ -399,9 +395,10 @@ object SpaceScene {
                 "native_ad_2" -> {
                     d.add("sp_adbill", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0x132645, emis = 0.25f)
                 }
-                "reward_ad" -> {
+                "reward_ad", "reward_gems" -> {
                     d.add("sp_kiosk", trs(p.x, 0f, p.z, 0f, faceAngle, 0f, 1.05f), 0xFFFFFF, emis = 0.35f)
-                    d.add("sp_ring", trs(p.x, 6.9f + bob * 0.5f, p.z, 0f, timeSec * 1.2f, 0f, 3.8f), 0xFFD166, emis = 1f, alpha = 0.65f)
+                    d.add("sp_ring", trs(p.x, 6.9f + bob * 0.5f, p.z, 0f, timeSec * 1.2f, 0f, 3.8f), lm.color, emis = 1f, alpha = 0.65f)
+                    d.add("cone", trs(p.x, 0f, p.z, 0f, 0f, 0f, 1.4f, 5.5f, 1.4f), lm.color, emis = 0.6f, alpha = 0.3f)
                 }
                 "tools" -> {
                     d.add("sp_station", trs(p.x, 8.8f + bob, p.z, 0.2f, timeSec * 0.5f, 0.08f, 1.3f), lm.color, emis = 0.35f)
@@ -444,6 +441,10 @@ object SpaceScene {
     }
 
     private fun buildPlanetTerrain(d: DrawList, planet: GamePlanet, timeSec: Float, detail: Int) {
+        if (planet.isStation) {
+            buildStation(d, planet, timeSec)
+            return
+        }
         when (planet.id) {
             "block" -> {
                 // Entire living terrain built out of colorful beveled puzzle blocks + drifting petals!
@@ -609,6 +610,45 @@ object SpaceScene {
                     d.add("sp_ring", trs(cos(a) * r, 10.5f + sin(timeSec * 2f + i) * 1.8f, sin(a) * r, 1.57f, -a, 0f, 4.2f), if (i % 2 == 0) 0x56DCFF else 0xAE7BFF, emis = 0.95f, alpha = 0.65f)
                 }
             }
+            else -> {
+                // Until a new game gets its own scenery: blocks and floating gems in its colours.
+                for (i in 0 until 10) {
+                    val a = i * 0.628f
+                    d.add("sp_block", trs(cos(a) * 15f, 1.1f, sin(a) * 15f, 0f, -a, 0f, 2.2f), planet.color, emis = 0.15f)
+                    d.add("ball", trs(cos(a + 0.3f) * 12f, 6f + sin(timeSec * 2f + i), sin(a + 0.3f) * 12f, 0f, 0f, 0f, 1.1f), planet.accent, emis = 0.8f)
+                }
+            }
+        }
+    }
+
+    /** Themed ponds between the props; each game sets its own [GamePlanet.waterColor]. */
+    private fun buildWater(d: DrawList, planet: GamePlanet, timeSec: Float) {
+        for (i in 0 until 5) {
+            val a = i * 1.2566371f + 0.55f
+            val r = 20.5f
+            val x = cos(a) * r
+            val z = sin(a) * r
+            val size = 5.5f + (i % 3) * 1.2f
+            d.add("disc", trs(x, 0.012f, z, 0f, 0f, 0f, size, 1f, size), planet.waterColor, emis = 0.4f)
+            val ripple = size * (0.45f + 0.4f * ((timeSec * 0.3f + i * 0.21f) % 1f))
+            d.add("sp_orbit", trs(x, 0.05f, z, 0f, 0f, 0f, ripple / 2f), 0xFFFFFF, emis = 0.8f, alpha = 0.25f)
+        }
+    }
+
+    /** Station decoration only: birds towing blank banners and ground signs. No ad SDK content is drawn in 3D. */
+    private fun buildStation(d: DrawList, planet: GamePlanet, timeSec: Float) {
+        val cols = intArrayOf(0xFFB830, 0x56DCFF, 0xAE7BFF, 0x39E09B)
+        for (i in 0 until 6) {
+            val a = timeSec * 0.35f + i * 1.0472f
+            val r = 13f + (i % 3) * 3f
+            val y = 8.5f + sin(timeSec * 1.8f + i) * 1.2f
+            d.add("box", trs(cos(a) * r, y, sin(a) * r, 0f, -a, sin(timeSec * 9f + i) * 0.35f, 1.6f, 0.24f, 0.6f), 0xFFFFFF, emis = 0.5f)
+            d.add("box", trs(cos(a - 0.2f) * r, y - 0.5f, sin(a - 0.2f) * r, 0f, -a, 0f, 0.1f, 1.1f, 2.6f), cols[i % 4], emis = 0.6f)
+        }
+        for (i in 0 until 8) {
+            val a = i * 0.785f + 0.39f
+            d.add("box", trs(cos(a) * 12f, 0.06f, sin(a) * 12f, 0f, -a, 0f, 2.6f, 0.1f, 4.2f), cols[i % 4], emis = 0.45f)
+            d.add("sp_block", trs(cos(a) * 25f, 1.2f, sin(a) * 25f, 0f, -a, 0f, 2.4f), planet.color, emis = 0.3f)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.sorastone.game
 
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -33,14 +34,13 @@ class GamePlanet(
     val accent: Int,
     val ringColor: Int,
     val hasRing: Boolean,
-    val orbitRadius: Float,
     val inclinationDeg: Float,
     val ascNodeDeg: Float,
-    val orbitSpeed: Float,
-    val phaseOffset: Float,
-    val radius: Float,
     val loadTier: String, // LIGHT | MEDIUM | HEAVY | 3D HEAVY
-    val loadScore: Int, // 1..100, drives inner -> outer orbital order
+    val loadScore: Int, // 1..100, shown as the load tier
+    val storageMb: Float, // estimated storage share of this game
+    val ramMb: Float, // estimated RAM while playing; with storageMb it sets size and orbit
+    val waterColor: Int = 0x2FA8D8,
     val storageNoteEn: String,
     val storageNoteGu: String,
     val category: String, // Arcade | Puzzle | Board | Strategy | Action | 3D
@@ -53,6 +53,16 @@ class GamePlanet(
     val howGu: List<String>,
     val moons: List<PlanetMoon>,
 ) {
+    /** Heavier games are bigger planets on farther orbits. */
+    val weight: Float get() = storageMb * 10f + ramMb
+    val isStation: Boolean get() = category == STATION
+    val radius: Float get() = if (isStation) 2.3f else (1.2f + 0.22f * sqrt(weight)).coerceIn(1.7f, 4.8f)
+
+    // set once by SpaceCatalog's layout
+    var orbitRadius = 0f
+    var periodSec = 0.0
+    var phaseOffset = 0f
+
     fun name(gu: Boolean): String = if (gu) nameGu else nameEn
     fun tagline(gu: Boolean): String = if (gu) taglineGu else taglineEn
     fun storageNote(gu: Boolean): String = if (gu) storageNoteGu else storageNoteEn
@@ -62,6 +72,8 @@ class GamePlanet(
     fun warpDistance(): Float = radius + 9.2f
 }
 
+const val STATION = "Ads"
+
 /** 3D point helper. */
 data class V3(val x: Float, val y: Float, val z: Float)
 
@@ -69,10 +81,18 @@ data class V3(val x: Float, val y: Float, val z: Float)
 class ScreenPt(val x: Float, val y: Float, val ndcZ: Float, val visible: Boolean, val behind: Boolean)
 
 object SpaceCatalog {
+    private val STATION_COLORS = intArrayOf(0xFFB830, 0x56DCFF, 0xAE7BFF, 0x39E09B)
+
     /** Hard solar shield barrier: aircraft cannot approach closer to the Sun center than this. */
     const val SUN_RADIUS = 7.4f
     const val SUN_SAFE_RADIUS = 14.5f
-    const val MAX_FLIGHT_RADIUS = 162f
+
+    private const val INNER_ORBIT = 24f
+    private const val ORBIT_GAP = 3.5f
+    /** The innermost planet takes exactly one real hour per orbit; outer ones follow Kepler (r^1.5). */
+    private const val INNER_PERIOD_SEC = 3600.0
+    /** One ad station after every this many game planets. */
+    private const val STATION_EVERY = 3
 
     private fun stdMoons(accent: Int, color: Int): List<PlanetMoon> = listOf(
         PlanetMoon("play", "Launch", "શરૂ કરો", "▶", 0xFFD166, 3.6f, 0.48f, 0.92f, 0.4f, 18f),
@@ -82,17 +102,16 @@ object SpaceCatalog {
     )
 
     /**
-     * All 13 Sora Stone games ordered strictly from lightest load/storage (closest to the Sun)
-     * to heaviest load/storage (outermost orbit). Inclinations, ascending nodes, and golden-angle
-     * starting phases keep every planet in its own distinct 3D tilted orbit — never lined up.
+     * One entry per game. Orbit, size, speed and ad stations are all derived from this list
+     * (see docs/PLANETS_COINS_ADS.md); only the tilt angles are hand-picked.
      */
-    val planets: List<GamePlanet> = listOf(
+    private val games: List<GamePlanet> = listOf(
         GamePlanet(
             id = "bottle", nameEn = "Bottle Flip", nameGu = "બોટલ ફ્લિપ",
             taglineEn = "Flick, spin and land upright", taglineGu = "બોટલ ઉછાળો, ફેરવો અને સીધી ઉતારો",
             icon = "🍾", color = 0x32C48D, accent = 0x8FF5C8, ringColor = 0xC6FFE4, hasRing = false,
-            orbitRadius = 22f, inclinationDeg = 9f, ascNodeDeg = 18f, orbitSpeed = 0.23f, phaseOffset = 0.45f, radius = 1.95f,
-            loadTier = "LIGHT", loadScore = 10, storageNoteEn = "~0.2 MB · Light 2D physics", storageNoteGu = "~0.2 MB · હળવું 2D ફિઝિક્સ",
+            inclinationDeg = 9f, ascNodeDeg = 18f,
+            loadTier = "LIGHT", loadScore = 10, storageMb = 0.2f, ramMb = 24f, waterColor = 0x2FA8D8, storageNoteEn = "~0.2 MB · Light 2D physics", storageNoteGu = "~0.2 MB · હળવું 2D ફિઝિક્સ",
             category = "Arcade", skyTop = 0x163858, skyBottom = 0x7EC8E3, groundColor = 0xD9B98B,
             rulesEn = listOf(
                 "Flick the bottle upward and add spin so it rotates cleanly in mid-air.",
@@ -122,8 +141,8 @@ object SpaceCatalog {
             id = "gravity", nameEn = "Gravity Flip", nameGu = "ગ્રેવિટી ફ્લિપ",
             taglineEn = "Reverse gravity and dodge hazards", taglineGu = "ગુરુત્વાકર્ષણ ઉલટાવો અને બચો",
             icon = "🌀", color = 0x3898FF, accent = 0x7CE8FF, ringColor = 0x62B8FF, hasRing = true,
-            orbitRadius = 28f, inclinationDeg = -12f, ascNodeDeg = 64f, orbitSpeed = 0.195f, phaseOffset = 2.85f, radius = 2.0f,
-            loadTier = "LIGHT", loadScore = 16, storageNoteEn = "~0.3 MB · Minimalist runner", storageNoteGu = "~0.3 MB · હળવો રનર",
+            inclinationDeg = -12f, ascNodeDeg = 64f,
+            loadTier = "LIGHT", loadScore = 16, storageMb = 0.3f, ramMb = 26f, waterColor = 0x3D5AFE, storageNoteEn = "~0.3 MB · Minimalist runner", storageNoteGu = "~0.3 MB · હળવો રનર",
             category = "Arcade", skyTop = 0x0A1030, skyBottom = 0x243B8A, groundColor = 0x1E2F63,
             rulesEn = listOf(
                 "Tap to instantly flip gravity between floor and ceiling.",
@@ -153,8 +172,8 @@ object SpaceCatalog {
             id = "2048", nameEn = "2048", nameGu = "2048",
             taglineEn = "Endless number sliding puzzle", taglineGu = "અનંત નંબર મર્જ પઝલ",
             icon = "🔢", color = 0xF59F45, accent = 0xFFD97D, ringColor = 0xFFE299, hasRing = false,
-            orbitRadius = 35f, inclinationDeg = 6f, ascNodeDeg = 122f, orbitSpeed = 0.165f, phaseOffset = 5.25f, radius = 2.2f,
-            loadTier = "LIGHT", loadScore = 22, storageNoteEn = "~0.3 MB · 4×4 grid state", storageNoteGu = "~0.3 MB · 4×4 ગ્રિડ",
+            inclinationDeg = 6f, ascNodeDeg = 122f,
+            loadTier = "LIGHT", loadScore = 22, storageMb = 0.3f, ramMb = 28f, waterColor = 0xD9A24E, storageNoteEn = "~0.3 MB · 4×4 grid state", storageNoteGu = "~0.3 MB · 4×4 ગ્રિડ",
             category = "Puzzle", skyTop = 0x261B14, skyBottom = 0x6E4C30, groundColor = 0xBBADA0,
             rulesEn = listOf(
                 "Every swipe slides all tiles in that direction across the 4×4 grid.",
@@ -184,8 +203,8 @@ object SpaceCatalog {
             id = "block", nameEn = "Sora Block", nameGu = "સોરા બ્લોક",
             taglineEn = "Calm 9×9 stone placement puzzle", taglineGu = "શાંત 9×9 બ્લોક પઝલ",
             icon = "🧱", color = 0x4F8A7B, accent = 0x9DE3CE, ringColor = 0x73B8A6, hasRing = false,
-            orbitRadius = 42f, inclinationDeg = -9f, ascNodeDeg = 175f, orbitSpeed = 0.145f, phaseOffset = 1.35f, radius = 2.4f,
-            loadTier = "LIGHT", loadScore = 28, storageNoteEn = "~0.5 MB · 9×9 block puzzle", storageNoteGu = "~0.5 MB · 9×9 બ્લોક પઝલ",
+            inclinationDeg = -9f, ascNodeDeg = 175f,
+            loadTier = "LIGHT", loadScore = 28, storageMb = 0.5f, ramMb = 32f, waterColor = 0x4FC3C9, storageNoteEn = "~0.5 MB · 9×9 block puzzle", storageNoteGu = "~0.5 MB · 9×9 બ્લોક પઝલ",
             category = "Puzzle", skyTop = 0x102826, skyBottom = 0x3D6E64, groundColor = 0x628A7E,
             rulesEn = listOf(
                 "Drag stone pieces from the tray onto the 9×9 board.",
@@ -215,8 +234,8 @@ object SpaceCatalog {
             id = "nm", nameEn = "Number Merge", nameGu = "નંબર મર્જ",
             taglineEn = "Trace chains of matching even tiles", taglineGu = "સરખા નંબર જોડીને મોટો બ્લોક બનાવો",
             icon = "🧩", color = 0x6E78FF, accent = 0xA8B0FF, ringColor = 0x8F9BFF, hasRing = true,
-            orbitRadius = 49f, inclinationDeg = 14f, ascNodeDeg = 228f, orbitSpeed = 0.125f, phaseOffset = 3.75f, radius = 2.35f,
-            loadTier = "MEDIUM", loadScore = 36, storageNoteEn = "~0.7 MB · 5×8 trace & fx", storageNoteGu = "~0.7 MB · 5×8 ટ્રેસ ગેમ",
+            inclinationDeg = 14f, ascNodeDeg = 228f,
+            loadTier = "MEDIUM", loadScore = 36, storageMb = 0.7f, ramMb = 34f, waterColor = 0x35D0FF, storageNoteEn = "~0.7 MB · 5×8 trace & fx", storageNoteGu = "~0.7 MB · 5×8 ટ્રેસ ગેમ",
             category = "Puzzle", skyTop = 0x0B0E26, skyBottom = 0x26326E, groundColor = 0x1F2A59,
             rulesEn = listOf(
                 "Trace a continuous path through matching adjacent tiles (horizontal, vertical, or diagonal).",
@@ -246,8 +265,8 @@ object SpaceCatalog {
             id = "uno", nameEn = "Color Cards", nameGu = "કલર કાર્ડ્સ",
             taglineEn = "Match colours, numbers & call last card", taglineGu = "રંગ અને નંબર મેળવો, છેલ્લું કાર્ડ!",
             icon = "🃏", color = 0xE84B5A, accent = 0xFF9AA3, ringColor = 0xFFD166, hasRing = false,
-            orbitRadius = 57f, inclinationDeg = -7f, ascNodeDeg = 278f, orbitSpeed = 0.11f, phaseOffset = 6.15f, radius = 2.4f,
-            loadTier = "MEDIUM", loadScore = 43, storageNoteEn = "~0.9 MB · Table card engine", storageNoteGu = "~0.9 MB · કાર્ડ એન્જિન",
+            inclinationDeg = -7f, ascNodeDeg = 278f,
+            loadTier = "MEDIUM", loadScore = 43, storageMb = 0.9f, ramMb = 38f, waterColor = 0x5A2FA8, storageNoteEn = "~0.9 MB · Table card engine", storageNoteGu = "~0.9 MB · કાર્ડ એન્જિન",
             category = "Board", skyTop = 0x2B0C18, skyBottom = 0x7A1E32, groundColor = 0x3F1D2C,
             rulesEn = listOf(
                 "Play a card matching the colour, number, or symbol of the top discard pile.",
@@ -277,8 +296,8 @@ object SpaceCatalog {
             id = "snl", nameEn = "Snakes & Ladders", nameGu = "સાપ સીડી",
             taglineEn = "Climb ladders, dodge snakes to 100", taglineGu = "સીડી ચડો, સાપથી બચો, 100 સુધી પહોંચો",
             icon = "🐍", color = 0x52B756, accent = 0xB7F07A, ringColor = 0x99E265, hasRing = false,
-            orbitRadius = 65f, inclinationDeg = 11f, ascNodeDeg = 326f, orbitSpeed = 0.098f, phaseOffset = 2.25f, radius = 2.45f,
-            loadTier = "MEDIUM", loadScore = 49, storageNoteEn = "~1.0 MB · 100-square board", storageNoteGu = "~1.0 MB · 100 ખાનાનું બોર્ડ",
+            inclinationDeg = 11f, ascNodeDeg = 326f,
+            loadTier = "MEDIUM", loadScore = 49, storageMb = 1.0f, ramMb = 40f, waterColor = 0x2E9E8F, storageNoteEn = "~1.0 MB · 100-square board", storageNoteGu = "~1.0 MB · 100 ખાનાનું બોર્ડ",
             category = "Board", skyTop = 0x0E2A16, skyBottom = 0x2F703B, groundColor = 0x3D7A44,
             rulesEn = listOf(
                 "Roll the die and move your token forward from square 1 toward 100.",
@@ -308,8 +327,8 @@ object SpaceCatalog {
             id = "isto", nameEn = "ISTO", nameGu = "ઇસ્ટો",
             taglineEn = "Traditional 5×5 cowrie race board", taglineGu = "5×5 બોર્ડ પર કોડીની પરંપરાગત રમત",
             icon = "🐚", color = 0xD98B4C, accent = 0xFFD2A1, ringColor = 0xE6AD78, hasRing = false,
-            orbitRadius = 73f, inclinationDeg = -15f, ascNodeDeg = 42f, orbitSpeed = 0.088f, phaseOffset = 4.65f, radius = 2.5f,
-            loadTier = "MEDIUM", loadScore = 54, storageNoteEn = "~1.1 MB · 5×5 cowrie rules", storageNoteGu = "~1.1 MB · 5×5 ઇસ્ટો નિયમો",
+            inclinationDeg = -15f, ascNodeDeg = 42f,
+            loadTier = "MEDIUM", loadScore = 54, storageMb = 1.1f, ramMb = 40f, waterColor = 0x3C8DAD, storageNoteEn = "~1.1 MB · 5×5 cowrie rules", storageNoteGu = "~1.1 MB · 5×5 ઇસ્ટો નિયમો",
             category = "Board", skyTop = 0x2B190E, skyBottom = 0x7A4B28, groundColor = 0xC99C72,
             rulesEn = listOf(
                 "Toss the four cowrie shells to move your tokens around the outer 5×5 loop.",
@@ -339,8 +358,8 @@ object SpaceCatalog {
             id = "ludo", nameEn = "Ludo", nameGu = "લૂડો",
             taglineEn = "Classic 4-colour token race home", taglineGu = "4 રંગની ગોટીઓને ઘર સુધી પહોંચાડો",
             icon = "🎲", color = 0xE6B422, accent = 0xFFE680, ringColor = 0xFF7043, hasRing = true,
-            orbitRadius = 82f, inclinationDeg = 8f, ascNodeDeg = 94f, orbitSpeed = 0.079f, phaseOffset = 0.9f, radius = 2.65f,
-            loadTier = "MEDIUM", loadScore = 60, storageNoteEn = "~1.2 MB · 4–6 seat board", storageNoteGu = "~1.2 MB · ક્લાસિક લૂડો",
+            inclinationDeg = 8f, ascNodeDeg = 94f,
+            loadTier = "MEDIUM", loadScore = 60, storageMb = 1.2f, ramMb = 42f, waterColor = 0x4AA3FF, storageNoteEn = "~1.2 MB · 4–6 seat board", storageNoteGu = "~1.2 MB · ક્લાસિક લૂડો",
             category = "Board", skyTop = 0x1D1E42, skyBottom = 0x454B8C, groundColor = 0xD6CBB8,
             rulesEn = listOf(
                 "Roll a 6 to release a token from your yard (or play Quick mode to start faster).",
@@ -370,8 +389,8 @@ object SpaceCatalog {
             id = "chess", nameEn = "Chess", nameGu = "ચેસ",
             taglineEn = "FIDE strategy vs 5 bot levels or friends", taglineGu = "FIDE ચેસ · 5 બોટ લેવલ અને મિત્રો",
             icon = "♟", color = 0x9FA8C7, accent = 0xE4EAFF, ringColor = 0xD5B87A, hasRing = true,
-            orbitRadius = 92f, inclinationDeg = -13f, ascNodeDeg = 152f, orbitSpeed = 0.068f, phaseOffset = 3.3f, radius = 2.85f,
-            loadTier = "HEAVY", loadScore = 72, storageNoteEn = "~2.0 MB · Full FIDE AI engine", storageNoteGu = "~2.0 MB · FIDE AI એન્જિન",
+            inclinationDeg = -13f, ascNodeDeg = 152f,
+            loadTier = "HEAVY", loadScore = 72, storageMb = 2.0f, ramMb = 55f, waterColor = 0x6C7A9C, storageNoteEn = "~2.0 MB · Full FIDE AI engine", storageNoteGu = "~2.0 MB · FIDE AI એન્જિન",
             category = "Strategy", skyTop = 0x10131F, skyBottom = 0x2F364E, groundColor = 0x4A4E5E,
             rulesEn = listOf(
                 "Full FIDE chess rules: castling, en passant, promotion, check, checkmate & stalemate.",
@@ -401,8 +420,8 @@ object SpaceCatalog {
             id = "aero", nameEn = "AeroFlock Arena", nameGu = "એરોફ્લોક એરેના",
             taglineEn = "High-speed bird flight & Coin Rush", taglineGu = "પક્ષી ઉડાણ અને Coin Rush એરેના",
             icon = "🐦", color = 0x24C8E8, accent = 0xA8F3FF, ringColor = 0x6BE5FF, hasRing = false,
-            orbitRadius = 103f, inclinationDeg = 16f, ascNodeDeg = 212f, orbitSpeed = 0.058f, phaseOffset = 5.7f, radius = 2.95f,
-            loadTier = "HEAVY", loadScore = 80, storageNoteEn = "~2.8 MB · 60Hz flight sim", storageNoteGu = "~2.8 MB · 60Hz ફ્લાઇટ સિમ",
+            inclinationDeg = 16f, ascNodeDeg = 212f,
+            loadTier = "HEAVY", loadScore = 80, storageMb = 2.8f, ramMb = 60f, waterColor = 0x1FB6E8, storageNoteEn = "~2.8 MB · 60Hz flight sim", storageNoteGu = "~2.8 MB · 60Hz ફ્લાઇટ સિમ",
             category = "Arcade", skyTop = 0x0D3B66, skyBottom = 0x4EC5F1, groundColor = 0x3FA34D,
             rulesEn = listOf(
                 "Tap to flap and glide through pipes, shifting worlds, and hazards.",
@@ -432,8 +451,8 @@ object SpaceCatalog {
             id = "combat", nameEn = "Combat Arena", nameGu = "કોમ્બેટ એરેના",
             taglineEn = "Action TDM, FFA & Battle Royale", taglineGu = "TDM, FFA અને બેટલ રોયાલ એક્શન",
             icon = "⚔", color = 0xFF6B3D, accent = 0xFFD166, ringColor = 0xFF8C61, hasRing = true,
-            orbitRadius = 116f, inclinationDeg = -10f, ascNodeDeg = 290f, orbitSpeed = 0.049f, phaseOffset = 1.75f, radius = 3.15f,
-            loadTier = "HEAVY", loadScore = 88, storageNoteEn = "~4.2 MB · Multi-bot 10 maps", storageNoteGu = "~4.2 MB · 10 મેપ એક્શન ગેમ",
+            inclinationDeg = -10f, ascNodeDeg = 290f,
+            loadTier = "HEAVY", loadScore = 88, storageMb = 4.2f, ramMb = 90f, waterColor = 0x7A3B2E, storageNoteEn = "~4.2 MB · Multi-bot 10 maps", storageNoteGu = "~4.2 MB · 10 મેપ એક્શન ગેમ",
             category = "Action", skyTop = 0x1F1016, skyBottom = 0x5C251C, groundColor = 0x393E4A,
             rulesEn = listOf(
                 "Fight in Team Deathmatch, Free For All, Battle Royale (Solo/Duo/Squad), or Training.",
@@ -463,8 +482,8 @@ object SpaceCatalog {
             id = "runner", nameEn = "Sora Runner 3D", nameGu = "સોરા રનર 3D",
             taglineEn = "10 procedural 3D worlds & endless chase", taglineGu = "10 3D દુનિયાઓ અને અનંત દોડ",
             icon = "🏃", color = 0xB26BFF, accent = 0x63E6FF, ringColor = 0xD2A8FF, hasRing = true,
-            orbitRadius = 130f, inclinationDeg = 13f, ascNodeDeg = 350f, orbitSpeed = 0.041f, phaseOffset = 4.1f, radius = 3.45f,
-            loadTier = "3D HEAVY", loadScore = 98, storageNoteEn = "~8.5 MB · Full 3D OpenGL ES", storageNoteGu = "~8.5 MB · સંપૂર્ણ 3D એન્જિન",
+            inclinationDeg = 13f, ascNodeDeg = 350f,
+            loadTier = "3D HEAVY", loadScore = 98, storageMb = 8.5f, ramMb = 140f, waterColor = 0x1C9BD6, storageNoteEn = "~8.5 MB · Full 3D OpenGL ES", storageNoteGu = "~8.5 MB · સંપૂર્ણ 3D એન્જિન",
             category = "3D", skyTop = 0x0B102E, skyBottom = 0x35256E, groundColor = 0x2FA84F,
             rulesEn = listOf(
                 "Outrun the pursuer across 10 living 3D biomes: Jungle, Road, Desert, Ice, River, Moon, Mountain, Sea, Space, Underwater.",
@@ -492,66 +511,70 @@ object SpaceCatalog {
         ),
     )
 
-    fun byId(id: String?): GamePlanet? = planets.firstOrNull { it.id == id }
+    /** Game planets, lightest first. */
+    val planets: List<GamePlanet> = games.sortedBy { it.weight }
 
-    /** Sponsored Native/Video Ad Planets positioned every 2–3 game planets in distinct tilted orbits. */
-    class AdPlanet(
-        val id: String,
-        val labelEn: String,
-        val labelGu: String,
-        val orbitRadius: Float,
-        val inclinationDeg: Float,
-        val ascNodeDeg: Float,
-        val orbitSpeed: Float,
-        val phaseOffset: Float,
-        val radius: Float,
-        val color: Int,
-        val accent: Int,
+    private fun station(n: Int): GamePlanet = GamePlanet(
+        id = "ad_$n", nameEn = "Ads Station $n", nameGu = "એડ સ્ટેશન $n",
+        taglineEn = "Sponsored boards and reward pillars", taglineGu = "જાહેરાત બોર્ડ અને ઈનામ પિલર",
+        icon = "📺", color = STATION_COLORS[(n - 1) % STATION_COLORS.size], accent = 0xFFF1C2, ringColor = 0xFFE38A, hasRing = true,
+        inclinationDeg = if (n % 2 == 0) -15f else 17f, ascNodeDeg = (n * 107f) % 360f,
+        loadTier = "REWARD", loadScore = 1, storageMb = 0f, ramMb = 0f, waterColor = 0x2FC4B2,
+        storageNoteEn = "Watch ads here only if you want rewards", storageNoteGu = "ઈનામ જોઈએ તો જ અહીં રિવોર્ડ એડ જુઓ",
+        category = STATION, skyTop = 0x1A1040, skyBottom = 0x6A3FA0, groundColor = 0x3B3566,
+        rulesEn = emptyList(), rulesGu = emptyList(), howEn = emptyList(), howGu = emptyList(),
+        moons = emptyList()
     )
 
-    val adPlanets: List<AdPlanet> = listOf(
-        AdPlanet("ad_1", "SPONSORED · AD", "જાહેરાત · AD", 31.5f, 15f, 42f, 0.175f, 1.6f, 1.9f, 0xFFB830, 0xFFE38A),
-        AdPlanet("ad_2", "SPONSORED · AD", "જાહેરાત · AD", 53f, -16f, 148f, 0.118f, 4.1f, 2.05f, 0x56DCFF, 0xB8F2FF),
-        AdPlanet("ad_3", "SPONSORED · AD", "જાહેરાત · AD", 80f, 19f, 265f, 0.082f, 0.85f, 2.2f, 0xAE7BFF, 0xE2CFFF),
-        AdPlanet("ad_4", "SPONSORED · AD", "જાહેરાત · AD", 112f, -13f, 322f, 0.056f, 3.2f, 2.35f, 0x39E09B, 0xA8FFDA),
-    )
-
-    fun adById(id: String?): AdPlanet? = adPlanets.firstOrNull { it.id == id }
-
-    fun adPlanetPos(p: AdPlanet, timeSec: Float): V3 {
-        val theta = p.phaseOffset + timeSec * p.orbitSpeed
-        val lx = cos(theta) * p.orbitRadius
-        val lz = sin(theta) * p.orbitRadius
-        val inc = p.inclinationDeg * 0.017453292f
-        val asc = p.ascNodeDeg * 0.017453292f
-        val y1 = -lz * sin(inc)
-        val z1 = lz * cos(inc)
-        return V3(lx * cos(asc) + z1 * sin(asc), y1, -lx * sin(asc) + z1 * cos(asc))
+    /** Every planet in the sky, inner to outer: games with an ad station after every third one. */
+    val all: List<GamePlanet> = buildList {
+        planets.forEachIndexed { i, p ->
+            add(p)
+            if ((i + 1) % STATION_EVERY == 0) add(station((i + 1) / STATION_EVERY))
+        }
     }
 
-    /** Computes the planet's tilted 3D orbital position at [timeSec]. */
-    fun planetPos(p: GamePlanet, timeSec: Float): V3 {
-        val theta = p.phaseOffset + timeSec * p.orbitSpeed
-        // Slight radial modulation keeps orbits organic and non-circularly rigid.
-        val r = p.orbitRadius * (1f + 0.03f * sin(theta * 2f + p.ascNodeDeg * 0.01745f))
-        val lx = cos(theta) * r
-        val lz = sin(theta) * r
+    init {
+        var r = INNER_ORBIT
+        all.forEachIndexed { i, p ->
+            if (i > 0) r += all[i - 1].radius + p.radius + ORBIT_GAP
+            p.orbitRadius = r
+            p.periodSec = INNER_PERIOD_SEC * (r / INNER_ORBIT).toDouble().pow(1.5)
+            p.phaseOffset = (i * 2.3999631f) % 6.2831855f // golden angle: planets never line up
+        }
+    }
+
+    val maxFlightRadius: Float = all.last().orbitRadius + 40f
+
+    /** Between two middle orbits, so the rocks never cross a planet. */
+    val beltRadius: Float = (all[all.size / 2 - 1].orbitRadius + all[all.size / 2].orbitRadius) / 2f
+
+    fun byId(id: String?): GamePlanet? = all.firstOrNull { it.id == id }
+
+    /**
+     * The planet's position now. It follows the wall clock, so orbits keep their place between
+     * app starts and match on friends' phones.
+     */
+    fun planetPos(p: GamePlanet): V3 {
+        val turn = (System.currentTimeMillis() / 1000.0 / p.periodSec) % 1.0
+        val theta = p.phaseOffset + (turn * 2.0 * Math.PI).toFloat()
+        val lx = cos(theta) * p.orbitRadius
+        val lz = sin(theta) * p.orbitRadius
         val inc = p.inclinationDeg * 0.017453292f
         val asc = p.ascNodeDeg * 0.017453292f
         // Rotate around X by inclination, then around Y by ascending node.
         val y1 = -lz * sin(inc)
         val z1 = lz * cos(inc)
-        val wx = lx * cos(asc) + z1 * sin(asc)
-        val wz = -lx * sin(asc) + z1 * cos(asc)
-        return V3(wx, y1, wz)
+        return V3(lx * cos(asc) + z1 * sin(asc), y1, -lx * sin(asc) + z1 * cos(asc))
     }
 
     /** Computes a moon's position in world space relative to its parent planet. */
-    fun moonPos(parent: V3, m: PlanetMoon, timeSec: Float): V3 {
+    fun moonPos(planet: GamePlanet, parent: V3, m: PlanetMoon, timeSec: Float): V3 {
         val a = m.phase + timeSec * m.speed
         val tilt = m.tiltDeg * 0.017453292f
-        val lx = cos(a) * m.dist
-        val lz = sin(a) * m.dist
+        val dist = m.dist + (planet.radius - 2f) // stay outside bigger planets
+        val lx = cos(a) * dist
+        val lz = sin(a) * dist
         val wy = -lz * sin(tilt)
         val wz = lz * cos(tilt)
         return V3(parent.x + lx, parent.y + wy, parent.z + wz)
