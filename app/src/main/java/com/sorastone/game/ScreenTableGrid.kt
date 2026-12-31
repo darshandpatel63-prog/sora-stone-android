@@ -1,0 +1,175 @@
+package com.sorastone.game
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+// Board games added on the shared table engine (Rust: core/src/games/table/).
+// This file only draws the Rust view and forwards taps; every rule is checked in Rust.
+
+val TB_GRID = setOf("gomoku")
+
+private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
+    val o = JSONObject()
+    for ((k, v) in p) o.put(k, v)
+    return o
+}
+
+fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
+    "gomoku" -> listOf("free" to "Free", "renju" to "Renju-lite", "swap" to "Swap")
+    else -> emptyList()
+}
+
+fun tbDefaultMode(g: String): String = if (g == "isto") "ashta" else tbGridModes(g).firstOrNull()?.first ?: "classic"
+
+fun tbDefaultSize(g: String): Int = when (g) { "gomoku" -> 15; "dots" -> 5; else -> 4 }
+
+/** Size / option chips of the menu; returns the y below them. */
+fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
+    var y = y0
+    if (g == "gomoku") {
+        y = tbSection(c, y, "Board")
+        val sizes = listOf(9, 13, 15)
+        y = tbChips(c, y, sizes.map { "${it}×$it" }, max(0, sizes.indexOf(cf.size))) { cf.size = sizes[it] }
+    }
+    y = tbSection(c, y, "Turn timer")
+    val secs = listOf(0, 10, 20, 30)
+    y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
+    if (g == "gomoku") y = tbToggle(c, y, "Allow undo (a win then pays only 1 🎲)", cf.undo) { cf.undo = !cf.undo }
+    return y
+}
+
+fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
+    if (g == "gomoku") {
+        op.put("size", cf.size)
+        op.put("undo", cf.undo)
+    }
+}
+
+fun GameView.tbGridSeatColor(seat: Int): Int {
+    val v = tbl.view
+    if (tbl.game == "gomoku") return tbStoneColor(tbAi(v?.optJSONArray("colour"), seat, seat + 1))
+    return TB_SEAT6[seat.coerceIn(0, 5)]
+}
+
+fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
+    "gomoku" -> if (tbAi(v.optJSONArray("colour"), seat, seat + 1) == 1) "Black" else "White"
+    else -> ""
+}
+
+/** Stone colour 1 (dark) or 2 (light), from the equipped "Stones" cosmetic. */
+private fun GameView.tbStoneColor(col: Int): Int {
+    if (tbEquipped(tbl.game, 0) == 0) return if (col == 1) 0xFF2B2B33.toInt() else 0xFFF4F1E8.toInt()
+    val cs = tbCos(0)
+    return if (col == 1) mix(cs[1], Color.BLACK, 0.35f) else mix(cs[0], Color.WHITE, 0.5f)
+}
+
+private fun mix(a: Int, b: Int, f: Float): Int = Color.rgb(
+    (Color.red(a) * (1f - f) + Color.red(b) * f).toInt(),
+    (Color.green(a) * (1f - f) + Color.green(b) * f).toInt(),
+    (Color.blue(a) * (1f - f) + Color.blue(b) * f).toInt(),
+)
+
+private fun GameView.tbStone(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+    circle(c, x + r * 0.1f, y + r * 0.16f, r, Color.argb(80, 0, 0, 0))
+    circle(c, x, y, r, mix(color, Color.BLACK, 0.3f))
+    circle(c, x - r * 0.05f, y - r * 0.06f, r * 0.9f, color)
+    circle(c, x - r * 0.3f, y - r * 0.34f, r * 0.24f, al(Color.WHITE, 0.45f))
+}
+
+fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
+    val v = tbl.view ?: return
+    val bottomH = 118f * u
+    val side = max(180f * u, min(w - 12f * u, h - top - bottomH - 6f * u))
+    val br = RectF((w - side) / 2f, top, (w + side) / 2f, top + side)
+    val below = br.bottom
+    when (tbl.game) {
+        "gomoku" -> tbDrawGomoku(c, br, v)
+    }
+    tbDrawGridPanel(c, below + 8f * u, v)
+}
+
+private fun GameView.tbDrawGomoku(c: Canvas, br: RectF, v: JSONObject) {
+    val n = v.optInt("n", 15)
+    val cells = v.optJSONArray("cells") ?: return
+    val board = tbCos(1)
+    val hi = if (tbEquipped("gomoku", 2) == 0) theme.accent else tbCos(2)[0]
+    fillRR(c, br, 10f * u, board[0])
+    strokeRR(c, br, 10f * u, board[1], 3f * u)
+    val cell = br.width() / n
+    val ink = if (tbLum(board[0]) > 0.5f) Color.argb(150, 60, 40, 20) else Color.argb(150, 230, 230, 255)
+    for (i in 0 until n) {
+        val p = br.left + (i + 0.5f) * cell
+        val q = br.top + (i + 0.5f) * cell
+        tbLine(c, br.left + cell / 2f, q, br.right - cell / 2f, q, 1f * u, ink)
+        tbLine(c, p, br.top + cell / 2f, p, br.bottom - cell / 2f, 1f * u, ink)
+    }
+    val mid = n / 2
+    for (a in listOf(n / 5 + if (n == 15) 0 else 1, mid, n - 1 - (n / 5 + if (n == 15) 0 else 1)))
+        for (b in listOf(n / 5 + if (n == 15) 0 else 1, mid, n - 1 - (n / 5 + if (n == 15) 0 else 1)))
+            circle(c, br.left + (a + 0.5f) * cell, br.top + (b + 0.5f) * cell, 2.6f * u, ink)
+    val last = if (v.isNull("last")) -1 else v.optInt("last")
+    val win = tbInts(v.optJSONArray("win"))
+    val mine = tbMyTurn()
+    val pulse = 0.5f + 0.5f * sin(t / 180f)
+    for (i in 0 until n * n) {
+        val x = br.left + (i % n + 0.5f) * cell
+        val y = br.top + (i / n + 0.5f) * cell
+        val s = cells.optInt(i)
+        if (s != 0) {
+            tbStone(c, x, y, cell * 0.43f, tbStoneColor(s))
+            if (i == last) circle(c, x, y, cell * 0.12f, hi)
+        } else if (mine) {
+            addHit(RectF(x - cell / 2f, y - cell / 2f, x + cell / 2f, y + cell / 2f)) { tbAct(gJo("t" to "place", "i" to i)) }
+        }
+    }
+    if (win.isNotEmpty()) {
+        val s = win.sorted()
+        val a = s.first()
+        val b = s.last()
+        tbLine(c, br.left + (a % n + 0.5f) * cell, br.top + (a / n + 0.5f) * cell, br.left + (b % n + 0.5f) * cell, br.top + (b / n + 0.5f) * cell, cell * (0.18f + 0.1f * pulse), al(hi, 0.85f))
+    }
+}
+
+/** Turn timer bar, undo / swap buttons and a status line. */
+private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
+    val th = theme
+    val tb = tbl
+    var y = y0
+    val limit = tbTimerLimit()
+    if (limit > 0 && !tb.over) {
+        val left = (1f - (t - tb.turnAt) / (limit * 1000f)).coerceIn(0f, 1f)
+        val bar = RectF(16f * u, y, w - 16f * u, y + 7f * u)
+        fillRR(c, bar, 4f * u, al(th.divider, 0.4f))
+        fillRR(c, RectF(bar.left, bar.top, bar.left + bar.width() * left, bar.bottom), 4f * u, if (left < 0.3f) 0xFFE53935.toInt() else th.accent)
+        y += 14f * u
+    }
+    val buttons = ArrayList<Pair<String, JSONObject>>()
+    if (v.optBoolean("can_swap") && tbMyTurn()) buttons.add("⇄ Take black" to gJo("t" to "swap"))
+    if (v.optBoolean("can_undo") && tbMyTurn()) buttons.add("↶ Undo" to gJo("t" to "undo"))
+    if (buttons.isNotEmpty()) {
+        val bw = (w - 32f * u - 8f * u * (buttons.size - 1)) / buttons.size
+        for ((i, b) in buttons.withIndex()) {
+            val r = RectF(16f * u + i * (bw + 8f * u), y, 16f * u + i * (bw + 8f * u) + bw, y + 42f * u)
+            button(c, r, b.first, th.surfaceBg, th.text, true, 14f * u) { tbAct(b.second) }
+            strokeRR(c, r, r.height() / 2.6f, th.surfaceBorder, 1.2f * u)
+        }
+        y += 50f * u
+    }
+    val line = when {
+        tb.over -> ""
+        tb.spectator -> "Watching…"
+        tbMyTurn() -> "Your turn — tap the board"
+        tb.turn >= 0 -> tbName(tb.turn) + " is thinking…"
+        else -> ""
+    }
+    textC(c, line, w / 2f, y + 14f * u, 13f * u, th.muted)
+}
+
+/** Seconds per turn of the running local match (0 = no limit). */
+fun GameView.tbTimerLimit(): Int = if (tbl.game in TB_GRID && !tbl.room) tbCfg(tbl.game).timer else 0

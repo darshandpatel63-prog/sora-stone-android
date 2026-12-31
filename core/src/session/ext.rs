@@ -1,4 +1,4 @@
-//! Session extensions: the four shared-table games (`tb_*`), Bottle Flip (`bf_*`), Gravity Flip (`gf_*`),
+//! Session extensions: the shared-table games (`tb_*`), Bottle Flip (`bf_*`), Gravity Flip (`gf_*`),
 //! per-game missions / daily challenges (`gm_*`) and the game-end mission hooks of the older games.
 use super::*;
 use crate::games::bottle::{self, sim::Run as BRun, BottleSave};
@@ -416,7 +416,8 @@ impl Session {
         }
     }
 
-    /// End-of-match bookkeeping for the local human `seat` (once per table). kind: ai | room | pass.
+    /// End-of-match bookkeeping for the local human `seat` (once per table).
+    /// kind: ai | room | pass | solo (counts for missions, pays nothing).
     fn tb_done(&mut self, slot: &str, args: &Value) -> Value {
         let seat = args
             .get("seat")
@@ -432,10 +433,13 @@ impl Session {
         if self.ext.tdone.contains(slot) {
             return json!({"tb": {"ok": true, "reward": 0, "dup": true}});
         }
-        let (game, won, stats) = match self.ext.tables.get(slot) {
-            Some(e) if e.winner().is_some() || e.current().is_none() => {
-                (e.id().to_string(), e.winner() == Some(seat), e.stats(seat))
-            }
+        let (game, won, stats, assisted) = match self.ext.tables.get(slot) {
+            Some(e) if e.winner().is_some() || e.current().is_none() => (
+                e.id().to_string(),
+                e.winner() == Some(seat),
+                e.stats(seat),
+                e.assisted(),
+            ),
             _ => return json!({"tb": {"ok": false, "err": "not over"}}),
         };
         self.ext.tdone.insert(slot.to_string());
@@ -460,7 +464,7 @@ impl Session {
                 self.ext.tsave.paid_date = self.date.clone();
                 self.ext.tsave.paid_today = 0;
             }
-            let want = if won {
+            let want = if won && !assisted {
                 [0, 4, 8, 12][level as usize]
             } else {
                 1

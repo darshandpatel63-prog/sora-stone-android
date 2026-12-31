@@ -512,7 +512,7 @@ object SpaceCatalog {
     )
 
     /** Game planets, lightest first. */
-    val planets: List<GamePlanet> = games.sortedBy { it.weight }
+    val planets: List<GamePlanet> = (games + boardPlanets(::stdMoons)).sortedBy { it.weight }
 
     private fun station(n: Int): GamePlanet = GamePlanet(
         id = "ad_$n", nameEn = "Ads Station $n", nameGu = "એડ સ્ટેશન $n",

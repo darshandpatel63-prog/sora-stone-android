@@ -598,6 +598,17 @@ object SpaceScene {
                     d.add("box", trs(cos(a) * r, y, sin(a) * r, 0.2f, -a, 0.12f, 2.4f, 3.6f, 0.22f), cols[i % 4], emis = 0.35f)
                 }
             }
+            "gomoku" -> {
+                for (i in -3..3) {
+                    d.add("box", trs(i * 3.6f, 0.08f, 0f, 0f, 0f, 0f, 0.18f, 0.16f, 22f), 0x6B4A22)
+                    d.add("box", trs(0f, 0.08f, i * 3.6f, 0f, 0f, 0f, 22f, 0.16f, 0.18f), 0x6B4A22)
+                }
+                for (i in 0 until 14) {
+                    val gx = (spHash(i, 3) * 7f).toInt() - 3
+                    val gz = (spHash(i, 9) * 7f).toInt() - 3
+                    d.add("ball", trs(gx * 3.6f, 0.7f, gz * 3.6f, 0f, 0f, 0f, 2.6f, 1.3f, 2.6f), if (i % 2 == 0) 0x24242C else 0xF4F1E8, emis = 0.15f)
+                }
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

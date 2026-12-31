@@ -153,8 +153,13 @@ class Bracket(order: List<Int>, private val seed: Long) {
 
 // ============================================================================ network
 
-fun isTableGame(g: String): Boolean = g == "ludo" || g == "isto" || g == "snl" || g == "uno"
-fun tableSeatMax(g: String): Int = if (g == "uno") 6 else 4
+/** Every game on the shared table engine (host authoritative). */
+/** Payout "winner" of a drawn match: every stake goes back. */
+const val STAKE_DRAW = -2
+
+val TABLE_IDS = listOf("ludo", "isto", "snl", "uno", "gomoku")
+fun isTableGame(g: String): Boolean = g in TABLE_IDS
+fun tableSeatMax(g: String): Int = when (g) { "uno" -> 6; "gomoku" -> 2; else -> 4 }
 
 class RoomSettings(
     var game: String,

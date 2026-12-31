@@ -58,7 +58,9 @@ fun GameView.drawTablePlay(c: Canvas) {
     val who = if (tb.over) "Game over" else if (tb.turn >= 0) (if (tbMyTurn() && !tb.pass) "Your turn" else tbName(tb.turn) + "'s turn") else ""
     textR(c, who, w - 12f * u, 28f * u, 14f * u, if (tbMyTurn()) th.accent else th.muted, true)
     tbPlayersRow(c, 54f * u, 46f * u, seats)
-    if (tb.game == "uno") {
+    if (tb.game in TB_GRID) {
+        tbDrawGridGame(c, 108f * u)
+    } else if (tb.game == "uno") {
         tbDrawUno(c, 106f * u)
     } else {
         val ptop = 108f * u
@@ -104,6 +106,7 @@ fun GameView.tbPlayersRow(c: Canvas, y: Float, hh: Float, n: Int) {
                 "ludo" -> { val p = v.getJSONArray("pos").getJSONArray(s); var hm = 0; for (i in 0 until p.length()) if (p.getInt(i) >= 56) hm++; info = "🏠 $hm/${p.length()}" }
                 "isto" -> { val p = v.getJSONArray("pos").getJSONArray(s); var hm = 0; for (i in 0 until p.length()) if (p.getInt(i) >= 24) hm++; info = "🏠 $hm/${p.length()}" + (if (tbAb(v.optJSONArray("killed"), s)) " ⚔" else "") }
                 "snl" -> info = "Sq ${v.getJSONArray("pos").getInt(s)}"
+                in TB_GRID -> info = tbGridInfo(v, s)
                 else -> { info = "🃏 ${v.getJSONArray("counts").getInt(s)}"; if (tbAb(v.optJSONArray("called"), s) && v.getJSONArray("counts").getInt(s) <= 2) info += " LAST!" }
             }
         } catch (e: Exception) {
@@ -281,7 +284,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         val wn = tb.winner
         val mine = if (tb.pass) true else wn == tbViewSeat() && !tb.spectator
         textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u, th.text)
-        val title = if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
+        val title = if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u
         if (tb.game == "uno" && v.optInt("points", 0) > 0) {

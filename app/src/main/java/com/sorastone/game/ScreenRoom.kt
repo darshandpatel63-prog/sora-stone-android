@@ -23,13 +23,14 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
     "isto" to listOf("ashta" to "Ashta-style"),
     "snl" to listOf("classic" to "Classic", "power" to "Power"),
-    "uno" to listOf("classic" to "Classic", "house" to "House rules")
+    "uno" to listOf("classic" to "Classic", "house" to "House rules"),
+    "gomoku" to tbGridModes("gomoku")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -129,7 +130,7 @@ class RoomUi {
 
 private fun GameView.rm(): RoomUi = room
 
-fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; "aero" -> "aero"; "ludo", "isto", "snl", "uno" -> "table"; "bottle" -> "bottle"; "gravity" -> "gravity"; "runner" -> "runner"; "combat" -> "combat"; else -> "play" }
+fun GameView.roomGameUi(): String = when (room.game) { "2048" -> "g2048"; "nm" -> "nm"; "aero" -> "aero"; in TABLE_IDS -> "table"; "bottle" -> "bottle"; "gravity" -> "gravity"; "runner" -> "runner"; "combat" -> "combat"; else -> "play" }
 
 /** Height of the live-ranking strip (drawn above every game screen while a room game is running). */
 fun GameView.roomInset(): Float = if (room.playing && !room.watch && room.state != "idle" && (ui == "play" || ui == "g2048" || ui == "nm" || ui == "aero" || ui == "bottle" || ui == "gravity" || ui == "runner")) 34f * u else 0f
@@ -332,7 +333,10 @@ private fun GameView.roomOnMsg(m: JSONObject) {
             r.client?.close(); r.client = null; r.joining = false; r.peeking = false
             if (m.optInt("sc") == 0 && m.optInt("sd") == 0) { joinRoom(false) } else r.preview = m
         }
-        "payout" -> if (r.stakeActive) {
+        "payout" -> if (r.stakeActive && m.optInt("winner", -1) == STAKE_DRAW) {
+            roomEndStake(true)
+            notice = "Draw — your stake is back"; noticeAt = SystemClock.uptimeMillis()
+        } else if (r.stakeActive) {
             r.stakeActive = false
             if (m.optInt("winner", -1) == r.myId) cmd("room_stake_settle", args("coins" to m.optLong("c"), "diamonds" to m.optLong("d")))
             else { cmd("room_stake_forfeit"); notice = "You lost your stake"; noticeAt = SystemClock.uptimeMillis() }
@@ -1437,7 +1441,8 @@ fun GameView.roomTableChanged(ev: org.json.JSONArray?) {
     for (id in hub.spectatorIds()) roomTableSendTo(id, ev)
     if (tableRoomEnded() && hub.state == "playing") {
         val win = tableRoomView(0)?.let { if (it.isNull("winner")) -1 else it.optInt("winner", -1) } ?: -1
-        hub.finishTable(if (win >= 0) r.seatIds.getOrElse(win) { -1 } else -1)
+        val draw = tableRoomView(0)?.optBoolean("draw") == true
+        hub.finishTable(if (draw) STAKE_DRAW else if (win >= 0) r.seatIds.getOrElse(win) { -1 } else -1)
     }
 }
 

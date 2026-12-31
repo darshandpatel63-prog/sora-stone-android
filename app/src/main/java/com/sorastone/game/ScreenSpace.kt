@@ -329,7 +329,7 @@ fun GameView.spaceLaunchFromPlanet(id: String, forceDaily: Boolean = false) {
                 "nm" -> { cmd("nm_open"); ui = "nm" }
                 "chess" -> chessOpen()
                 "aero" -> aeroOpen()
-                "ludo", "isto", "snl", "uno" -> tableOpen(id)
+                in TABLE_IDS -> tableOpen(id)
                 "bottle" -> bottleOpen()
                 "gravity" -> gravOpen()
                 "runner" -> runnerOpen()
@@ -348,7 +348,7 @@ fun GameView.spaceOpenShop(id: String) {
         when (id) {
             "block" -> { shopTab = 0; ui = "shop" }
             "aero" -> { shopTab = 3; ui = "shop" }
-            "ludo", "isto", "snl", "uno" -> { tableOpen(id); tbl.screen = "cos" }
+            in TABLE_IDS -> { tableOpen(id); tbl.screen = "cos" }
             "bottle" -> { bottleOpen(); bf.screen = "menu"; bf.tab = 0 }
             "gravity" -> { gravOpen(); gf.screen = "menu"; gf.tab = 0 }
             "runner" -> { runnerOpen(); rn.screen = "menu"; rn.tab = 1 }
@@ -1275,7 +1275,7 @@ private fun GameView.drawPlanetToolsPanel(c: Canvas, p: GamePlanet) {
             }
             y += 84f * u
         }
-        "ludo", "isto", "snl", "uno" -> {
+        in TABLE_IDS -> {
             val modes = TABLE_MODES[p.id] ?: emptyList()
             if (modes.isNotEmpty()) {
                 textL(c, tr("GAME MODE", "ગેમ મોડ"), vp.left + 4f * u, y + 10f * u, 10.5f * u, SpaceColors.GOLD, true)
@@ -1413,7 +1413,7 @@ private fun GameView.planetStatLine(id: String): String {
             val g = x?.optJSONObject("gsave")
             tr("Best: ${fmt(g?.optLong("best_dist") ?: 0L)}m · Runs: ${g?.optInt("runs") ?: 0}", "શ્રેષ્ઠ: ${fmt(g?.optLong("best_dist") ?: 0L)}m · રન: ${g?.optInt("runs") ?: 0}")
         }
-        "ludo", "isto", "snl", "uno" -> {
+        in TABLE_IDS -> {
             val s = tbStats(id)
             tr("Played: ${s[0]} · Won: ${s[1]}", "રમ્યા: ${s[0]} · જીત્યા: ${s[1]}")
         }

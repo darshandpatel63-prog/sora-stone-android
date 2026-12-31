@@ -16,20 +16,24 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
     "snl" to "Climb ladders, dodge snakes to square 100",
-    "uno" to "Match colours and numbers · last card!"
+    "uno" to "Match colours and numbers · last card!",
+    "gomoku" to "Gomoku · line up five stones"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
 
 class TCfg(game: String) {
-    var mode = if (game == "isto") "ashta" else "classic"
-    var seats = if (game == "uno") 4 else 4
+    var mode = tbDefaultMode(game)
+    var seats = tableSeatMax(game).coerceAtMost(4)
+    var size = tbDefaultSize(game)
+    var timer = 0
+    var undo = false
     var level = 2
     var pass = false
     var finish = "exact"
@@ -121,6 +125,8 @@ class TableUi {
     var confirm = false
     var lastEnd = 0L
     var lastT = 0L
+    var turnAt = 0L
+    var turnSeat = -1
     var dt = 16L
     var rollAt = 0L
     var shieldMode = false
@@ -178,7 +184,7 @@ fun GameView.tbToast(s: String) {
 
 fun GameView.tbCfg(g: String): TCfg = tbl.cfgs.getOrPut(g) { TCfg(g) }
 
-fun GameView.tbMaxSeats(g: String): Int = if (g == "uno") 6 else 4
+fun GameView.tbMaxSeats(g: String): Int = tableSeatMax(g)
 
 fun GameView.tbViewSeat(): Int {
     val tb = tbl
@@ -203,6 +209,7 @@ fun GameView.tbSeatColor(seat: Int): Int {
             TB_CORNER[k.coerceIn(0, 3)]
         }
         "snl" -> TB_SEAT6[seat.coerceIn(0, 5)]
+        in TB_GRID -> tbGridSeatColor(seat)
         else -> TB_SEAT6[seat.coerceIn(0, 5)]
     }
 }
@@ -316,7 +323,7 @@ fun GameView.tableOpen(game: String) {
 fun GameView.tbCfgJson(g: String, cf: TCfg): JSONObject {
     val seed = (System.nanoTime() and 0x7fffffffL).toInt()
     val o = JSONObject()
-    o.put("seats", cf.seats.coerceIn(2, tbMaxSeats(g)))
+    o.put("seats", cf.seats.coerceIn(1, tbMaxSeats(g)))
     o.put("mode", cf.mode)
     o.put("seed", seed)
     val op = JSONObject()
@@ -337,6 +344,7 @@ fun GameView.tbCfgJson(g: String, cf: TCfg): JSONObject {
             op.put("seven_zero", cf.sevenZero)
         }
     }
+    tbGridOptions(g, cf, op)
     o.put("opts", op)
     return o
 }
@@ -377,6 +385,7 @@ fun GameView.tbReset() {
     tb.coverOk = -2
     tb.pickIdx = -1
     tb.pickStage = 0
+    tb.turnSeat = -1
 }
 
 fun GameView.tbStart() {
@@ -475,7 +484,8 @@ fun GameView.tbFinish() {
     val clientOnly = tb.room && !tb.host
     if (!clientOnly && !tb.doneCalled) {
         tb.doneCalled = true
-        val kind = if (tb.room) "room" else if (tb.pass) "pass" else "ai"
+        val solo = (tb.view?.optInt("seats", 2) ?: 2) == 1
+        val kind = if (tb.room) "room" else if (tb.pass) "pass" else if (solo) "solo" else "ai"
         val seat = if (tb.room) max(0, tb.mySeat) else 0
         tb.doneRes = tbCall("tb_done", "slot" to tb.slot, "seat" to seat, "kind" to kind, "level" to tb.level)
     }
@@ -504,7 +514,20 @@ fun GameView.tableTick() {
     val tb = tbl
     tb.dt = if (tb.lastT == 0L) 16L else (t - tb.lastT).coerceIn(1L, 64L)
     tb.lastT = t
-    if (tb.screen != "play" || tb.over || tb.room || tb.pass || tb.confirm) return
+    if (tb.screen != "play" || tb.over || tb.room) return
+    if (tb.turn != tb.turnSeat || tb.confirm) { tb.turnSeat = tb.turn; tb.turnAt = t }
+    if (tb.confirm) return
+    val limit = tbTimerLimit()
+    if (limit > 0 && tb.turn >= 0 && (tb.pass || tb.turn == 0) && t - tb.turnAt > limit * 1000L) {
+        // time is up: the easy bot plays this turn for the player
+        tb.turnAt = t
+        val r = tbCall("tb_ai", "slot" to tb.slot, "level" to 1, "vseat" to tbViewSeat())
+        tbToast("Time up — moved for you")
+        tbApply(r)
+        if (tb.pass && tb.turn >= 0) tbCall("tb_view", "slot" to tb.slot, "vseat" to tb.turn).optJSONObject("view")?.let { tb.view = it }
+        return
+    }
+    if (tb.pass) return
     val cur = tb.turn
     if (cur <= 0) return
     if (t < tb.aiAt || t < tb.lastEnd) return
@@ -673,6 +696,8 @@ fun GameView.tbEvents(ev: JSONArray?) {
                 }
                 "play", "draw", "uno", "catch", "challenge", "accept", "swap", "rotate", "reshuffle", "skip", "reverse" -> sfx.play("tb_card", 0, 0)
                 "home" -> sfx.play("tb_move", 8, 0)
+                "place" -> sfx.play("tb_move", 3, 0)
+                "undo" -> sfx.play("tb_card", 0, 0)
                 "shield_block" -> sfx.play("tb_capture", 0, 0)
             }
         } catch (ex: Exception) {
@@ -876,6 +901,7 @@ fun GameView.drawTableMenu(c: Canvas) {
         "ludo" -> { modes = listOf("classic", "quick", "power"); labels = listOf("Classic", "Quick", "Power") }
         "isto" -> { modes = listOf("ashta", "custom"); labels = listOf("Ashta Chamma", "Custom") }
         "snl" -> { modes = listOf("classic", "power"); labels = listOf("Classic", "Power") }
+        in TB_GRID -> { modes = tbGridModes(g).map { it.first }; labels = tbGridModes(g).map { it.second } }
         else -> { modes = listOf("classic", "house"); labels = listOf("Classic", "House rules") }
     }
     y = tbChips(c, y, labels, max(0, modes.indexOf(cf.mode))) { cf.mode = modes[it] }
@@ -898,6 +924,8 @@ fun GameView.drawTableMenu(c: Canvas) {
         y = tbToggle(c, y, "Stack +2 / +4 penalties", cf.stack) { cf.stack = !cf.stack }
         y = tbToggle(c, y, "7 swaps hands · 0 rotates hands", cf.sevenZero) { cf.sevenZero = !cf.sevenZero }
     }
+
+    if (g in TB_GRID) y = tbGridMenu(c, y, g, cf)
 
     // seats
     val ms = tbMaxSeats(g)
@@ -944,12 +972,14 @@ fun GameView.drawTableMenu(c: Canvas) {
 }
 
 fun GameView.tbCatNames(g: String): String = when (g) {
+    in TB_GRID -> tbCatList(g).joinToString()
     "uno" -> "Card backs, Tables, Avatars"
     "isto" -> "Tokens, Boards, Cowries"
     else -> "Tokens, Boards, Dice"
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "gomoku" -> listOf("Stones", "Boards", "Highlights")
     "uno" -> listOf("Card backs", "Tables", "Avatars")
     "isto" -> listOf("Tokens", "Boards", "Cowries")
     else -> listOf("Tokens", "Boards", "Dice")
@@ -1009,7 +1039,7 @@ fun GameView.drawHub(c: Canvas) {
     // drawHeader's back goes to the title; register a later hit (same target) to be explicit
     val vp = RectF(0f, top, w, h)
     val rowH = 104f * u
-    val ids = listOf("ludo", "isto", "snl", "uno", "bottle", "gravity")
+    val ids = TABLE_IDS + listOf("bottle", "gravity")
     beginScroll(c, "hub", vp, ids.size * rowH + 16f * u)
     var x: JSONObject? = null
     try { x = game.state.getJSONObject("x") } catch (e: Exception) { }

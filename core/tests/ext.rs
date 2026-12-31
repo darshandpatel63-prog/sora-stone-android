@@ -7,7 +7,7 @@ fn call(s: &mut Session, cmd: &str, a: Value) -> Value {
 
 #[test]
 fn table_games_play_through_the_command_api() {
-    for game in ["ludo", "isto", "snl", "uno"] {
+    for game in sora_core::games::table::GAMES.iter().copied() {
         let mut s = Session::new("", 1_000_000, "2026-12-21");
         let o = call(
             &mut s,
@@ -29,7 +29,10 @@ fn table_games_play_through_the_command_api() {
             }
         }
         let v = call(&mut s, "tb_view", json!({"slot":"local","vseat":0}));
-        assert!(!v["tb"]["winner"].is_null(), "{game} did not finish");
+        assert!(
+            !v["tb"]["winner"].is_null() || v["tb"]["view"]["draw"] == true,
+            "{game} did not finish"
+        );
         let d = call(
             &mut s,
             "tb_done",
@@ -74,7 +77,10 @@ fn missions_claim_all_and_daily() {
     let again = call(&mut s, "gm_claim", json!({"game":"all"}));
     assert_eq!(again["gm"]["claimed"], 0);
     let st = call(&mut s, "state", json!({}));
-    assert_eq!(st["x"]["gm"]["daily"].as_array().unwrap().len(), 12);
+    assert_eq!(
+        st["x"]["gm"]["daily"].as_array().unwrap().len(),
+        sora_core::gmissions::GAMES.len()
+    );
 }
 
 #[test]
@@ -98,7 +104,10 @@ fn bottle_and_gravity_runs() {
     let f = call(&mut s, "gf_finish", json!({}));
     assert_eq!(f["gf"]["ok"], true);
     let cat = call(&mut s, "x_catalog", json!({}));
-    assert!(cat["xcat"]["table"]["items"].as_array().unwrap().len() == 60);
+    assert!(
+        cat["xcat"]["table"]["items"].as_array().unwrap().len()
+            == sora_core::games::table::GAMES.len() * 15
+    );
     // saves round trip
     let t = s.save_x("table");
     assert!(!s.load_x("table", &t));

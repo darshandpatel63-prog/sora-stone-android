@@ -1,4 +1,5 @@
-//! Shared-board / shared-table turn games (Ludo, ISTO, Snakes & Ladders, UNO).
+//! Shared-board / shared-table turn games (Ludo, ISTO, Snakes & Ladders, Color Cards, and the
+//! board games such as Five in a Row).
 //!
 //! Every game is a pure, deterministic rules engine behind the `Engine` trait. The host phone owns the
 //! one authoritative engine; other phones only send actions and render `view(seat)`.
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod gomoku;
 pub mod isto;
 pub mod ludo;
 pub mod snl;
@@ -33,6 +35,47 @@ pub trait Engine: Send {
     fn rules(&self) -> Vec<String>;
     /// Per-seat counters for missions after the game ends, e.g. {"captures":2,"sixes":5,"won":1}.
     fn stats(&self, seat: usize) -> Value;
+    /// True once a player took back a move; such a match pays only the loss reward.
+    fn assisted(&self) -> bool {
+        false
+    }
+}
+
+// ------------------------------------------------------------------ shared helpers of the board games
+
+/// Integer option from `cfg.opts`.
+pub(crate) fn opt_i64(cfg: &Value, key: &str, def: i64) -> i64 {
+    cfg.get("opts")
+        .and_then(|o| o.get(key))
+        .and_then(|x| x.as_i64())
+        .unwrap_or(def)
+}
+
+pub(crate) fn opt_bool(cfg: &Value, key: &str) -> bool {
+    cfg.get("opts")
+        .and_then(|o| o.get(key))
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false)
+}
+
+pub(crate) fn seed(cfg: &Value) -> u32 {
+    cfg.get("seed").and_then(|x| x.as_u64()).unwrap_or(1) as u32
+}
+
+/// A board index from an action, checked against the board length.
+pub(crate) fn arg_index(a: &Value, key: &str, len: usize) -> Result<usize, String> {
+    match a.get(key).and_then(|x| x.as_u64()) {
+        Some(i) if (i as usize) < len => Ok(i as usize),
+        _ => Err("bad move".into()),
+    }
+}
+
+/// Keeps the last positions for undo.
+pub(crate) fn remember<T: Clone>(hist: &mut Vec<T>, st: &T) {
+    if hist.len() >= 60 {
+        hist.remove(0);
+    }
+    hist.push(st.clone());
 }
 
 pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
@@ -41,21 +84,23 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "isto" => Ok(Box::new(isto::Isto::new(cfg)?)),
         "snl" => Ok(Box::new(snl::Snl::new(cfg)?)),
         "uno" => Ok(Box::new(uno::Uno::new(cfg)?)),
+        "gomoku" => Ok(Box::new(gomoku::Gomoku::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
 
-// ------------------------------------------------------------------ cosmetics + save (shared by the 4 table games)
+// ------------------------------------------------------------------ cosmetics + save (shared by all table games)
 
-pub const GAMES: &[&str] = &["ludo", "isto", "snl", "uno"];
+pub const GAMES: &[&str] = &["ludo", "isto", "snl", "uno", "gomoku"];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 4] = [
+const CAT_NAMES: [[&str; 3]; 5] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
     ["Card backs", "Tables", "Avatars"],
+    ["Stones", "Boards", "Highlights"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],
@@ -180,11 +225,12 @@ mod cosmetic_tests {
     #[test]
     fn legendary_is_diamonds_only_and_ids_unique() {
         let it = items();
-        assert_eq!(it.len(), 60);
+        let n = GAMES.len() * 15;
+        assert_eq!(it.len(), n);
         let mut ids: Vec<_> = it.iter().map(|i| i.id.clone()).collect();
         ids.sort();
         ids.dedup();
-        assert_eq!(ids.len(), 60);
+        assert_eq!(ids.len(), n);
         for i in &it {
             if i.rarity == 3 {
                 assert!(i.diamonds > 0 && i.coins == 0);
