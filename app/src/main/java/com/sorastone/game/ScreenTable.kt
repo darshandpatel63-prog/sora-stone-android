@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -27,7 +27,8 @@ val TB_DESC = mapOf(
     "dots" to "Draw lines, claim the most boxes",
     "memory" to "Find the pairs · solo or with friends",
     "checkers" to "Draughts · jump and crown kings",
-    "mancala" to "Kalah and Pallanguzhi seed sowing"
+    "mancala" to "Kalah and Pallanguzhi seed sowing",
+    "sudoku" to "Number puzzle · solo, daily or race"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -43,6 +44,11 @@ class TCfg(game: String) {
     var forced = true
     var flying = false
     var seeds = 4
+    var limit = 3
+    var check = true
+    var hints = 3
+    var daily = false
+    var minutes = 0
     var level = 2
     var pass = false
     var finish = "exact"
@@ -139,6 +145,8 @@ class TableUi {
     var sowStart: List<Int>? = null
     var sowOps: JSONArray? = null
     var sowAt = 0L
+    var startAt = 0L
+    var noteMode = false
     val fx = ArrayList<TFx>()
     var hint: JSONObject? = null
     var hinted = false
@@ -406,6 +414,8 @@ fun GameView.tbReset() {
     tb.fx.clear()
     tb.hint = null
     tb.hinted = false
+    tb.startAt = t
+    tb.noteMode = false
 }
 
 fun GameView.tbStart() {
@@ -970,17 +980,25 @@ fun GameView.drawTableMenu(c: Canvas) {
     val ms = tbMaxSeats(g)
     val low = if (g == "memory") 1 else 2
     cf.seats = cf.seats.coerceIn(low, ms)
-    y = tbSection(c, y, "Players")
-    y = tbChips(c, y, (low..ms).map { if (it == 1) "Solo" else "$it" }, cf.seats - low) { cf.seats = it + low }
-
-    // AI level
-    y = tbSection(c, y, "Opponents")
-    y = tbChips(c, y, listOf("Easy", "Normal", "Expert"), cf.level - 1, !cf.pass) { cf.level = it + 1 }
-    val left = try { game.state.getJSONObject("x").optInt("tPaidLeft", 0) } catch (e: Exception) { 0 }
-    val hint = if (g == "memory" && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
-    textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
-    y += 20f * u
-    y = tbToggle(c, y, "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
+    if (g == "sudoku") {
+        // alone at home; friends race through a Friends room
+        cf.seats = 1
+        cf.pass = false
+        textL(c, "Solo pays no coins (missions count). Race friends in a room.", 18f * u, y + 2f * u, fit("Solo pays no coins (missions count). Race friends in a room.", 12f * u, w - 36f * u), th.muted)
+        y += 20f * u
+    } else {
+        y = tbSection(c, y, "Players")
+        y = tbChips(c, y, (low..ms).map { if (it == 1) "Solo" else "$it" }, cf.seats - low) { cf.seats = it + low }
+    
+        // AI level
+        y = tbSection(c, y, "Opponents")
+        y = tbChips(c, y, listOf("Easy", "Normal", "Expert"), cf.level - 1, !cf.pass) { cf.level = it + 1 }
+        val left = try { game.state.getJSONObject("x").optInt("tPaidLeft", 0) } catch (e: Exception) { 0 }
+        val hint = if (g == "memory" && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
+        textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
+        y += 20f * u
+        y = tbToggle(c, y, "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
+    }
 
     // rules
     y = tbSection(c, y, "Rules")
@@ -1019,6 +1037,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "sudoku" -> listOf("Digits", "Boards", "Highlights")
     "mancala" -> listOf("Seeds", "Boards", "Highlights")
     "checkers" -> listOf("Pieces", "Boards", "Highlights")
     "memory" -> listOf("Card backs", "Tables", "Highlights")

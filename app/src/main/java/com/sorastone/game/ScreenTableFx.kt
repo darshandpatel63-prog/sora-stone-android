@@ -55,6 +55,7 @@ fun GameView.tbFxDiff(old: JSONObject?, new: JSONObject) {
         "gomoku" -> changed("cells") { i, a, b ->
             if (a == 0) tbFxAdd(TFx(i, FX_BORN, t)) else if (b == 0) tbFxAdd(TFx(i, FX_GONE, t, piece = a))
         }
+        "sudoku" -> changed("cells") { i, _, b -> if (b != 0) tbFxAdd(TFx(i, FX_BORN, t)) }
         "dots" -> {
             changed("lines") { i, a, _ -> if (a == 0) tbFxAdd(TFx(i, FX_LINE, t)) }
             changed("boxes") { i, a, b -> if (a == 0 && b != 0) tbFxAdd(TFx(i, FX_BOX, t)) }

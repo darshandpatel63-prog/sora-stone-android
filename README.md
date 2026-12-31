@@ -242,6 +242,9 @@ Plan અને કેટલું બન્યું છે તે: `docs/COMBAT
 - બાકી: Sudoku, Word-search, Tier 2–4. Memory નો "Race" room mode પણ બાકી છે.
 - ફોન પર test થયું નથી.
 
+### Sudoku
+4×4, 6×6, 9×9 with four levels (by number of givens) and always one solution. Solo, a daily puzzle from the date, or a Friends race (same puzzle, own board, 3 mistakes). The solution stays in Rust. Code: `core/src/games/table/sudoku.rs`, `ScreenTableSudoku.kt`.
+
 ### Effects, hint and room options
 - **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.
 - **Hint**: offline matches only (never in a Friends room; `tb_hint` also refuses the room slot). It marks the expert move; a hinted win pays 1 like an undo.

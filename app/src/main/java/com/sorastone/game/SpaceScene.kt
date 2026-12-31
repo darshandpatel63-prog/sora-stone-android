@@ -642,6 +642,18 @@ object SpaceScene {
                 d.add("disc", trs(-16f, 0.15f, 0f, 0f, 0f, 0f, 3f, 1f, 6f), 0x5D3A1E)
                 d.add("disc", trs(16f, 0.15f, 0f, 0f, 0f, 0f, 3f, 1f, 6f), 0x5D3A1E)
             }
+            "sudoku" -> {
+                for (gx in -4..4) for (gz in -4..4) {
+                    val dark = ((gx + 4) / 3 + (gz + 4) / 3) % 2 == 0
+                    d.add("box", trs(gx * 3f, 0.15f, gz * 3f, 0f, 0f, 0f, 2.8f, 0.3f, 2.8f), if (dark) 0xE8F1FF else 0xA9C4EC)
+                }
+                for (i in 0 until 12) {
+                    val gx = (spHash(i, 3) * 9f).toInt() - 4
+                    val gz = (spHash(i, 7) * 9f).toInt() - 4
+                    val bob = sin(timeSec * 1.6f + i) * 0.4f
+                    d.add("ball", trs(gx * 3f, 1.5f + bob, gz * 3f, 0f, 0f, 0f, 1.5f), if (i % 3 == 0) 0x42A5F5 else 0x5C6BC0, emis = 0.45f)
+                }
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

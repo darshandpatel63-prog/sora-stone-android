@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -34,7 +34,8 @@ val TABLE_MODES = mapOf(
     "dots" to tbGridModes("dots"),
     "memory" to tbGridModes("memory"),
     "checkers" to tbGridModes("checkers"),
-    "mancala" to tbGridModes("mancala")
+    "mancala" to tbGridModes("mancala"),
+    "sudoku" to tbGridModes("sudoku")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -772,10 +773,12 @@ fun GameView.drawRoom(c: Canvas) {
                         "dots" -> (4..7).map { it to "${it}×$it" }
                         "memory" -> listOf(4, 6, 8).map { it to "${it}×$it" }
                         "mancala" -> (3..6).map { it to "$it" }
+                        "sudoku" -> listOf(4, 6, 9).map { it to "${it}×$it" }
                         else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
                     }
                     if (sizes.isNotEmpty()) row(if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
-                    row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
+                    // the sudoku race has no turns
+                    if (g != "sudoku") row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
                 }
             } else if (r.game == "combat") {
                 textL(c, tr("MODE  ·  2 to 8 players", "મોડ  ·  2 થી 8 ખેલાડી"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
@@ -1437,6 +1440,7 @@ private fun GameView.roomStartTable() {
         if (r.game == "mancala") opts.put("seeds", roomTableSize(r.game, r.aeroMode))
         else if (r.game != "checkers") opts.put("size", roomTableSize(r.game, r.aeroMode))
         if (r.game == "checkers") opts.put("forced", true)
+        if (r.game == "sudoku") { opts.put("limit", 3); opts.put("check", true); opts.put("hints", 0) }
         cfg.put("opts", opts)
     }
     val arr = org.json.JSONArray(); for (i in ids) arr.put(i)
@@ -1495,6 +1499,8 @@ private fun GameView.roomTableTick() {
     if (!r.playing || !isTableGame(r.game) || r.state != "playing" || !r.tableUp || tbl.over) return
     if (t - r.lastTableTick < 900L) return
     r.lastTableTick = t
+    // a race has no turns, so nobody is ever played by the AI
+    if (tbl.view?.optBoolean("race") == true) return
     val id = r.seatIds.getOrNull(tbl.turn) ?: return
     val gone = id != 0 && !hub.isConnected(id)
     val limit = tbTimerLimit()

@@ -297,3 +297,21 @@ fn hint_is_offline_only_and_never_moves_the_pieces() {
         }
     }
 }
+
+#[test]
+fn sudoku_daily_is_fixed_by_date_and_has_no_free_hint() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    let new = |s: &mut Session, seed: u32, daily: bool| {
+        let cfg = json!({"seats": 1, "seed": seed, "opts": {"daily": daily}});
+        call(
+            s,
+            "tb_new",
+            json!({"slot": "local", "game": "sudoku", "cfg": cfg}),
+        )["tb"]["view"]["given"]
+            .clone()
+    };
+    assert_eq!(new(&mut s, 1, true), new(&mut s, 2, true));
+    assert_ne!(new(&mut s, 1, false), new(&mut s, 2, false));
+    let h = call(&mut s, "tb_hint", json!({"slot": "local", "seat": 0}));
+    assert_eq!(h["tb"]["ok"], false);
+}

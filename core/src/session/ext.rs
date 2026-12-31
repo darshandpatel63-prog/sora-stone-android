@@ -326,7 +326,11 @@ impl Session {
         match cmd {
             "new" => {
                 let game = s(args, "game");
-                let cfg = args.get("cfg").cloned().unwrap_or(Value::Null);
+                let mut cfg = args.get("cfg").cloned().unwrap_or(Value::Null);
+                // the daily puzzle comes from the date, so it is the same on every phone
+                if game == "sudoku" && cfg["opts"]["daily"] == true {
+                    cfg["seed"] = json!(crate::rng::date_seed(&self.date));
+                }
                 match table::create(game, &cfg) {
                     Ok(e) => {
                         self.ext.tdone.remove(&slot);
@@ -390,7 +394,12 @@ impl Session {
                         .get("seat")
                         .and_then(|x| x.as_u64())
                         .map(|x| x as usize);
-                    let found = if slot == "room" || e.current() != seat || seat.is_none() {
+                    // sudoku counts its own hints, so it has no free one here
+                    let found = if slot == "room"
+                        || e.id() == "sudoku"
+                        || e.current() != seat
+                        || seat.is_none()
+                    {
                         None
                     } else {
                         e.ai(3)

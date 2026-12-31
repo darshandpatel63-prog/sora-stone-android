@@ -30,7 +30,11 @@ fun GameView.tbLine(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, wd: F
 
 fun GameView.tbMyTurn(): Boolean {
     val tb = tbl
-    return !tb.over && !tb.spectator && tb.turn >= 0 && tb.turn == tbViewSeat()
+    if (tb.over || tb.spectator) return false
+    val v = tb.view
+    // in a race everybody plays at once, until they are out
+    if (v?.optBoolean("race") == true) return !tbAb(v.optJSONArray("out"), tbViewSeat())
+    return tb.turn >= 0 && tb.turn == tbViewSeat()
 }
 
 fun GameView.tbHas(v: JSONObject, key: String, s: String): Boolean {
@@ -55,7 +59,7 @@ fun GameView.drawTablePlay(c: Canvas) {
         return
     }
     val seats = v.optInt("seats", 2)
-    val who = if (tb.over) "Game over" else if (tb.turn >= 0) (if (tbMyTurn() && !tb.pass) "Your turn" else tbName(tb.turn) + "'s turn") else ""
+    val who = if (v.optBoolean("race") && !tb.over) (if (seats > 1) "Race!" else "") else if (tb.over) "Game over" else if (tb.turn >= 0) (if (tbMyTurn() && !tb.pass) "Your turn" else tbName(tb.turn) + "'s turn") else ""
     textR(c, who, w - 12f * u, 28f * u, 14f * u, if (tbMyTurn()) th.accent else th.muted, true)
     tbPlayersRow(c, 54f * u, 46f * u, seats)
     if (tb.game in TB_GRID) {
@@ -91,7 +95,7 @@ fun GameView.tbPlayersRow(c: Canvas, y: Float, hh: Float, n: Int) {
     val pulse = 0.5f + 0.5f * sin(t / 220f)
     for (s in 0 until n) {
         val r = RectF(6f * u + s * (pw + gap), y, 6f * u + s * (pw + gap) + pw, y + hh)
-        val turn = tb.turn == s && !tb.over
+        val turn = tb.turn == s && !tb.over && !v.optBoolean("race")
         val isOther = vs >= 0 && s != vs
         val seatCol = if (isOther) al(tbSeatColor(s), 0.72f) else tbSeatColor(s)
         fillRR(c, r, 12f * u, if (turn) al(tbSeatColor(s), if (isOther) 0.16f else 0.24f) else al(th.surfaceBg, if (isOther) 0.78f else 1f))
@@ -288,7 +292,8 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         // the trophy pops in for a winner
         val pop = if (party && !reduced && age < 600L) sin(age / 600f * 3.1416f) * 0.6f + age / 600f else 1f
         textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u * pop.coerceAtLeast(0.1f), th.text)
-        val title = if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
+        val sudoku = tb.game == "sudoku"
+        val title = if (sudoku && wn < 0) "Not solved this time" else if (sudoku && v.optInt("seats") == 1) "Solved!" else if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u
         if (tb.game == "uno" && v.optInt("points", 0) > 0) {
@@ -300,7 +305,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         yy += 26f * u
         val dr = tb.doneRes
         val rew = dr?.optInt("reward", 0) ?: 0
-        val msg = if (v.optInt("seats") == 1) "Finished in ${v.optInt("moves")} tries" else if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
+        val msg = if (sudoku && v.optInt("seats") == 1) (if (wn >= 0) "Time ${tbClock(tb.overAt - tb.startAt)}" else "Try again") else if (v.optInt("seats") == 1) "Finished in ${v.optInt("moves")} tries" else if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
         textC(c, msg, card.centerX(), yy, 17f * u, if (rew > 0) th.accent else th.muted, true)
         val by = card.bottom - 74f * u
         if (tb.room) {

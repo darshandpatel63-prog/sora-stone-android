@@ -107,5 +107,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap one of your pits to sow it.", "Count ahead: where will the last seed land?"),
             listOf("વાવવા તમારા ખાના પર ટચ કરો.", "પહેલાં ગણો: છેલ્લું બીજ ક્યાં પડશે?"),
         ),
+        board(
+            "sudoku", "Sudoku", "સુડોકુ", "Fill the grid, one number at a time", "ખાનાં ભરો, એક એક અંક",
+            "🔢", 0x42A5F5, 0xCFE6FF, -9f, 252f, 24f, 0x0B1630, 0x2E5C9E, 0x23406E,
+            listOf(
+                "Every row, column and box holds each number once.",
+                "4×4, 6×6 or 9×9, easy to expert, always one solution.",
+                "Daily puzzle: the same one for everybody that day.",
+                "Friends race: same puzzle, first to finish wins.",
+            ),
+            listOf(
+                "દરેક આડી, ઊભી હાર અને બોક્સમાં દરેક અંક એક જ વાર.",
+                "4×4, 6×6 કે 9×9, easy થી expert, જવાબ હંમેશા એક જ.",
+                "Daily puzzle: તે દિવસે બધા માટે સરખો.",
+                "મિત્રો સાથે race: સરખો puzzle, પહેલો પૂરો કરે તે જીતે.",
+            ),
+            listOf("Tap a square, then a number.", "Notes writes small pencil numbers."),
+            listOf("ખાનું ટચ કરો, પછી અંક.", "Notes થી નાના pencil અંક લખાય."),
+        ),
     )
 }
