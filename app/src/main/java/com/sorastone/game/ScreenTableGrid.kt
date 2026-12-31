@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -27,17 +27,19 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "checkers" -> listOf("american" to "American 8×8", "international" to "Intl 10×10")
     "mancala" -> listOf("kalah" to "Kalah", "pallanguzhi" to "Pallanguzhi")
     "sudoku" -> listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard", "expert" to "Expert")
+    "wordsearch" -> listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard")
     else -> emptyList()
 }
 
 fun tbDefaultMode(g: String): String = if (g == "isto") "ashta" else tbGridModes(g).firstOrNull()?.first ?: "classic"
 
-fun tbDefaultSize(g: String): Int = when (g) { "sudoku" -> 9; "gomoku" -> 15; "dots" -> 5; else -> 4 }
+fun tbDefaultSize(g: String): Int = when (g) { "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
 
 /** Size / option chips of the menu; returns the y below them. */
 fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
     var y = y0
     if (g == "sudoku") return tbSudokuMenu(c, y, cf)
+    if (g == "wordsearch") return tbWordsMenu(c, y, cf)
     if (g == "gomoku") {
         y = tbSection(c, y, "Board")
         val sizes = listOf(9, 13, 15)
@@ -80,6 +82,12 @@ fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
         op.put("hints", cf.hints)
         op.put("daily", cf.daily)
     }
+    if (g == "wordsearch") {
+        op.put("size", cf.size)
+        op.put("theme", cf.theme)
+        op.put("lang", cf.lang)
+        op.put("hints", cf.hints)
+    }
     if (g == "checkers") {
         op.put("forced", cf.forced)
         op.put("flying", cf.flying)
@@ -112,6 +120,7 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "memory" -> "🃏 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     "checkers" -> "⚫ ${tbAi(v.optJSONArray("counts"), seat, 0)} left"
     "sudoku" -> "✔ ${tbAi(v.optJSONArray("filled"), seat, 0)}/${v.optInt("total")}" + (if (tbAb(v.optJSONArray("out"), seat)) " · out" else "")
+    "wordsearch" -> "✔ ${tbAi(v.optJSONArray("filled"), seat, 0)}/${v.optInt("total")}" + (if (tbAb(v.optJSONArray("out"), seat)) " · out" else "")
     "mancala" -> "🌰 ${tbAi(v.optJSONArray("pits"), v.optInt("m") + seat * (v.optInt("m") + 1), 0)}"
     else -> ""
 }
@@ -140,6 +149,10 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     val v = tbl.view ?: return
     if (tbl.game == "sudoku") {
         tbDrawSudoku(c, top, v)
+        return
+    }
+    if (tbl.game == "wordsearch") {
+        tbDrawWords(c, top, v)
         return
     }
     val bottomH = 118f * u

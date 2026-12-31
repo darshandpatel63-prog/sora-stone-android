@@ -245,6 +245,9 @@ Plan અને કેટલું બન્યું છે તે: `docs/COMBAT
 ### Sudoku
 4×4, 6×6, 9×9 with four levels (by number of givens) and always one solution. Solo, a daily puzzle from the date, or a Friends race (same puzzle, own board, 3 mistakes). The solution stays in Rust. Code: `core/src/games/table/sudoku.rs`, `ScreenTableSudoku.kt`.
 
+### Word Search
+Gujarati or English, four themes, 8×8 to 14×14; easy (across, down), medium (+ diagonals), hard (all 8). A cell holds one akshara, so ક્ષ or દ્રા stay together. Solo or a Friends race. Word lists are in `core/src/games/table/wordsearch.rs`.
+
 ### Effects, hint and room options
 - **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.
 - **Hint**: offline matches only (never in a Friends room; `tb_hint` also refuses the room slot). It marks the expert move; a hinted win pays 1 like an undo.

@@ -125,5 +125,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap a square, then a number.", "Notes writes small pencil numbers."),
             listOf("ખાનું ટચ કરો, પછી અંક.", "Notes થી નાના pencil અંક લખાય."),
         ),
+        board(
+            "wordsearch", "Word Search", "શબ્દ શોધ", "Find hidden words in Gujarati or English", "છુપાયેલા શબ્દો શોધો, ગુજરાતી કે English",
+            "🔤", 0x26A69A, 0xB2F5EA, 13f, 300f, 24f, 0x06211F, 0x1F6B60, 0x1C4F47,
+            listOf(
+                "Find every word on the list inside the grid.",
+                "Tap the first letter, then the last letter.",
+                "Animals, fruits, cities and tech; 8×8 to 14×14.",
+                "Friends race: same grid, first to find all wins.",
+            ),
+            listOf(
+                "યાદીના બધા શબ્દો grid માં શોધો.",
+                "પહેલો અક્ષર ટચ કરો, પછી છેલ્લો.",
+                "પ્રાણી, ફળ, શહેર, ટેક; 8×8 થી 14×14.",
+                "મિત્રો સાથે race: સરખી grid, બધા પહેલો શોધે તે જીતે.",
+            ),
+            listOf("Easy reads across and down only.", "Hard also runs backwards."),
+            listOf("Easy માં શબ્દ ફક્ત આડા અને ઊભા.", "Hard માં ઊલટા પણ."),
+        ),
     )
 }

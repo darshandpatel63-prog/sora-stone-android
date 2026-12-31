@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -35,7 +35,8 @@ val TABLE_MODES = mapOf(
     "memory" to tbGridModes("memory"),
     "checkers" to tbGridModes("checkers"),
     "mancala" to tbGridModes("mancala"),
-    "sudoku" to tbGridModes("sudoku")
+    "sudoku" to tbGridModes("sudoku"),
+    "wordsearch" to tbGridModes("wordsearch")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -114,6 +115,8 @@ class RoomUi {
     var tbTimer = 0 // host choice: seconds per turn in board games (0 = off)
     var liveTimer = 0 // timer of the running room match, same on every phone
     val tbSize = HashMap<String, Int>() // host choice: board size (mancala: seeds)
+    var wordTheme = 0
+    var wordLang = "gu"
     var spectator = false
     var watch = false
     var watchId = -1
@@ -743,7 +746,7 @@ fun GameView.drawRoom(c: Canvas) {
         "host" -> {
             rHeader(c, tr("🏠  Create a room", "🏠  રૂમ બનાવો"))
             val hvp = RectF(0f, 66f * u, w, h)
-            val estH = (if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f) + (ROOM_GAMES.size - 13) * 46f + (if (r.game in TB_GRID) 130f else 0f)
+            val estH = (if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f) + (ROOM_GAMES.size - 13) * 46f + (if (r.game == "wordsearch") 240f else if (r.game in TB_GRID) 130f else 0f)
             beginScroll(c, "roomhost", hvp, hvp.top + estH * u)
             var y = 84f * u
             textL(c, tr("GAME", "ગેમ"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
@@ -774,11 +777,16 @@ fun GameView.drawRoom(c: Canvas) {
                         "memory" -> listOf(4, 6, 8).map { it to "${it}×$it" }
                         "mancala" -> (3..6).map { it to "$it" }
                         "sudoku" -> listOf(4, 6, 9).map { it to "${it}×$it" }
+                        "wordsearch" -> listOf(8, 10, 12, 14).map { it to "${it}×$it" }
                         else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
                     }
                     if (sizes.isNotEmpty()) row(if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
-                    // the sudoku race has no turns
-                    if (g != "sudoku") row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
+                    if (g == "wordsearch") {
+                        row(tr("LANGUAGE", "ભાષા"), listOf(0 to "ગુજરાતી", 1 to "English"), if (r.wordLang == "en") 1 else 0) { r.wordLang = if (it == 1) "en" else "gu" }
+                        row(tr("WORDS ABOUT", "શબ્દોનો વિષય"), WORD_THEMES.mapIndexed { i, s -> i to s }, r.wordTheme) { r.wordTheme = it }
+                    }
+                    // the puzzle races have no turns
+                    if (g != "sudoku" && g != "wordsearch") row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
                 }
             } else if (r.game == "combat") {
                 textL(c, tr("MODE  ·  2 to 8 players", "મોડ  ·  2 થી 8 ખેલાડી"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
@@ -1441,6 +1449,7 @@ private fun GameView.roomStartTable() {
         else if (r.game != "checkers") opts.put("size", roomTableSize(r.game, r.aeroMode))
         if (r.game == "checkers") opts.put("forced", true)
         if (r.game == "sudoku") { opts.put("limit", 3); opts.put("check", true); opts.put("hints", 0) }
+        if (r.game == "wordsearch") { opts.put("theme", r.wordTheme); opts.put("lang", r.wordLang); opts.put("hints", 0) }
         cfg.put("opts", opts)
     }
     val arr = org.json.JSONArray(); for (i in ids) arr.put(i)

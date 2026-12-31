@@ -394,9 +394,10 @@ impl Session {
                         .get("seat")
                         .and_then(|x| x.as_u64())
                         .map(|x| x as usize);
-                    // sudoku counts its own hints, so it has no free one here
+                    // the puzzles count their own hints, so they have no free one here
                     let found = if slot == "room"
                         || e.id() == "sudoku"
+                        || e.id() == "wordsearch"
                         || e.current() != seat
                         || seat.is_none()
                     {

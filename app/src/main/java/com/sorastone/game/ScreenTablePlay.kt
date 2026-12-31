@@ -292,7 +292,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         // the trophy pops in for a winner
         val pop = if (party && !reduced && age < 600L) sin(age / 600f * 3.1416f) * 0.6f + age / 600f else 1f
         textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u * pop.coerceAtLeast(0.1f), th.text)
-        val sudoku = tb.game == "sudoku"
+        val sudoku = tb.game == "sudoku" || tb.game == "wordsearch" // solve puzzles, not turn games
         val title = if (sudoku && wn < 0) "Not solved this time" else if (sudoku && v.optInt("seats") == 1) "Solved!" else if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u

@@ -654,6 +654,13 @@ object SpaceScene {
                     d.add("ball", trs(gx * 3f, 1.5f + bob, gz * 3f, 0f, 0f, 0f, 1.5f), if (i % 3 == 0) 0x42A5F5 else 0x5C6BC0, emis = 0.45f)
                 }
             }
+            "wordsearch" -> {
+                for (gx in -4..4) for (gz in -4..4) {
+                    val found = gz == -1 || gx == gz
+                    val bob = if (found) sin(timeSec * 2f + gx) * 0.25f + 0.25f else 0f
+                    d.add("box", trs(gx * 3f, 0.3f + bob, gz * 3f, 0f, 0f, 0f, 2.6f, 0.6f, 2.6f), if (found) 0xFFCA28 else 0x2E7D6B, emis = if (found) 0.45f else 0.15f)
+                }
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

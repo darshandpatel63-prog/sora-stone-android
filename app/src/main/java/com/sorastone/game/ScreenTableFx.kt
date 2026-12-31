@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 // Looks only: piece drop, capture burst and win celebration. Nothing here touches the rules.
@@ -56,6 +57,12 @@ fun GameView.tbFxDiff(old: JSONObject?, new: JSONObject) {
             if (a == 0) tbFxAdd(TFx(i, FX_BORN, t)) else if (b == 0) tbFxAdd(TFx(i, FX_GONE, t, piece = a))
         }
         "sudoku" -> changed("cells") { i, _, b -> if (b != 0) tbFxAdd(TFx(i, FX_BORN, t)) }
+        "wordsearch" -> {
+            val a = old.optJSONArray("words") ?: return
+            val b = new.optJSONArray("words") ?: return
+            for (i in 0 until min(a.length(), b.length()))
+                if (a.optJSONObject(i)?.optBoolean("found") == false && b.optJSONObject(i)?.optBoolean("found") == true) tbFxAdd(TFx(i, FX_MATCH, t))
+        }
         "dots" -> {
             changed("lines") { i, a, _ -> if (a == 0) tbFxAdd(TFx(i, FX_LINE, t)) }
             changed("boxes") { i, a, b -> if (a == 0 && b != 0) tbFxAdd(TFx(i, FX_BOX, t)) }

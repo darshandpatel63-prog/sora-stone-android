@@ -18,6 +18,7 @@ pub mod memory;
 pub mod snl;
 pub mod sudoku;
 pub mod uno;
+pub mod wordsearch;
 
 pub trait Engine: Send {
     /// "ludo" | "isto" | "snl" | "uno"
@@ -95,6 +96,7 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "checkers" => Ok(Box::new(checkers::Checkers::new(cfg)?)),
         "mancala" => Ok(Box::new(mancala::Mancala::new(cfg)?)),
         "sudoku" => Ok(Box::new(sudoku::Sudoku::new(cfg)?)),
+        "wordsearch" => Ok(Box::new(wordsearch::WordSearch::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
@@ -102,12 +104,22 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
 // ------------------------------------------------------------------ cosmetics + save (shared by all table games)
 
 pub const GAMES: &[&str] = &[
-    "ludo", "isto", "snl", "uno", "gomoku", "dots", "memory", "checkers", "mancala", "sudoku",
+    "ludo",
+    "isto",
+    "snl",
+    "uno",
+    "gomoku",
+    "dots",
+    "memory",
+    "checkers",
+    "mancala",
+    "sudoku",
+    "wordsearch",
 ];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 10] = [
+const CAT_NAMES: [[&str; 3]; 11] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
@@ -118,6 +130,7 @@ const CAT_NAMES: [[&str; 3]; 10] = [
     ["Pieces", "Boards", "Highlights"],
     ["Seeds", "Boards", "Highlights"],
     ["Digits", "Boards", "Highlights"],
+    ["Letters", "Boards", "Highlights"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

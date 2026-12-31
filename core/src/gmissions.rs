@@ -26,6 +26,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("checkers", "Checkers"),
     ("mancala", "Mancala"),
     ("sudoku", "Sudoku"),
+    ("wordsearch", "Word Search"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -226,6 +227,20 @@ const DEFS: &[Def] = &[
     ),
     d!("sudoku", 1, "Solve 5 puzzles", "wins", 5, 35, 0),
     d!("sudoku", 2, "Solve 20 puzzles", "wins", 20, 90, 1),
+    d!("wordsearch", 0, "Play 1 puzzle", "games", 1, 6, 0),
+    d!("wordsearch", 0, "Find 15 words", "words", 15, 8, 0),
+    d!(
+        "wordsearch",
+        0,
+        "Finish a 10x10 or bigger grid",
+        "wins",
+        1,
+        10,
+        0
+    ),
+    d!("wordsearch", 1, "Find 200 words", "words", 200, 25, 0),
+    d!("wordsearch", 1, "Finish 5 big grids", "wins", 5, 35, 0),
+    d!("wordsearch", 2, "Finish 20 big grids", "wins", 20, 90, 1),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -254,6 +269,7 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
     ("checkers", "Win {} match", "wins", 1, 0),
     ("mancala", "Win {} match", "wins", 1, 0),
     ("sudoku", "Win {} match", "wins", 1, 0),
+    ("wordsearch", "Win {} match", "wins", 1, 0),
 ];
 pub const DAILY_COINS: i64 = 12;
 
