@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots")
+val TB_GRID = setOf("gomoku", "dots", "memory")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -23,6 +23,7 @@ private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
 fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "gomoku" -> listOf("free" to "Free", "renju" to "Renju-lite", "swap" to "Swap")
     "dots" -> listOf("classic" to "Classic")
+    "memory" -> listOf("emoji" to "Emoji", "shapes" to "Shapes", "numbers" to "Numbers")
     else -> emptyList()
 }
 
@@ -44,6 +45,13 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         y = tbSection(c, y, "Handicap for you (free boxes)")
         y = tbChips(c, y, listOf("None", "1", "2"), cf.handicap) { cf.handicap = it }
     }
+    if (g == "memory") {
+        y = tbSection(c, y, "Cards")
+        y = tbChips(c, y, listOf("4×4", "6×6", "8×8"), max(0, listOf(4, 6, 8).indexOf(cf.size))) { cf.size = listOf(4, 6, 8)[it] }
+        y = tbSection(c, y, "Study time at the start")
+        val peeks = listOf(0, 3, 5, 10)
+        y = tbChips(c, y, listOf("None", "3 s", "5 s", "10 s"), max(0, peeks.indexOf(cf.peek))) { cf.peek = peeks[it] }
+    }
     y = tbSection(c, y, "Turn timer")
     val secs = listOf(0, 10, 20, 30)
     y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
@@ -52,6 +60,10 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
 }
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
+    if (g == "memory") {
+        op.put("size", cf.size)
+        op.put("peek", cf.peek)
+    }
     if (g == "dots") {
         op.put("size", cf.size)
         op.put("handicap", cf.handicap)
@@ -71,6 +83,7 @@ fun GameView.tbGridSeatColor(seat: Int): Int {
 fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "gomoku" -> if (tbAi(v.optJSONArray("colour"), seat, seat + 1) == 1) "Black" else "White"
     "dots" -> "🔲 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
+    "memory" -> "🃏 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     else -> ""
 }
 
@@ -103,6 +116,7 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     when (tbl.game) {
         "gomoku" -> tbDrawGomoku(c, br, v)
         "dots" -> tbDrawDots(c, br, v)
+        "memory" -> tbDrawMemory(c, br, v)
     }
     tbDrawGridPanel(c, below + 8f * u, v)
 }
@@ -199,6 +213,52 @@ private fun GameView.tbDrawDots(c: Canvas, br: RectF, v: JSONObject) {
     for (r in 0 until n) for (col in 0 until n) circle(c, px(col), py(r), 6f * u, board[1])
 }
 
+private val MEM_EMOJI = listOf(
+    "🍎", "🍌", "🍇", "🍉", "🍓", "🥭", "🍍", "🥥", "🐶", "🐱", "🦁", "🐘", "🦚", "🐢", "🦋", "🐬",
+    "🌻", "🌵", "🍄", "⭐", "🌙", "⚡", "🔥", "❄", "🚗", "🚀", "⛵", "🎈", "🎸", "⚽", "🔔", "🔑",
+)
+private val MEM_SHAPES = listOf("●", "■", "▲", "◆", "★", "♥", "♣", "✚")
+private val MEM_COLORS = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF2E9D48.toInt(), 0xFF8E24AA.toInt())
+
+private fun GameView.tbDrawMemory(c: Canvas, br: RectF, v: JSONObject) {
+    val n = v.optInt("n", 4)
+    val cards = v.optJSONArray("cards") ?: return
+    val owner = v.optJSONArray("owner") ?: return
+    val mode = v.optString("mode")
+    val missed = tbInts(v.optJSONArray("missed"))
+    val back = tbCos(0)
+    val table = tbCos(1)
+    val hi = if (tbEquipped("memory", 2) == 0) theme.accent else tbCos(2)[0]
+    fillRR(c, br, 14f * u, table[1])
+    val cell = br.width() / n
+    val gap = cell * 0.06f
+    val canFlip = tbMyTurn() && !v.optBoolean("study")
+    for (i in 0 until n * n) {
+        val x = br.left + (i % n) * cell
+        val y = br.top + (i / n) * cell
+        val r = RectF(x + gap, y + gap, x + cell - gap, y + cell - gap)
+        val face = cards.optInt(i, -1)
+        val own = owner.optInt(i)
+        if (face < 0) {
+            fillRR(c, r, cell * 0.14f, back[0])
+            strokeRR(c, r, cell * 0.14f, back[1], 2f * u)
+            circle(c, r.centerX(), r.centerY(), cell * 0.12f, back[1])
+        } else {
+            fillRR(c, r, cell * 0.14f, if (own != 0) 0xFFDDEFD9.toInt() else 0xFFFFFDF6.toInt())
+            val size = cell * 0.5f
+            when (mode) {
+                "shapes" -> textC(c, MEM_SHAPES[face % 8], r.centerX(), r.centerY(), size, MEM_COLORS[(face / 8) % 4], true)
+                "numbers" -> textC(c, "${face + 1}", r.centerX(), r.centerY(), size * 0.85f, 0xFF202030.toInt(), true)
+                else -> textC(c, MEM_EMOJI[face % MEM_EMOJI.size], r.centerX(), r.centerY(), size, 0xFF202030.toInt())
+            }
+            if (own != 0 && v.optInt("seats") > 1) strokeRR(c, r, cell * 0.14f, tbSeatColor(own - 1), 3f * u)
+            if (i in missed) strokeRR(c, r, cell * 0.14f, hi, 3f * u)
+        }
+        // a card from the last miss may be picked again
+        if (canFlip && own == 0 && (face < 0 || i in missed)) addHit(r) { tbAct(gJo("t" to "flip", "i" to i)) }
+    }
+}
+
 /** Turn timer bar, undo / swap buttons and a status line. */
 private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
     val th = theme
@@ -213,6 +273,13 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
         y += 14f * u
     }
     val buttons = ArrayList<Pair<String, JSONObject>>()
+    if (v.optBoolean("study") && tbMyTurn()) {
+        // study time ends by itself, or earlier with the button
+        val peek = tbCfg("memory").peek
+        if (peek > 0 && t - tb.turnAt > peek * 1000L) tbAct(gJo("t" to "hide"))
+        buttons.add("▶  Start now" to gJo("t" to "hide"))
+    }
+    if (tb.game == "memory" && v.optInt("seats") == 1 && !tb.over) textC(c, "Tries: ${v.optInt("moves")}", w / 2f, y + 36f * u, 14f * u, th.text, true)
     if (v.optBoolean("can_swap") && tbMyTurn()) buttons.add("⇄ Take black" to gJo("t" to "swap"))
     if (v.optBoolean("can_undo") && tbMyTurn()) buttons.add("↶ Undo" to gJo("t" to "undo"))
     if (buttons.isNotEmpty()) {
@@ -235,4 +302,4 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
 }
 
 /** Seconds per turn of the running local match (0 = no limit). */
-fun GameView.tbTimerLimit(): Int = if (tbl.game in TB_GRID && !tbl.room) tbCfg(tbl.game).timer else 0
+fun GameView.tbTimerLimit(): Int = if (tbl.game in TB_GRID && !tbl.room && tbl.view?.optBoolean("study") != true && (tbl.view?.optInt("seats") ?: 2) > 1) tbCfg(tbl.game).timer else 0

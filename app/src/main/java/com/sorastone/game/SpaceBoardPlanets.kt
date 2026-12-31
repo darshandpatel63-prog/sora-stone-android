@@ -55,5 +55,21 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap between two dots to draw.", "Avoid drawing the third side of a box."),
             listOf("લીટી દોરવા બે ટપકાં વચ્ચે ટચ કરો.", "કોઈ ચોરસની ત્રીજી બાજુ દોરવાનું ટાળો."),
         ),
+        board(
+            "memory", "Memory Match", "યાદશક્તિ જોડી", "Turn cards and remember the pairs", "કાર્ડ ફેરવો, જોડી યાદ રાખો",
+            "🧠", 0x9575CD, 0xE1D5FF, 11f, 148f, 24f, 0x1D1035, 0x5B3E8E, 0x3D2E66,
+            listOf(
+                "Turn over two cards. A matching pair stays open and scores.",
+                "After a pair you play again; otherwise the next player does.",
+                "Solo, or 2 to 4 players. Most pairs wins.",
+            ),
+            listOf(
+                "બે કાર્ડ ફેરવો. સરખી જોડી ખુલ્લી રહે અને પોઇન્ટ મળે.",
+                "જોડી મળે તો ફરી વારો; નહીં તો બીજાનો.",
+                "એકલા અથવા 2 થી 4 ખેલાડી. વધુ જોડી વાળો જીતે.",
+            ),
+            listOf("Tap a card to turn it.", "Study time shows all cards before you begin."),
+            listOf("કાર્ડ ફેરવવા ટચ કરો.", "Study time માં શરૂઆત પહેલાં બધા કાર્ડ દેખાય."),
+        ),
     )
 }

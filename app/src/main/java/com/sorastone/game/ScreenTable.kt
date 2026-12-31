@@ -16,15 +16,16 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
     "snl" to "Climb ladders, dodge snakes to square 100",
     "uno" to "Match colours and numbers · last card!",
     "gomoku" to "Gomoku · line up five stones",
-    "dots" to "Draw lines, claim the most boxes"
+    "dots" to "Draw lines, claim the most boxes",
+    "memory" to "Find the pairs · solo or with friends"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -36,6 +37,7 @@ class TCfg(game: String) {
     var timer = 0
     var undo = false
     var handicap = 0
+    var peek = 3
     var level = 2
     var pass = false
     var finish = "exact"
@@ -414,6 +416,7 @@ fun GameView.tbStart() {
     tb.winner = -1
     tb.screen = "play"
     tb.aiAt = t + 900L
+    tb.turnAt = t
     tb.pass = cf.pass
     if (tb.pass) tb.coverOk = -2
 }
@@ -931,15 +934,16 @@ fun GameView.drawTableMenu(c: Canvas) {
 
     // seats
     val ms = tbMaxSeats(g)
-    cf.seats = cf.seats.coerceIn(2, ms)
+    val low = if (g == "memory") 1 else 2
+    cf.seats = cf.seats.coerceIn(low, ms)
     y = tbSection(c, y, "Players")
-    y = tbChips(c, y, (2..ms).map { "$it" }, cf.seats - 2) { cf.seats = it + 2 }
+    y = tbChips(c, y, (low..ms).map { if (it == 1) "Solo" else "$it" }, cf.seats - low) { cf.seats = it + low }
 
     // AI level
     y = tbSection(c, y, "Opponents")
     y = tbChips(c, y, listOf("Easy", "Normal", "Expert"), cf.level - 1, !cf.pass) { cf.level = it + 1 }
     val left = try { game.state.getJSONObject("x").optInt("tPaidLeft", 0) } catch (e: Exception) { 0 }
-    val hint = if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
+    val hint = if (g == "memory" && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
     textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
     y += 20f * u
     y = tbToggle(c, y, "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
@@ -981,6 +985,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "memory" -> listOf("Card backs", "Tables", "Highlights")
     "dots" -> listOf("Markers", "Boards", "Highlights")
     "gomoku" -> listOf("Stones", "Boards", "Highlights")
     "uno" -> listOf("Card backs", "Tables", "Avatars")

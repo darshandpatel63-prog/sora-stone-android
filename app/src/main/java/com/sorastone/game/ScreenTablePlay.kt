@@ -284,7 +284,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         val wn = tb.winner
         val mine = if (tb.pass) true else wn == tbViewSeat() && !tb.spectator
         textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u, th.text)
-        val title = if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
+        val title = if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u
         if (tb.game == "uno" && v.optInt("points", 0) > 0) {
@@ -296,7 +296,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         yy += 26f * u
         val dr = tb.doneRes
         val rew = dr?.optInt("reward", 0) ?: 0
-        val msg = if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
+        val msg = if (v.optInt("seats") == 1) "Finished in ${v.optInt("moves")} tries" else if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
         textC(c, msg, card.centerX(), yy, 17f * u, if (rew > 0) th.accent else th.muted, true)
         val by = card.bottom - 74f * u
         if (tb.room) {
