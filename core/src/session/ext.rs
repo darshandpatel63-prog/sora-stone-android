@@ -27,6 +27,8 @@ use crate::gmissions;
 pub struct Ext {
     pub tables: std::collections::HashMap<String, Box<dyn Engine>>,
     pub tdone: std::collections::BTreeSet<String>,
+    /// table slots in which a hint was taken
+    pub thint: std::collections::BTreeSet<String>,
     pub tsave: TableSave,
     pub bsave: BottleSave,
     pub brun: Option<BRun>,
@@ -328,6 +330,7 @@ impl Session {
                 match table::create(game, &cfg) {
                     Ok(e) => {
                         self.ext.tdone.remove(&slot);
+                        self.ext.thint.remove(&slot);
                         let mut out = Self::tb_pack(e.as_ref(), vseat, vec![], true, "");
                         out["tb"]["rules"] = json!(e.rules());
                         self.ext.tables.insert(slot, e);
@@ -379,7 +382,31 @@ impl Session {
                 }
                 None => json!({"tb": {"ok": false, "err": "no table"}}),
             },
+            // the expert move for the player to look at (never in a Friends room); a hinted win pays
+            // like a loss
+            "hint" => match self.ext.tables.get_mut(&slot) {
+                Some(e) => {
+                    let seat = args
+                        .get("seat")
+                        .and_then(|x| x.as_u64())
+                        .map(|x| x as usize);
+                    let found = if slot == "room" || e.current() != seat || seat.is_none() {
+                        None
+                    } else {
+                        e.ai(3)
+                    };
+                    match found {
+                        Some(a) => {
+                            self.ext.thint.insert(slot.clone());
+                            json!({"tb": {"ok": true, "a": a}})
+                        }
+                        None => json!({"tb": {"ok": false, "err": "no hint"}}),
+                    }
+                }
+                None => json!({"tb": {"ok": false, "err": "no table"}}),
+            },
             "drop" => {
+                self.ext.thint.remove(&slot);
                 self.ext.tables.remove(&slot);
                 json!({"tb": {"ok": true}})
             }
@@ -438,7 +465,7 @@ impl Session {
                 e.id().to_string(),
                 e.winner() == Some(seat),
                 e.stats(seat),
-                e.assisted(),
+                e.assisted() || self.ext.thint.contains(slot),
             ),
             _ => return json!({"tb": {"ok": false, "err": "not over"}}),
         };

@@ -143,6 +143,7 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
 }
 
 private fun GameView.tbDrawGomoku(c: Canvas, br: RectF, v: JSONObject) {
+    val tb = tbl
     val n = v.optInt("n", 15)
     val cells = v.optJSONArray("cells") ?: return
     val board = tbCos(1)
@@ -170,12 +171,20 @@ private fun GameView.tbDrawGomoku(c: Canvas, br: RectF, v: JSONObject) {
         val y = br.top + (i / n + 0.5f) * cell
         val s = cells.optInt(i)
         if (s != 0) {
-            tbStone(c, x, y, cell * 0.43f, tbStoneColor(s))
+            val born = tbFx(i, FX_BORN)?.second
+            tbStone(c, x, y, cell * 0.43f * (born?.let { fxDrop(it) } ?: 1f), tbStoneColor(s))
             if (i == last) circle(c, x, y, cell * 0.12f, hi)
         } else if (mine) {
             addHit(RectF(x - cell / 2f, y - cell / 2f, x + cell / 2f, y + cell / 2f)) { tbAct(gJo("t" to "place", "i" to i)) }
         }
     }
+    for (f in tb.fx.toList()) {
+        val x = br.left + (f.cell % n + 0.5f) * cell
+        val y = br.top + (f.cell / n + 0.5f) * cell
+        tbFx(f.cell, FX_BORN)?.let { if (f.kind == FX_BORN) tbBurst(c, x, y, cell * 0.7f, hi, it.second, f.cell) }
+        tbFx(f.cell, FX_GONE)?.let { if (f.kind == FX_GONE) { tbStone(c, x, y, cell * 0.43f * (1f - it.second), tbStoneColor(f.piece)); tbBurst(c, x, y, cell, hi, it.second, f.cell) } }
+    }
+    tb.hint?.let { a -> if (a.optString("t") == "place") tbHintRing(c, br.left + (a.optInt("i") % n + 0.5f) * cell, br.top + (a.optInt("i") / n + 0.5f) * cell, cell * 0.46f) }
     if (win.isNotEmpty()) {
         val s = win.sorted()
         val a = s.first()
@@ -202,7 +211,9 @@ private fun GameView.tbDrawDots(c: Canvas, br: RectF, v: JSONObject) {
         val r = b / (n - 1)
         val col = b % (n - 1)
         val colour = tbSeatColor(o - 1)
-        fillRR(c, RectF(px(col) + 4f * u, py(r) + 4f * u, px(col + 1) - 4f * u, py(r + 1) - 4f * u), 6f * u, al(colour, 0.55f))
+        val grow = tbFx(b, FX_BOX)?.second?.let { min(1f, it * 2.5f) } ?: 1f
+        val inset = 4f * u + (1f - grow) * cell * 0.4f
+        fillRR(c, RectF(px(col) + inset, py(r) + inset, px(col + 1) - inset, py(r + 1) - inset), 6f * u, al(colour, 0.55f))
         textC(c, if (tbl.room || o > 1 || tbl.pass) "$o" else "★", px(col) + cell / 2f, py(r) + cell / 2f, cell * 0.34f, if (tbLum(board[0]) > 0.5f) 0xFF202020.toInt() else 0xFFFFFFFF.toInt(), true)
     }
     val last = if (v.isNull("last")) -1 else v.optInt("last")
@@ -219,8 +230,12 @@ private fun GameView.tbDrawDots(c: Canvas, br: RectF, v: JSONObject) {
         val y2 = if (flat) y1 else py(r + 1)
         val o = lines.optInt(i)
         if (o != 0) {
-            if (i == last) tbLine(c, x1, y1, x2, y2, 11f * u, al(hi, 0.6f))
-            tbLine(c, x1, y1, x2, y2, 6f * u, tbSeatColor(o - 1))
+            // a new line grows out from its middle
+            val k = tbFx(i, FX_LINE)?.second ?: 1f
+            val mx = (x1 + x2) / 2f
+            val my = (y1 + y2) / 2f
+            if (i == last) tbLine(c, mx + (x1 - mx) * k, my + (y1 - my) * k, mx + (x2 - mx) * k, my + (y2 - my) * k, 11f * u, al(hi, 0.6f))
+            tbLine(c, mx + (x1 - mx) * k, my + (y1 - my) * k, mx + (x2 - mx) * k, my + (y2 - my) * k, 6f * u, tbSeatColor(o - 1))
         } else {
             tbLine(c, x1, y1, x2, y2, 3f * u, idle)
             if (mine) {
@@ -232,6 +247,18 @@ private fun GameView.tbDrawDots(c: Canvas, br: RectF, v: JSONObject) {
         }
     }
     for (r in 0 until n) for (col in 0 until n) circle(c, px(col), py(r), 6f * u, board[1])
+    for (b in 0 until (n - 1) * (n - 1)) tbFx(b, FX_BOX)?.let { tbBurst(c, px(b % (n - 1)) + cell / 2f, py(b / (n - 1)) + cell / 2f, cell * 0.55f, tbSeatColor(boxes.optInt(b) - 1), it.second, b) }
+    tbl.hint?.let { a ->
+        if (a.optString("t") == "line") {
+            val i = a.optInt("i")
+            val flat = i < h
+            val r = if (flat) i / (n - 1) else (i - h) / n
+            val col = if (flat) i % (n - 1) else (i - h) % n
+            val x2 = if (flat) px(col + 1) else px(col)
+            val y2 = if (flat) py(r) else py(r + 1)
+            tbLine(c, px(col), py(r), x2, y2, 8f * u, al(0xFFFFD54F.toInt(), 0.55f + 0.45f * sin(t / 140f)))
+        }
+    }
 }
 
 private val MEM_EMOJI = listOf(
@@ -260,6 +287,11 @@ private fun GameView.tbDrawMemory(c: Canvas, br: RectF, v: JSONObject) {
         val r = RectF(x + gap, y + gap, x + cell - gap, y + cell - gap)
         val face = cards.optInt(i, -1)
         val own = owner.optInt(i)
+        val flip = tbFx(i, FX_FLIP)?.second
+        if (flip != null) {
+            c.save()
+            c.scale(0.12f + 0.88f * flip, 1f, r.centerX(), r.centerY())
+        }
         if (face < 0) {
             fillRR(c, r, cell * 0.14f, back[0])
             strokeRR(c, r, cell * 0.14f, back[1], 2f * u)
@@ -275,8 +307,14 @@ private fun GameView.tbDrawMemory(c: Canvas, br: RectF, v: JSONObject) {
             if (own != 0 && v.optInt("seats") > 1) strokeRR(c, r, cell * 0.14f, tbSeatColor(own - 1), 3f * u)
             if (i in missed) strokeRR(c, r, cell * 0.14f, hi, 3f * u)
         }
+        if (flip != null) c.restore()
         // a card from the last miss may be picked again
         if (canFlip && own == 0 && (face < 0 || i in missed)) addHit(r) { tbAct(gJo("t" to "flip", "i" to i)) }
+    }
+    for (i in 0 until n * n) tbFx(i, FX_MATCH)?.let { tbBurst(c, br.left + (i % n + 0.5f) * cell, br.top + (i / n + 0.5f) * cell, cell * 0.55f, hi, it.second, i) }
+    tbl.hint?.let { a ->
+        val i = a.optInt("i", -1)
+        if (a.optString("t") == "flip" && i >= 0) tbHintRing(c, br.left + (i % n + 0.5f) * cell, br.top + (i / n + 0.5f) * cell, cell * 0.42f)
     }
 }
 
@@ -304,6 +342,14 @@ private fun GameView.tbDrawCheckers(c: Canvas, br: RectF, v: JSONObject) {
     if (!mine || moves.none { it[0] == tb.pickIdx }) tb.pickIdx = -1
     val last = tbInts(v.optJSONArray("last"))
     val pulse = 0.5f + 0.5f * sin(t / 200f)
+    // screen centre of a board square (seat 1 sees the board turned round)
+    fun cx(i: Int) = br.left + ((if (flip) n - 1 - i % n else i % n) + 0.5f) * cell
+    fun cy(i: Int) = br.top + ((if (flip) n - 1 - i / n else i / n) + 0.5f) * cell
+    fun piece(p: Int, x: Float, y: Float, size: Float) {
+        tbStone(c, x, y, cell * 0.39f * size, tbPieceColor(if (p <= 2) 0 else 1))
+        circle(c, x, y, cell * 0.22f * size, al(Color.WHITE, 0.16f))
+        if (p == 2 || p == 4) textC(c, "♛", x, y, cell * 0.46f * size, 0xFFFFD54F.toInt(), true)
+    }
     for (i in 0 until n * n) {
         val row = i / n
         val col = i % n
@@ -317,10 +363,8 @@ private fun GameView.tbDrawCheckers(c: Canvas, br: RectF, v: JSONObject) {
         val x = r.centerX()
         val y = r.centerY()
         if (p != 0) {
-            val seat = if (p <= 2) 0 else 1
-            tbStone(c, x, y, cell * 0.39f, tbPieceColor(seat))
-            circle(c, x, y, cell * 0.22f, al(Color.WHITE, 0.16f))
-            if (p == 2 || p == 4) textC(c, "♛", x, y, cell * 0.46f, 0xFFFFD54F.toInt(), true)
+            // a moving piece is drawn after all squares, so nothing covers it
+            if (tbFx(i, FX_SLIDE) == null) piece(p, x, y, tbFx(i, FX_BORN)?.second?.let { fxDrop(it) } ?: 1f)
             if (mine && moves.any { it[0] == i }) {
                 circle(c, x, y + cell * 0.41f, cell * 0.06f, al(hi, 0.6f + 0.4f * pulse))
                 addHit(r) { tb.pickIdx = i }
@@ -332,6 +376,24 @@ private fun GameView.tbDrawCheckers(c: Canvas, br: RectF, v: JSONObject) {
         }
     }
     strokeRR(c, br, 3f * u, theme2[1], 3f * u)
+    for (f in tb.fx.toList()) {
+        if (f.cell >= n * n) continue
+        if (f.kind == FX_GONE) tbFx(f.cell, FX_GONE)?.let {
+            piece(f.piece, cx(f.cell), cy(f.cell), 1f - it.second)
+            tbBurst(c, cx(f.cell), cy(f.cell), cell * 0.75f, tbPieceColor(if (f.piece <= 2) 0 else 1), it.second, f.cell)
+        }
+        if (f.kind == FX_SLIDE) tbFx(f.cell, FX_SLIDE)?.let {
+            val k = it.second * it.second * (3f - 2f * it.second)
+            val lift = sin(k * Math.PI.toFloat()) * cell * 0.45f
+            piece(board.optInt(f.cell), cx(f.from) + (cx(f.cell) - cx(f.from)) * k, cy(f.from) + (cy(f.cell) - cy(f.from)) * k - lift, 1f + lift / cell * 0.3f)
+        }
+    }
+    tb.hint?.let { a ->
+        if (a.optString("t") == "move") {
+            tbHintRing(c, cx(a.optInt("from")), cy(a.optInt("from")), cell * 0.44f)
+            tbHintRing(c, cx(a.optInt("to")), cy(a.optInt("to")), cell * 0.3f)
+        }
+    }
 }
 
 const val SOW_STEP_MS = 130L
@@ -381,6 +443,10 @@ private fun GameView.tbDrawMancala(c: Canvas, br: RectF, v: JSONObject) {
         val count = pits.getOrElse(index) { 0 }
         seeds(x, y, rad, count)
         textC(c, "$count", x, y, rad * 0.62f, Color.WHITE, true)
+        if (index == hot) tbBurst(c, x, y, rad * 0.55f, hi, ((t - tb.sowAt) % SOW_STEP_MS).toFloat() / SOW_STEP_MS, index)
+        tbFx(index, FX_GONE)?.let { tbBurst(c, x, y, rad * 1.3f, 0xFFFF7043.toInt(), it.second, index) }
+        val h = tb.hint
+        if (h != null && h.optString("t") == "sow" && index == me * (m + 1) + h.optInt("pit")) tbHintRing(c, x, y, rad * 1.05f)
     }
     val rad = min(rowH * 0.44f, colW * 0.42f)
     val mine = tbMyTurn() && !animating
@@ -407,7 +473,7 @@ private fun GameView.tbDrawMancala(c: Canvas, br: RectF, v: JSONObject) {
     }
 }
 
-/** Turn timer bar, undo / swap buttons and a status line. */
+/** Turn timer bar, undo / swap / hint buttons and a status line. */
 private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
     val th = theme
     val tb = tbl
@@ -427,14 +493,17 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
         if (peek > 0 && t - tb.turnAt > peek * 1000L) tbAct(gJo("t" to "hide"))
         buttons.add("▶  Start now" to gJo("t" to "hide"))
     }
-    if (tb.game == "memory" && v.optInt("seats") == 1 && !tb.over) textC(c, "Tries: ${v.optInt("moves")}", w / 2f, y + 36f * u, 14f * u, th.text, true)
+    if (!tb.room && !tb.spectator && !tb.over && tbMyTurn() && !v.optBoolean("study")) {
+        val costs = !tb.pass && !tb.hinted && v.optInt("seats") > 1
+        buttons.add((if (costs) "💡 Hint (win 1🎲)" else "💡 Hint") to gJo("t" to "hint"))
+    }
     if (v.optBoolean("can_swap") && tbMyTurn()) buttons.add("⇄ Take black" to gJo("t" to "swap"))
     if (v.optBoolean("can_undo") && tbMyTurn()) buttons.add("↶ Undo" to gJo("t" to "undo"))
     if (buttons.isNotEmpty()) {
         val bw = (w - 32f * u - 8f * u * (buttons.size - 1)) / buttons.size
         for ((i, b) in buttons.withIndex()) {
             val r = RectF(16f * u + i * (bw + 8f * u), y, 16f * u + i * (bw + 8f * u) + bw, y + 42f * u)
-            button(c, r, b.first, th.surfaceBg, th.text, true, 14f * u) { tbAct(b.second) }
+            button(c, r, b.first, th.surfaceBg, th.text, true, fit(b.first, 14f * u, bw - 10f * u, true)) { if (b.second.optString("t") == "hint") tbHint() else tbAct(b.second) }
             strokeRR(c, r, r.height() / 2.6f, th.surfaceBorder, 1.2f * u)
         }
         y += 50f * u
@@ -446,8 +515,27 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
         tb.turn >= 0 -> tbName(tb.turn) + " is thinking…"
         else -> ""
     }
-    textC(c, line, w / 2f, y + 14f * u, 13f * u, th.muted)
+    val tries = if (tb.game == "memory" && v.optInt("seats") == 1 && !tb.over) "Tries: ${v.optInt("moves")}  ·  " else ""
+    textC(c, tries + line, w / 2f, y + 14f * u, 13f * u, th.muted)
+}
+
+/** Offline matches only. Asks Rust for the expert move and marks it; the Rust side lowers the reward. */
+private fun GameView.tbHint() {
+    val tb = tbl
+    if (tb.room || tb.over || !tbMyTurn()) return
+    val seat = tbViewSeat()
+    val a = tbCall("tb_hint", "slot" to tb.slot, "seat" to seat, "vseat" to seat).optJSONObject("a")
+    if (a == null) {
+        tbToast("No hint right now")
+        return
+    }
+    tb.hint = a
+    tb.hinted = true
+    if (a.optString("t") == "swap") tbToast("Hint: take black")
 }
 
 /** Seconds per turn of the running local match (0 = no limit). */
-fun GameView.tbTimerLimit(): Int = if (tbl.game in TB_GRID && !tbl.room && tbl.view?.optBoolean("study") != true && (tbl.view?.optInt("seats") ?: 2) > 1) tbCfg(tbl.game).timer else 0
+fun GameView.tbTimerLimit(): Int {
+    if (tbl.game !in TB_GRID || tbl.view?.optBoolean("study") == true || (tbl.view?.optInt("seats") ?: 2) <= 1) return 0
+    return if (tbl.room) room.liveTimer else tbCfg(tbl.game).timer
+}

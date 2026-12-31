@@ -139,6 +139,9 @@ class TableUi {
     var sowStart: List<Int>? = null
     var sowOps: JSONArray? = null
     var sowAt = 0L
+    val fx = ArrayList<TFx>()
+    var hint: JSONObject? = null
+    var hinted = false
     var dt = 16L
     var rollAt = 0L
     var shieldMode = false
@@ -400,6 +403,9 @@ fun GameView.tbReset() {
     tb.turnSeat = -1
     tb.sowStart = null
     tb.sowOps = null
+    tb.fx.clear()
+    tb.hint = null
+    tb.hinted = false
 }
 
 fun GameView.tbStart() {
@@ -478,7 +484,12 @@ fun GameView.tbApply(r: JSONObject): Boolean {
         return false
     }
     val v = r.optJSONObject("view")
-    if (v != null) tb.view = v
+    if (v != null) {
+        tbFxDiff(tb.view, v)
+        tb.view = v
+    }
+    tb.hint = null
+    tb.turnAt = t
     tb.turn = if (r.isNull("turn")) -1 else r.optInt("turn", -1)
     tb.winner = if (r.isNull("winner")) -1 else r.optInt("winner", -1)
     tbEvents(r.optJSONArray("ev"))
@@ -717,6 +728,7 @@ fun GameView.tbEvents(ev: JSONArray?) {
                     tb.sowOps = e.optJSONArray("ops")
                     tb.sowAt = t
                     if (reduced) tb.sowOps = null
+                    tb.sowOps?.let { tbFxSow(it) }
                     tb.lastEnd = max(tb.lastEnd, t + (tb.sowOps?.length() ?: 0) * SOW_STEP_MS)
                     sfx.play("tb_move", 5, 0)
                 }
@@ -778,6 +790,7 @@ fun GameView.tableRoomStartHost(game: String, cfg: JSONObject, mySeat: Int) {
         val l = ArrayList<String>()
         if (a != null) for (i in 0 until a.length()) l.add(a.optString(i))
         tb.rules = l
+        tb.turnAt = t
     } else tbToast(r.optString("err", "Could not start"))
     tb.screen = "play"
     ui = "table"
@@ -800,13 +813,16 @@ fun GameView.tableRoomStartClient(game: String, mySeat: Int, firstView: JSONObje
     if (rules != null) for (i in 0 until rules.length()) l.add(rules.optString(i))
     tb.rules = l
     tb.screen = "play"
+    tb.turnAt = t
     ui = "table"
     if (firstView.optBoolean("over")) tbFinish()
 }
 
 fun GameView.tableRoomApplyView(view: JSONObject, events: JSONArray?) {
     val tb = tbl
+    tbFxDiff(tb.view, view)
     tb.view = view
+    tb.turnAt = t
     tb.turn = if (view.isNull("turn")) -1 else view.optInt("turn", -1)
     tb.winner = if (view.isNull("winner")) -1 else view.optInt("winner", -1)
     tbEvents(events)

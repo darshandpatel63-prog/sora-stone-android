@@ -241,3 +241,8 @@ Plan અને કેટલું બન્યું છે તે: `docs/COMBAT
 - Room માં match draw થાય તો દરેકની stake પાછી મળે.
 - બાકી: Sudoku, Word-search, Tier 2–4. Memory નો "Race" room mode પણ બાકી છે.
 - ફોન પર test થયું નથી.
+
+### Effects, hint and room options
+- **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.
+- **Hint**: offline matches only (never in a Friends room; `tb_hint` also refuses the room slot). It marks the expert move; a hinted win pays 1 like an undo.
+- **Friends room**: the host picks board size (mancala: seeds) and a 10/20/30 s turn timer. The host phone enforces it; on timeout the easy bot makes that move. Every move restarts the timer.

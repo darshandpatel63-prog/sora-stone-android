@@ -274,3 +274,26 @@ fn game_wallets_are_funded_by_ads_exchanged_and_spent() {
     assert_eq!(o["profile"]["coins"], 130);
     assert_eq!(o["profile"]["gameCoins"]["runner"], 240);
 }
+
+#[test]
+fn hint_is_offline_only_and_never_moves_the_pieces() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    for g in ["gomoku", "dots", "memory", "checkers", "mancala"] {
+        for slot in ["local", "room"] {
+            let cfg = json!({"seats": 2, "seed": 7});
+            let new = call(
+                &mut s,
+                "tb_new",
+                json!({"slot": slot, "game": g, "cfg": cfg}),
+            );
+            assert_eq!(new["tb"]["ok"], true, "{g}");
+            let h = call(&mut s, "tb_hint", json!({"slot": slot, "seat": 0}));
+            assert_eq!(h["tb"]["ok"], slot == "local", "{g} {slot}");
+            let after = call(&mut s, "tb_view", json!({"slot": slot}));
+            assert_eq!(after["tb"]["view"], new["tb"]["view"], "{g}");
+            // only the seat to move may ask
+            let other = call(&mut s, "tb_hint", json!({"slot": slot, "seat": 1}));
+            assert_eq!(other["tb"]["ok"], false, "{g}");
+        }
+    }
+}

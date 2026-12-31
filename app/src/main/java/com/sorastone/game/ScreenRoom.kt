@@ -110,6 +110,9 @@ class RoomUi {
     var bgScore = 0L
     var bgOver = false
     var lastTableTick = 0L
+    var tbTimer = 0 // host choice: seconds per turn in board games (0 = off)
+    var liveTimer = 0 // timer of the running room match, same on every phone
+    val tbSize = HashMap<String, Int>() // host choice: board size (mancala: seeds)
     var spectator = false
     var watch = false
     var watchId = -1
@@ -739,7 +742,7 @@ fun GameView.drawRoom(c: Canvas) {
         "host" -> {
             rHeader(c, tr("🏠  Create a room", "🏠  રૂમ બનાવો"))
             val hvp = RectF(0f, 66f * u, w, h)
-            val estH = (if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f) + (ROOM_GAMES.size - 13) * 46f
+            val estH = (if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f) + (ROOM_GAMES.size - 13) * 46f + (if (r.game in TB_GRID) 130f else 0f)
             beginScroll(c, "roomhost", hvp, hvp.top + estH * u)
             var y = 84f * u
             textL(c, tr("GAME", "ગેમ"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
@@ -756,6 +759,24 @@ fun GameView.drawRoom(c: Canvas) {
                 val mw = (bw - (modes.size - 1) * 8f * u) / modes.size
                 for ((i, mo) in modes.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (mw + 8f * u), y, cx - bw / 2f + i * (mw + 8f * u) + mw, y + 40f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first }
                 y += 52f * u
+                if (r.game in TB_GRID) {
+                    fun row(title: String, opts: List<Pair<Int, String>>, sel: Int, pick: (Int) -> Unit) {
+                        textL(c, title, 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
+                        val ow = (bw - (opts.size - 1) * 8f * u) / opts.size
+                        for ((i, o) in opts.withIndex()) rChip(c, RectF(cx - bw / 2f + i * (ow + 8f * u), y, cx - bw / 2f + i * (ow + 8f * u) + ow, y + 38f * u), o.second, sel == o.first) { pick(o.first) }
+                        y += 50f * u
+                    }
+                    val g = r.game
+                    val sizes = when (g) {
+                        "gomoku" -> listOf(9, 13, 15).map { it to "${it}×$it" }
+                        "dots" -> (4..7).map { it to "${it}×$it" }
+                        "memory" -> listOf(4, 6, 8).map { it to "${it}×$it" }
+                        "mancala" -> (3..6).map { it to "$it" }
+                        else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
+                    }
+                    if (sizes.isNotEmpty()) row(if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
+                    row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
+                }
             } else if (r.game == "combat") {
                 textL(c, tr("MODE  ·  2 to 8 players", "મોડ  ·  2 થી 8 ખેલાડી"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
                 for ((i, mo) in listOf("tdm" to "⚔ Friends vs friends (teams)", "coop" to "🤝 All friends vs bots", "ffa" to "🔥 Free for all").withIndex()) rChip(c, RectF(cx - bw / 2f, y + i * 44f * u, cx + bw / 2f, y + i * 44f * u + 38f * u), mo.second, r.aeroMode == mo.first) { r.aeroMode = mo.first; if (mo.first == "coop") r.combatBots = true }
@@ -1410,12 +1431,25 @@ private fun GameView.roomStartTable() {
     val ids = r.players.filter { it.connected }.map { it.id }.take(tableSeatMax(r.game))
     if (ids.size < 2) { notice = tr("Need at least 2 players", "ઓછામાં ઓછા 2 ખેલાડી જોઈએ"); noticeAt = t; return }
     val cfg = JSONObject().put("seats", ids.size).put("mode", r.aeroMode).put("seed", (System.nanoTime() and 0x7fffffffL).toInt())
+    if (r.game in TB_GRID) {
+        cfg.put("timer", r.tbTimer)
+        val opts = JSONObject()
+        if (r.game == "mancala") opts.put("seeds", roomTableSize(r.game, r.aeroMode))
+        else if (r.game != "checkers") opts.put("size", roomTableSize(r.game, r.aeroMode))
+        if (r.game == "checkers") opts.put("forced", true)
+        cfg.put("opts", opts)
+    }
     val arr = org.json.JSONArray(); for (i in ids) arr.put(i)
     hub.start(JSONObject().put("seat_ids", arr).put("cfg", cfg))
 }
 
+/** The host's board size (mancala: seeds per pit), or the game's default. */
+private fun GameView.roomTableSize(g: String, mode: String): Int =
+    room.tbSize[g] ?: if (g == "mancala") (if (mode == "pallanguzhi") 5 else 4) else tbDefaultSize(g)
+
 private fun GameView.roomTableOnStart(m: JSONObject) {
     val r = room
+    r.liveTimer = m.optJSONObject("cfg")?.optInt("timer", 0) ?: 0
     r.startEp = m.optInt("ep", r.startEp)
     r.game = m.optString("game", r.game)
     r.state = "playing"; r.remMs = m.optLong("remMs"); r.remAt = SystemClock.uptimeMillis()
@@ -1454,7 +1488,7 @@ fun GameView.roomTableSendAct(a: JSONObject) {
     room.client?.send(JSONObject().put("t", "tact").put("a", a))
 }
 
-/** Host only: a seat whose phone left is played by the AI, so the match never freezes. */
+/** Host only: a seat whose phone left, or whose turn time ran out, is played by the AI. */
 private fun GameView.roomTableTick() {
     val r = room
     val hub = r.hub ?: return
@@ -1462,8 +1496,12 @@ private fun GameView.roomTableTick() {
     if (t - r.lastTableTick < 900L) return
     r.lastTableTick = t
     val id = r.seatIds.getOrNull(tbl.turn) ?: return
-    if (id == 0 || hub.isConnected(id)) return
-    val res = tbCall("tb_ai", "slot" to "room", "level" to 2, "vseat" to tbl.mySeat)
+    val gone = id != 0 && !hub.isConnected(id)
+    val limit = tbTimerLimit()
+    val late = limit > 0 && t - tbl.turnAt > limit * 1000L
+    if (!gone && !late) return
+    if (!gone && id == 0) tbToast("Time up — moved for you")
+    val res = tbCall("tb_ai", "slot" to "room", "level" to if (gone) 2 else 1, "vseat" to tbl.mySeat)
     if (tbApply(res)) roomTableChanged(res.optJSONArray("ev"))
 }
 

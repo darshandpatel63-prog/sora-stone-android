@@ -283,7 +283,11 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         strokeRR(c, card, 22f * u, th.accent, 2f * u)
         val wn = tb.winner
         val mine = if (tb.pass) true else wn == tbViewSeat() && !tb.spectator
-        textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u, th.text)
+        val age = t - max(tb.overAt + 700L, tb.lastEnd + 300L)
+        val party = mine && wn >= 0 && !v.optBoolean("draw")
+        // the trophy pops in for a winner
+        val pop = if (party && !reduced && age < 600L) sin(age / 600f * 3.1416f) * 0.6f + age / 600f else 1f
+        textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u * pop.coerceAtLeast(0.1f), th.text)
         val title = if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u
@@ -310,6 +314,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
                 tbStart()
             }
         }
+        if (party) tbCelebrate(c, age)
         return
     }
     // leave confirm
