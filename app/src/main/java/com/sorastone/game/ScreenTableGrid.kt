@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -28,12 +28,13 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "mancala" -> listOf("kalah" to "Kalah", "pallanguzhi" to "Pallanguzhi")
     "sudoku" -> listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard", "expert" to "Expert")
     "wordsearch" -> listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard")
+    "carrom" -> listOf("classic" to "Classic", "freestyle" to "Freestyle", "practice" to "Practice")
     else -> emptyList()
 }
 
 fun tbDefaultMode(g: String): String = if (g == "isto") "ashta" else tbGridModes(g).firstOrNull()?.first ?: "classic"
 
-fun tbDefaultSize(g: String): Int = when (g) { "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
+fun tbDefaultSize(g: String): Int = when (g) { "carrom" -> 1; "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
 
 /** Size / option chips of the menu; returns the y below them. */
 fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
@@ -66,6 +67,13 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         y = tbSection(c, y, "Seeds in each pit")
         y = tbChips(c, y, listOf("3", "4", "5", "6"), (cf.seeds - 3).coerceIn(0, 3)) { cf.seeds = it + 3 }
     }
+    if (g == "carrom" && cf.mode == "classic") {
+        y = tbSection(c, y, "Match")
+        val goals = listOf(1 to 0, 3 to 0, 5 to 0, 1 to 25)
+        y = tbChips(c, y, listOf("1 board", "3 boards", "5 boards", "25 pts"), max(0, goals.indexOf(cf.boards to cf.points))) { cf.boards = goals[it].first; cf.points = goals[it].second }
+        y = tbToggle(c, y, "Queen needs a cover", cf.queen) { cf.queen = !cf.queen }
+    }
+    if (g == "carrom") y = tbToggle(c, y, "Long aim guide", cf.guide) { cf.guide = !cf.guide }
     y = tbSection(c, y, "Turn timer")
     val secs = listOf(0, 10, 20, 30)
     y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
@@ -75,6 +83,12 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
     if (g == "mancala") op.put("seeds", cf.seeds)
+    if (g == "carrom") {
+        op.put("boards", cf.boards)
+        op.put("points", cf.points)
+        op.put("queen", cf.queen)
+        op.put("guide", cf.guide)
+    }
     if (g == "sudoku") {
         op.put("size", cf.size)
         op.put("limit", cf.limit)
@@ -121,6 +135,10 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "checkers" -> "⚫ ${tbAi(v.optJSONArray("counts"), seat, 0)} left"
     "sudoku" -> "✔ ${tbAi(v.optJSONArray("filled"), seat, 0)}/${v.optInt("total")}" + (if (tbAb(v.optJSONArray("out"), seat)) " · out" else "")
     "wordsearch" -> "✔ ${tbAi(v.optJSONArray("filled"), seat, 0)}/${v.optInt("total")}" + (if (tbAb(v.optJSONArray("out"), seat)) " · out" else "")
+    "carrom" -> if (v.optString("mode") == "classic") {
+        val side = seat % 2
+        (if (side == 0) "⚪" else "⚫") + " ${tbAi(v.optJSONArray("left"), side, 0)} left" + (if (v.optInt("need") > 1 && v.optInt("target") == 0) " · 🏆${tbAi(v.optJSONArray("boards"), side, 0)}" else "")
+    } else "${tbAi(v.optJSONArray("points"), seat, 0)} pts"
     "mancala" -> "🌰 ${tbAi(v.optJSONArray("pits"), v.optInt("m") + seat * (v.optInt("m") + 1), 0)}"
     else -> ""
 }
@@ -138,7 +156,7 @@ private fun mix(a: Int, b: Int, f: Float): Int = Color.rgb(
     (Color.blue(a) * (1f - f) + Color.blue(b) * f).toInt(),
 )
 
-private fun GameView.tbStone(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+fun GameView.tbStone(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
     circle(c, x + r * 0.1f, y + r * 0.16f, r, Color.argb(80, 0, 0, 0))
     circle(c, x, y, r, mix(color, Color.BLACK, 0.3f))
     circle(c, x - r * 0.05f, y - r * 0.06f, r * 0.9f, color)
@@ -149,6 +167,10 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     val v = tbl.view ?: return
     if (tbl.game == "sudoku") {
         tbDrawSudoku(c, top, v)
+        return
+    }
+    if (tbl.game == "carrom") {
+        tbDrawCarrom(c, top, v)
         return
     }
     if (tbl.game == "wordsearch") {
@@ -547,7 +569,7 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
 }
 
 /** Offline matches only. Asks Rust for the expert move and marks it; the Rust side lowers the reward. */
-private fun GameView.tbHint() {
+fun GameView.tbHint() {
     val tb = tbl
     if (tb.room || tb.over || !tbMyTurn()) return
     val seat = tbViewSeat()

@@ -725,6 +725,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (dragMode == 0 && ui == "runner" && !overlayBlocking() && runnerDown(e.x, e.y)) dragMode = 11
                 if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
+                if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && carromDown(e.x, e.y)) dragMode = 12
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -739,6 +740,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     9 -> bottleMove(e.x, e.y)
                     10 -> gravMove(e.x, e.y)
                     11 -> runnerMove(e.x, e.y)
+                    12 -> carromMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -771,6 +773,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     9 -> bottleUp(e.x, e.y)
                     10 -> gravUp(e.x, e.y)
                     11 -> runnerUp()
+                    12 -> carromUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -781,7 +784,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel()
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel(); carromCancel()
                 invalidate()
             }
         }

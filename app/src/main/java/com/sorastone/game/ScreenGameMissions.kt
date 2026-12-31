@@ -10,7 +10,7 @@ import kotlin.math.min
 
 private val GM_ICON = mapOf(
     "2048" to "🔢", "nm" to "🧩", "chess" to "♟", "aero" to "🐦", "ludo" to "🎲",
-    "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "bottle" to "🍼", "gravity" to "🌀", "runner" to "🏃", "combat" to "⚔", "wordsearch" to "🔤", "sudoku" to "🔢", "mancala" to "🟤", "checkers" to "⚫", "memory" to "🧠", "dots" to "🔲", "gomoku" to "⭕"
+    "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "bottle" to "🍼", "gravity" to "🌀", "runner" to "🏃", "combat" to "⚔", "carrom" to "🎯", "wordsearch" to "🔤", "sudoku" to "🔢", "mancala" to "🟤", "checkers" to "⚫", "memory" to "🧠", "dots" to "🔲", "gomoku" to "⭕"
 )
 
 private fun GameView.gmView(): JSONObject? = game.state.optJSONObject("x")?.optJSONObject("gm")

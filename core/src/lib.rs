@@ -22,6 +22,7 @@ pub mod pieces;
 pub mod profile;
 pub mod rng;
 pub mod session;
+pub mod sim;
 pub mod wallet;
 
 pub use session::Session;

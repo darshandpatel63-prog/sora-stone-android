@@ -248,6 +248,11 @@ Plan અને કેટલું બન્યું છે તે: `docs/COMBAT
 ### Word Search
 Gujarati or English, four themes, 8×8 to 14×14; easy (across, down), medium (+ diagonals), hard (all 8). A cell holds one akshara, so ક્ષ or દ્રા stay together. Solo or a Friends race. Word lists are in `core/src/games/table/wordsearch.rs`.
 
+## 🎯 Physics games (Tier 2)
+- **Engine** (`core/src/sim/`): discs with friction, walls, pockets and a fixed 240 Hz step.
+- **Carrom** (`core/src/games/table/carrom.rs`, `ScreenTableCarrom.kt`): classic singles and doubles, freestyle, solo practice; queen cover, striker foul, 1/3/5 boards or 25 points; 3 bot levels. The referee phone computes each flick and sends its positions, so all phones show the same shot. Doubles rooms return stakes.
+- Next: Air Hockey on the same engine.
+
 ### Effects, hint and room options
 - **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.
 - **Hint**: offline matches only (never in a Friends room; `tb_hint` also refuses the room slot). It marks the expert move; a hinted win pays 1 like an undo.

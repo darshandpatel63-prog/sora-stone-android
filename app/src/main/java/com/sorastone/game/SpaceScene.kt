@@ -661,6 +661,20 @@ object SpaceScene {
                     d.add("box", trs(gx * 3f, 0.3f + bob, gz * 3f, 0f, 0f, 0f, 2.6f, 0.6f, 2.6f), if (found) 0xFFCA28 else 0x2E7D6B, emis = if (found) 0.45f else 0.15f)
                 }
             }
+            "carrom" -> {
+                d.add("box", trs(0f, 0.2f, 0f, 0f, 0f, 0f, 26f, 0.4f, 26f), 0xD9B077)
+                for (sx in -1..1 step 2) {
+                    d.add("box", trs(sx * 13.6f, 0.7f, 0f, 0f, 0f, 0f, 1.6f, 1.4f, 28.8f), 0x4E2F1B)
+                    d.add("box", trs(0f, 0.7f, sx * 13.6f, 0f, 0f, 0f, 25.6f, 1.4f, 1.6f), 0x4E2F1B)
+                    for (sz in -1..1 step 2) d.add("disc", trs(sx * 11.4f, 0.45f, sz * 11.4f, 0f, 0f, 0f, 1.4f, 1f, 1.4f), 0x140C08)
+                }
+                for (i in 0 until 12) {
+                    val a = i * 0.524f + timeSec * 0.2f
+                    val far = if (i % 2 == 0) 3.4f else 6f
+                    d.add("disc", trs(cos(a) * far, 0.55f, sin(a) * far, 0f, 0f, 0f, 1.3f, 1f, 1.3f), if (i % 3 == 0) 0xF4EBDA else 0x26211E, emis = 0.15f)
+                }
+                d.add("disc", trs(0f, 0.6f, 0f, 0f, 0f, 0f, 1.5f, 1f, 1.5f), 0xD32F2F, emis = 0.4f)
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

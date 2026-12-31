@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod carrom;
 pub mod checkers;
 pub mod dots;
 pub mod gomoku;
@@ -97,6 +98,7 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "mancala" => Ok(Box::new(mancala::Mancala::new(cfg)?)),
         "sudoku" => Ok(Box::new(sudoku::Sudoku::new(cfg)?)),
         "wordsearch" => Ok(Box::new(wordsearch::WordSearch::new(cfg)?)),
+        "carrom" => Ok(Box::new(carrom::Carrom::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
@@ -115,11 +117,12 @@ pub const GAMES: &[&str] = &[
     "mancala",
     "sudoku",
     "wordsearch",
+    "carrom",
 ];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 11] = [
+const CAT_NAMES: [[&str; 3]; 12] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
@@ -131,6 +134,7 @@ const CAT_NAMES: [[&str; 3]; 11] = [
     ["Seeds", "Boards", "Highlights"],
     ["Digits", "Boards", "Highlights"],
     ["Letters", "Boards", "Highlights"],
+    ["Strikers", "Boards", "Coins"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

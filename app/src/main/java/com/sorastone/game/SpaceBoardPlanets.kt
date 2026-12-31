@@ -143,5 +143,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Easy reads across and down only.", "Hard also runs backwards."),
             listOf("Easy માં શબ્દ ફક્ત આડા અને ઊભા.", "Hard માં ઊલટા પણ."),
         ),
+        board(
+            "carrom", "Carrom", "કેરમ", "Flick the striker, pot your coins", "સ્ટ્રાઇકર મારો, તમારી કૂકરી પાડો",
+            "🎯", 0xC98B4E, 0xFFDDB0, -12f, 336f, 30f, 0x1E120A, 0x7B4A26, 0x5A3620,
+            listOf(
+                "Flick the striker to drop your coins into the corner pockets.",
+                "Pot your own coin and you shoot again.",
+                "The queen is worth 3 and must be covered by your coin.",
+                "Singles, doubles, freestyle or solo practice.",
+            ),
+            listOf(
+                "સ્ટ્રાઇકર મારીને તમારી કૂકરી ખૂણાના ખાનામાં પાડો.",
+                "પોતાની કૂકરી પડે તો ફરી વારો.",
+                "રાણીના 3 પોઇન્ટ; પોતાની કૂકરીથી cover કરવી પડે.",
+                "Singles, doubles, freestyle કે એકલા practice.",
+            ),
+            listOf("Slide the striker along the line.", "Pull back anywhere on the board to aim, then let go."),
+            listOf("સ્ટ્રાઇકરને લીટી પર સરકાવો.", "બોર્ડ પર પાછળ ખેંચીને નિશાન લો, પછી છોડો."),
+        ),
     )
 }
