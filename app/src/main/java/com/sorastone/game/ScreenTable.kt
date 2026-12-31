@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -25,7 +25,8 @@ val TB_DESC = mapOf(
     "uno" to "Match colours and numbers · last card!",
     "gomoku" to "Gomoku · line up five stones",
     "dots" to "Draw lines, claim the most boxes",
-    "memory" to "Find the pairs · solo or with friends"
+    "memory" to "Find the pairs · solo or with friends",
+    "checkers" to "Draughts · jump and crown kings"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -38,6 +39,8 @@ class TCfg(game: String) {
     var undo = false
     var handicap = 0
     var peek = 3
+    var forced = true
+    var flying = false
     var level = 2
     var pass = false
     var finish = "exact"
@@ -985,6 +988,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "checkers" -> listOf("Pieces", "Boards", "Highlights")
     "memory" -> listOf("Card backs", "Tables", "Highlights")
     "dots" -> listOf("Markers", "Boards", "Highlights")
     "gomoku" -> listOf("Stones", "Boards", "Highlights")

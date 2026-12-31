@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -24,6 +24,7 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "gomoku" -> listOf("free" to "Free", "renju" to "Renju-lite", "swap" to "Swap")
     "dots" -> listOf("classic" to "Classic")
     "memory" -> listOf("emoji" to "Emoji", "shapes" to "Shapes", "numbers" to "Numbers")
+    "checkers" -> listOf("american" to "American 8×8", "international" to "Intl 10×10")
     else -> emptyList()
 }
 
@@ -52,14 +53,23 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         val peeks = listOf(0, 3, 5, 10)
         y = tbChips(c, y, listOf("None", "3 s", "5 s", "10 s"), max(0, peeks.indexOf(cf.peek))) { cf.peek = peeks[it] }
     }
+    if (g == "checkers") {
+        y = tbToggle(c, y, "Forced capture", cf.forced) { cf.forced = !cf.forced }
+        if (cf.mode == "american") y = tbToggle(c, y, "Flying kings", cf.flying) { cf.flying = !cf.flying }
+    }
     y = tbSection(c, y, "Turn timer")
     val secs = listOf(0, 10, 20, 30)
     y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
-    if (g == "gomoku") y = tbToggle(c, y, "Allow undo (a win then pays only 1 🎲)", cf.undo) { cf.undo = !cf.undo }
+    if (g == "gomoku" || g == "checkers") y = tbToggle(c, y, "Allow undo (a win then pays only 1 🎲)", cf.undo) { cf.undo = !cf.undo }
     return y
 }
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
+    if (g == "checkers") {
+        op.put("forced", cf.forced)
+        op.put("flying", cf.flying)
+        op.put("undo", cf.undo)
+    }
     if (g == "memory") {
         op.put("size", cf.size)
         op.put("peek", cf.peek)
@@ -77,6 +87,7 @@ fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
 fun GameView.tbGridSeatColor(seat: Int): Int {
     val v = tbl.view
     if (tbl.game == "gomoku") return tbStoneColor(tbAi(v?.optJSONArray("colour"), seat, seat + 1))
+    if (tbl.game == "checkers") return tbPieceColor(seat)
     return TB_SEAT6[seat.coerceIn(0, 5)]
 }
 
@@ -84,6 +95,7 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "gomoku" -> if (tbAi(v.optJSONArray("colour"), seat, seat + 1) == 1) "Black" else "White"
     "dots" -> "🔲 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     "memory" -> "🃏 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
+    "checkers" -> "⚫ ${tbAi(v.optJSONArray("counts"), seat, 0)} left"
     else -> ""
 }
 
@@ -116,6 +128,7 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     when (tbl.game) {
         "gomoku" -> tbDrawGomoku(c, br, v)
         "dots" -> tbDrawDots(c, br, v)
+        "checkers" -> tbDrawCheckers(c, br, v)
         "memory" -> tbDrawMemory(c, br, v)
     }
     tbDrawGridPanel(c, below + 8f * u, v)
@@ -257,6 +270,60 @@ private fun GameView.tbDrawMemory(c: Canvas, br: RectF, v: JSONObject) {
         // a card from the last miss may be picked again
         if (canFlip && own == 0 && (face < 0 || i in missed)) addHit(r) { tbAct(gJo("t" to "flip", "i" to i)) }
     }
+}
+
+private fun GameView.tbPieceColor(seat: Int): Int {
+    if (tbEquipped("checkers", 0) == 0) return if (seat == 0) 0xFFD84335.toInt() else 0xFF2B2B33.toInt()
+    val cs = tbCos(0)
+    return if (seat == 0) cs[0] else mix(cs[1], Color.BLACK, 0.45f)
+}
+
+private fun GameView.tbDrawCheckers(c: Canvas, br: RectF, v: JSONObject) {
+    val tb = tbl
+    val n = v.optInt("n", 8)
+    val board = v.optJSONArray("board") ?: return
+    val theme2 = tbCos(1)
+    val light = theme2[0]
+    val dark = if (tbEquipped("checkers", 1) == 0) 0xFF8A5A3C.toInt() else mix(theme2[1], Color.BLACK, 0.25f)
+    val hi = if (tbEquipped("checkers", 2) == 0) theme.accent else tbCos(2)[0]
+    val flip = tbViewSeat() == 1
+    val cell = br.width() / n
+    val mine = tbMyTurn()
+    val movesA = v.optJSONArray("moves")
+    val moves = ArrayList<IntArray>()
+    if (movesA != null) for (i in 0 until movesA.length()) movesA.optJSONArray(i)?.let { moves.add(intArrayOf(it.optInt(0), it.optInt(1))) }
+    if (!v.isNull("locked")) tb.pickIdx = v.optInt("locked")
+    if (!mine || moves.none { it[0] == tb.pickIdx }) tb.pickIdx = -1
+    val last = tbInts(v.optJSONArray("last"))
+    val pulse = 0.5f + 0.5f * sin(t / 200f)
+    for (i in 0 until n * n) {
+        val row = i / n
+        val col = i % n
+        val vr = if (flip) n - 1 - row else row
+        val vc = if (flip) n - 1 - col else col
+        val r = RectF(br.left + vc * cell, br.top + vr * cell, br.left + (vc + 1) * cell, br.top + (vr + 1) * cell)
+        fillRR(c, r, 0f, if ((row + col) % 2 == 1) dark else light)
+        if (i in last) fillRR(c, r, 0f, al(hi, 0.3f))
+        if (i == tb.pickIdx) fillRR(c, r, 0f, al(hi, 0.6f))
+        val p = board.optInt(i)
+        val x = r.centerX()
+        val y = r.centerY()
+        if (p != 0) {
+            val seat = if (p <= 2) 0 else 1
+            tbStone(c, x, y, cell * 0.39f, tbPieceColor(seat))
+            circle(c, x, y, cell * 0.22f, al(Color.WHITE, 0.16f))
+            if (p == 2 || p == 4) textC(c, "♛", x, y, cell * 0.46f, 0xFFFFD54F.toInt(), true)
+            if (mine && moves.any { it[0] == i }) {
+                circle(c, x, y + cell * 0.41f, cell * 0.06f, al(hi, 0.6f + 0.4f * pulse))
+                addHit(r) { tb.pickIdx = i }
+            }
+        } else if (tb.pickIdx >= 0 && moves.any { it[0] == tb.pickIdx && it[1] == i }) {
+            circle(c, x, y, cell * (0.16f + 0.05f * pulse), al(hi, 0.85f))
+            val from = tb.pickIdx
+            addHit(r) { tb.pickIdx = -1; tbAct(gJo("t" to "move", "from" to from, "to" to i)) }
+        }
+    }
+    strokeRR(c, br, 3f * u, theme2[1], 3f * u)
 }
 
 /** Turn timer bar, undo / swap buttons and a status line. */

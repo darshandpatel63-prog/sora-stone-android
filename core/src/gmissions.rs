@@ -23,6 +23,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("gomoku", "Five in a Row"),
     ("dots", "Dots & Boxes"),
     ("memory", "Memory Match"),
+    ("checkers", "Checkers"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -197,6 +198,12 @@ const DEFS: &[Def] = &[
     d!("memory", 1, "Find 80 pairs", "pairs", 80, 25, 0),
     d!("memory", 1, "Win 5 matches", "wins", 5, 35, 0),
     d!("memory", 2, "Win 20 matches", "wins", 20, 90, 1),
+    d!("checkers", 0, "Play 1 match", "games", 1, 6, 0),
+    d!("checkers", 0, "Win 1 match", "wins", 1, 10, 0),
+    d!("checkers", 0, "Capture 8 pieces", "captures", 8, 8, 0),
+    d!("checkers", 1, "Win 5 matches", "wins", 5, 35, 0),
+    d!("checkers", 1, "Crown 10 kings", "kings", 10, 25, 0),
+    d!("checkers", 2, "Win 20 matches", "wins", 20, 90, 1),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -222,6 +229,7 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
     ("gomoku", "Win {} match", "wins", 1, 0),
     ("dots", "Win {} match", "wins", 1, 0),
     ("memory", "Win {} match", "wins", 1, 0),
+    ("checkers", "Win {} match", "wins", 1, 0),
 ];
 pub const DAILY_COINS: i64 = 12;
 

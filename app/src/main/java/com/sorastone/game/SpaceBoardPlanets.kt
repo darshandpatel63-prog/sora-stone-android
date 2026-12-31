@@ -71,5 +71,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap a card to turn it.", "Study time shows all cards before you begin."),
             listOf("કાર્ડ ફેરવવા ટચ કરો.", "Study time માં શરૂઆત પહેલાં બધા કાર્ડ દેખાય."),
         ),
+        board(
+            "checkers", "Checkers", "ચેકર્સ (ડ્રાફ્ટ્સ)", "Jump, capture and crown your kings", "કૂદો, મારો અને રાજા બનાવો",
+            "⚫", 0xC65D4B, 0xFFC9B8, -6f, 196f, 26f, 0x1C0F0C, 0x6B3426, 0x8A5A3C,
+            listOf(
+                "Pieces move diagonally on the dark squares.",
+                "Jump over an enemy piece to capture it; keep jumping if you can.",
+                "Reach the far side to become a king.",
+                "American 8x8 or International 10x10.",
+            ),
+            listOf(
+                "ગોટી ઘાટા ખાના પર ત્રાંસી ચાલે.",
+                "સામેની ગોટી પરથી કૂદીને મારો; બની શકે તો કૂદતા રહો.",
+                "સામેના છેડે પહોંચો તો રાજા બને.",
+                "American 8x8 અથવા International 10x10.",
+            ),
+            listOf("Tap your piece, then a glowing square.", "Keep your back row to stop enemy kings."),
+            listOf("તમારી ગોટી પર, પછી ચમકતા ખાના પર ટચ કરો.", "સામેના રાજા રોકવા છેલ્લી હાર સાચવો."),
+        ),
     )
 }

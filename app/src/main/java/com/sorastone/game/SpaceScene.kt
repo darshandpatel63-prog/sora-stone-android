@@ -625,6 +625,15 @@ object SpaceScene {
                     d.add("box", trs(x, 0.9f, z, flip, 0f, 0f, 3.8f, 0.3f, 4.8f), if (i % 2 == 0) 0x7E57C2 else 0x26A69A, emis = 0.2f)
                 }
             }
+            "checkers" -> {
+                for (gx in -4..3) for (gz in -4..3) {
+                    d.add("box", trs(gx * 3.6f + 1.8f, 0.12f, gz * 3.6f + 1.8f, 0f, 0f, 0f, 3.6f, 0.24f, 3.6f), if ((gx + gz) % 2 == 0) 0xEBD3A8 else 0x6D4330)
+                }
+                for (i in 0 until 8) {
+                    val a = i * 0.785f + timeSec * 0.15f
+                    d.add("ball", trs(cos(a) * 9f, 0.9f, sin(a) * 9f, 0f, 0f, 0f, 3f, 1f, 3f), if (i % 2 == 0) 0xD32F2F else 0x202028, emis = 0.2f)
+                }
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {
