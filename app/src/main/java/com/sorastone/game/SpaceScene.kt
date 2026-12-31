@@ -609,6 +609,14 @@ object SpaceScene {
                     d.add("ball", trs(gx * 3.6f, 0.7f, gz * 3.6f, 0f, 0f, 0f, 2.6f, 1.3f, 2.6f), if (i % 2 == 0) 0x24242C else 0xF4F1E8, emis = 0.15f)
                 }
             }
+            "dots" -> {
+                for (gx in -2..2) for (gz in -2..2) d.add("ball", trs(gx * 5f, 0.5f, gz * 5f, 0f, 0f, 0f, 1.3f), 0xF4F1E8, emis = 0.35f)
+                for (i in 0 until 8) {
+                    val gx = (spHash(i, 2) * 4f).toInt() - 2
+                    val gz = (spHash(i, 5) * 4f).toInt() - 2
+                    d.add("box", trs(gx * 5f + 2.5f, 0.3f, gz * 5f, 0f, 0f, 0f, 4f, 0.35f, 0.4f), if (i % 2 == 0) 0xE53935 else 0x1E88E5, emis = 0.45f)
+                }
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

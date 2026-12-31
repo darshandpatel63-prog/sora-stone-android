@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod dots;
 pub mod gomoku;
 pub mod isto;
 pub mod ludo;
@@ -85,22 +86,24 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "snl" => Ok(Box::new(snl::Snl::new(cfg)?)),
         "uno" => Ok(Box::new(uno::Uno::new(cfg)?)),
         "gomoku" => Ok(Box::new(gomoku::Gomoku::new(cfg)?)),
+        "dots" => Ok(Box::new(dots::Dots::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
 
 // ------------------------------------------------------------------ cosmetics + save (shared by all table games)
 
-pub const GAMES: &[&str] = &["ludo", "isto", "snl", "uno", "gomoku"];
+pub const GAMES: &[&str] = &["ludo", "isto", "snl", "uno", "gomoku", "dots"];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 5] = [
+const CAT_NAMES: [[&str; 3]; 6] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
     ["Card backs", "Tables", "Avatars"],
     ["Stones", "Boards", "Highlights"],
+    ["Markers", "Boards", "Highlights"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

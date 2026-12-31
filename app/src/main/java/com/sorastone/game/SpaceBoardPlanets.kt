@@ -37,5 +37,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap a crossing to place a stone.", "Block the opponent's open three before it becomes four."),
             listOf("ગોટી મૂકવા છેદબિંદુ પર ટચ કરો.", "સામેવાળાની ખુલ્લી ત્રણ ચાર બને તે પહેલાં રોકો."),
         ),
+        board(
+            "dots", "Dots & Boxes", "ટપકાં અને ચોરસ", "Close more boxes than your friends", "વધુ ચોરસ પૂરા કરો",
+            "🔲", 0x5AA9E6, 0xC4E4FF, -8f, 96f, 23f, 0x0E1B33, 0x3A5F8A, 0xD8CBB0,
+            listOf(
+                "Players take turns drawing one line between two dots.",
+                "Close the fourth side of a box to own it, then play again.",
+                "2 to 4 players. Most boxes wins.",
+                "Handicap can give player 1 one or two free points.",
+            ),
+            listOf(
+                "વારાફરતી બે ટપકાં વચ્ચે એક લીટી દોરો.",
+                "ચોરસની ચોથી બાજુ પૂરી કરો તો તે તમારું, અને ફરી વારો.",
+                "2 થી 4 ખેલાડી. વધુ ચોરસ વાળો જીતે.",
+                "Handicap થી ખેલાડી 1 ને 1 કે 2 મફત પોઇન્ટ મળે.",
+            ),
+            listOf("Tap between two dots to draw.", "Avoid drawing the third side of a box."),
+            listOf("લીટી દોરવા બે ટપકાં વચ્ચે ટચ કરો.", "કોઈ ચોરસની ત્રીજી બાજુ દોરવાનું ટાળો."),
+        ),
     )
 }

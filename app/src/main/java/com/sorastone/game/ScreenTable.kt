@@ -16,14 +16,15 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
     "snl" to "Climb ladders, dodge snakes to square 100",
     "uno" to "Match colours and numbers · last card!",
-    "gomoku" to "Gomoku · line up five stones"
+    "gomoku" to "Gomoku · line up five stones",
+    "dots" to "Draw lines, claim the most boxes"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -34,6 +35,7 @@ class TCfg(game: String) {
     var size = tbDefaultSize(game)
     var timer = 0
     var undo = false
+    var handicap = 0
     var level = 2
     var pass = false
     var finish = "exact"
@@ -979,6 +981,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "dots" -> listOf("Markers", "Boards", "Highlights")
     "gomoku" -> listOf("Stones", "Boards", "Highlights")
     "uno" -> listOf("Card backs", "Tables", "Avatars")
     "isto" -> listOf("Tokens", "Boards", "Cowries")

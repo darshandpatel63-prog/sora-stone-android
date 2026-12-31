@@ -21,6 +21,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("runner", "Sora Runner 3D"),
     ("combat", "Combat Arena"),
     ("gomoku", "Five in a Row"),
+    ("dots", "Dots & Boxes"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -183,6 +184,12 @@ const DEFS: &[Def] = &[
         0
     ),
     d!("gomoku", 2, "Win 20 matches", "wins", 20, 90, 1),
+    d!("dots", 0, "Play 1 match", "games", 1, 6, 0),
+    d!("dots", 0, "Win 1 match", "wins", 1, 10, 0),
+    d!("dots", 0, "Claim 10 boxes", "boxes", 10, 8, 0),
+    d!("dots", 1, "Win 5 matches", "wins", 5, 35, 0),
+    d!("dots", 1, "Claim 80 boxes", "boxes", 80, 25, 0),
+    d!("dots", 2, "Win 20 matches", "wins", 20, 90, 1),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -206,6 +213,7 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
         1,
     ),
     ("gomoku", "Win {} match", "wins", 1, 0),
+    ("dots", "Win {} match", "wins", 1, 0),
 ];
 pub const DAILY_COINS: i64 = 12;
 

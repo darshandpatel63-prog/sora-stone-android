@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku")
+val TB_GRID = setOf("gomoku", "dots")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -22,6 +22,7 @@ private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
 
 fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "gomoku" -> listOf("free" to "Free", "renju" to "Renju-lite", "swap" to "Swap")
+    "dots" -> listOf("classic" to "Classic")
     else -> emptyList()
 }
 
@@ -37,6 +38,12 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         val sizes = listOf(9, 13, 15)
         y = tbChips(c, y, sizes.map { "${it}×$it" }, max(0, sizes.indexOf(cf.size))) { cf.size = sizes[it] }
     }
+    if (g == "dots") {
+        y = tbSection(c, y, "Dots")
+        y = tbChips(c, y, listOf("4×4", "5×5", "6×6", "7×7"), (cf.size - 4).coerceIn(0, 3)) { cf.size = it + 4 }
+        y = tbSection(c, y, "Handicap for you (free boxes)")
+        y = tbChips(c, y, listOf("None", "1", "2"), cf.handicap) { cf.handicap = it }
+    }
     y = tbSection(c, y, "Turn timer")
     val secs = listOf(0, 10, 20, 30)
     y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
@@ -45,6 +52,10 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
 }
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
+    if (g == "dots") {
+        op.put("size", cf.size)
+        op.put("handicap", cf.handicap)
+    }
     if (g == "gomoku") {
         op.put("size", cf.size)
         op.put("undo", cf.undo)
@@ -59,6 +70,7 @@ fun GameView.tbGridSeatColor(seat: Int): Int {
 
 fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "gomoku" -> if (tbAi(v.optJSONArray("colour"), seat, seat + 1) == 1) "Black" else "White"
+    "dots" -> "🔲 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     else -> ""
 }
 
@@ -90,6 +102,7 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     val below = br.bottom
     when (tbl.game) {
         "gomoku" -> tbDrawGomoku(c, br, v)
+        "dots" -> tbDrawDots(c, br, v)
     }
     tbDrawGridPanel(c, below + 8f * u, v)
 }
@@ -134,6 +147,56 @@ private fun GameView.tbDrawGomoku(c: Canvas, br: RectF, v: JSONObject) {
         val b = s.last()
         tbLine(c, br.left + (a % n + 0.5f) * cell, br.top + (a / n + 0.5f) * cell, br.left + (b % n + 0.5f) * cell, br.top + (b / n + 0.5f) * cell, cell * (0.18f + 0.1f * pulse), al(hi, 0.85f))
     }
+}
+
+private fun GameView.tbDrawDots(c: Canvas, br: RectF, v: JSONObject) {
+    val n = v.optInt("n", 5)
+    val lines = v.optJSONArray("lines") ?: return
+    val boxes = v.optJSONArray("boxes") ?: return
+    val board = tbCos(1)
+    val hi = if (tbEquipped("dots", 2) == 0) theme.accent else tbCos(2)[0]
+    fillRR(c, br, 14f * u, board[0])
+    strokeRR(c, br, 14f * u, board[1], 3f * u)
+    val pad = br.width() * 0.08f
+    val cell = (br.width() - pad * 2f) / (n - 1)
+    fun px(col: Int) = br.left + pad + col * cell
+    fun py(row: Int) = br.top + pad + row * cell
+    for (b in 0 until (n - 1) * (n - 1)) {
+        val o = boxes.optInt(b)
+        if (o == 0) continue
+        val r = b / (n - 1)
+        val col = b % (n - 1)
+        val colour = tbSeatColor(o - 1)
+        fillRR(c, RectF(px(col) + 4f * u, py(r) + 4f * u, px(col + 1) - 4f * u, py(r + 1) - 4f * u), 6f * u, al(colour, 0.55f))
+        textC(c, if (tbl.room || o > 1 || tbl.pass) "$o" else "★", px(col) + cell / 2f, py(r) + cell / 2f, cell * 0.34f, if (tbLum(board[0]) > 0.5f) 0xFF202020.toInt() else 0xFFFFFFFF.toInt(), true)
+    }
+    val last = if (v.isNull("last")) -1 else v.optInt("last")
+    val h = n * (n - 1)
+    val mine = tbMyTurn()
+    val idle = al(if (tbLum(board[0]) > 0.5f) 0xFF6D5A40.toInt() else 0xFFB8B8E0.toInt(), 0.25f)
+    for (i in 0 until 2 * h) {
+        val flat = i < h
+        val r = if (flat) i / (n - 1) else (i - h) / n
+        val col = if (flat) i % (n - 1) else (i - h) % n
+        val x1 = px(col)
+        val y1 = py(r)
+        val x2 = if (flat) px(col + 1) else x1
+        val y2 = if (flat) y1 else py(r + 1)
+        val o = lines.optInt(i)
+        if (o != 0) {
+            if (i == last) tbLine(c, x1, y1, x2, y2, 11f * u, al(hi, 0.6f))
+            tbLine(c, x1, y1, x2, y2, 6f * u, tbSeatColor(o - 1))
+        } else {
+            tbLine(c, x1, y1, x2, y2, 3f * u, idle)
+            if (mine) {
+                val mx = (x1 + x2) / 2f
+                val my = (y1 + y2) / 2f
+                val half = cell * 0.34f
+                addHit(RectF(mx - half, my - half, mx + half, my + half)) { tbAct(gJo("t" to "line", "i" to i)) }
+            }
+        }
+    }
+    for (r in 0 until n) for (col in 0 until n) circle(c, px(col), py(r), 6f * u, board[1])
 }
 
 /** Turn timer bar, undo / swap buttons and a status line. */
