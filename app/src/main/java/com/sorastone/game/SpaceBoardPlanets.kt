@@ -89,5 +89,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Tap your piece, then a glowing square.", "Keep your back row to stop enemy kings."),
             listOf("તમારી ગોટી પર, પછી ચમકતા ખાના પર ટચ કરો.", "સામેના રાજા રોકવા છેલ્લી હાર સાચવો."),
         ),
+        board(
+            "mancala", "Mancala", "મંકાલા · પલ્લાંકુઝી", "Sow seeds and fill your store", "બીજ વાવો, ભંડાર ભરો",
+            "🟤", 0xB5835A, 0xFFDDB0, 9f, 244f, 25f, 0x1E120A, 0x7A4E2A, 0xA9743F,
+            listOf(
+                "An old family of sowing games from Africa and Asia.",
+                "Kalah: sow into your store; landing there gives another turn.",
+                "Pallanguzhi: South Indian style with 7 pits and relay sowing.",
+                "Collect more seeds than your opponent to win.",
+            ),
+            listOf(
+                "આફ્રિકા અને એશિયાની જૂની બીજ-વાવણી રમતોનો પરિવાર.",
+                "Kalah: ભંડારમાં છેલ્લું બીજ પડે તો ફરી વારો.",
+                "પલ્લાંકુઝી: દક્ષિણ ભારતની રમત, 7 ખાના અને સળંગ વાવણી.",
+                "સામેવાળા કરતાં વધુ બીજ ભેગા કરે તે જીતે.",
+            ),
+            listOf("Tap one of your pits to sow it.", "Count ahead: where will the last seed land?"),
+            listOf("વાવવા તમારા ખાના પર ટચ કરો.", "પહેલાં ગણો: છેલ્લું બીજ ક્યાં પડશે?"),
+        ),
     )
 }

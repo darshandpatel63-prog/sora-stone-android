@@ -634,6 +634,14 @@ object SpaceScene {
                     d.add("ball", trs(cos(a) * 9f, 0.9f, sin(a) * 9f, 0f, 0f, 0f, 3f, 1f, 3f), if (i % 2 == 0) 0xD32F2F else 0x202028, emis = 0.2f)
                 }
             }
+            "mancala" -> {
+                for (side in -1..1 step 2) for (i in 0 until 6) {
+                    d.add("disc", trs((i - 2.5f) * 4.6f, 0.15f, side * 4f, 0f, 0f, 0f, 2f, 1f, 2f), 0x5D3A1E)
+                    for (s in 0 until 3) d.add("ball", trs((i - 2.5f) * 4.6f + cos(s * 2.1f) * 0.7f, 0.6f, side * 4f + sin(s * 2.1f) * 0.7f, 0f, 0f, 0f, 0.9f), if ((i + s) % 2 == 0) 0xFFE0A3 else 0xE76F51, emis = 0.3f)
+                }
+                d.add("disc", trs(-16f, 0.15f, 0f, 0f, 0f, 0f, 3f, 1f, 6f), 0x5D3A1E)
+                d.add("disc", trs(16f, 0.15f, 0f, 0f, 0f, 0f, 3f, 1f, 6f), 0x5D3A1E)
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory", "checkers")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -25,6 +25,7 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "dots" -> listOf("classic" to "Classic")
     "memory" -> listOf("emoji" to "Emoji", "shapes" to "Shapes", "numbers" to "Numbers")
     "checkers" -> listOf("american" to "American 8×8", "international" to "Intl 10×10")
+    "mancala" -> listOf("kalah" to "Kalah", "pallanguzhi" to "Pallanguzhi")
     else -> emptyList()
 }
 
@@ -57,6 +58,10 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         y = tbToggle(c, y, "Forced capture", cf.forced) { cf.forced = !cf.forced }
         if (cf.mode == "american") y = tbToggle(c, y, "Flying kings", cf.flying) { cf.flying = !cf.flying }
     }
+    if (g == "mancala") {
+        y = tbSection(c, y, "Seeds in each pit")
+        y = tbChips(c, y, listOf("3", "4", "5", "6"), (cf.seeds - 3).coerceIn(0, 3)) { cf.seeds = it + 3 }
+    }
     y = tbSection(c, y, "Turn timer")
     val secs = listOf(0, 10, 20, 30)
     y = tbChips(c, y, listOf("Off", "10 s", "20 s", "30 s"), max(0, secs.indexOf(cf.timer))) { cf.timer = secs[it] }
@@ -65,6 +70,7 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
 }
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
+    if (g == "mancala") op.put("seeds", cf.seeds)
     if (g == "checkers") {
         op.put("forced", cf.forced)
         op.put("flying", cf.flying)
@@ -96,6 +102,7 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
     "dots" -> "🔲 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     "memory" -> "🃏 ${tbAi(v.optJSONArray("scores"), seat, 0)}"
     "checkers" -> "⚫ ${tbAi(v.optJSONArray("counts"), seat, 0)} left"
+    "mancala" -> "🌰 ${tbAi(v.optJSONArray("pits"), v.optInt("m") + seat * (v.optInt("m") + 1), 0)}"
     else -> ""
 }
 
@@ -128,6 +135,7 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     when (tbl.game) {
         "gomoku" -> tbDrawGomoku(c, br, v)
         "dots" -> tbDrawDots(c, br, v)
+        "mancala" -> tbDrawMancala(c, br, v)
         "checkers" -> tbDrawCheckers(c, br, v)
         "memory" -> tbDrawMemory(c, br, v)
     }
@@ -324,6 +332,79 @@ private fun GameView.tbDrawCheckers(c: Canvas, br: RectF, v: JSONObject) {
         }
     }
     strokeRR(c, br, 3f * u, theme2[1], 3f * u)
+}
+
+const val SOW_STEP_MS = 130L
+
+private fun GameView.tbDrawMancala(c: Canvas, br: RectF, v: JSONObject) {
+    val tb = tbl
+    val m = v.optInt("m", 6)
+    val now = v.optJSONArray("pits") ?: return
+    val wood = tbCos(1)
+    val seedCol = tbCos(0)
+    val hi = if (tbEquipped("mancala", 2) == 0) theme.accent else tbCos(2)[0]
+    // replay the last move seed by seed
+    var pits = tbInts(now)
+    var hot = -1
+    val start = tb.sowStart
+    val ops = tb.sowOps
+    if (start != null && ops != null && t < tb.sowAt + ops.length() * SOW_STEP_MS) {
+        val shown = start.toIntArray()
+        val k = ((t - tb.sowAt) / SOW_STEP_MS).toInt().coerceIn(0, ops.length() - 1)
+        for (i in 0..k) {
+            val op = ops.optJSONArray(i) ?: continue
+            val at = op.optInt(0)
+            if (at in shown.indices) { shown[at] += op.optInt(1); hot = at }
+        }
+        pits = shown.toList()
+    }
+    val animating = hot >= 0
+    val me = if (tbViewSeat() == 1) 1 else 0
+    // portrait board: my pits on the right going up, my store on top
+    fillRR(c, br, 30f * u, if (tbEquipped("mancala", 1) == 0) 0xFFA9743F.toInt() else wood[0])
+    strokeRR(c, br, 30f * u, if (tbEquipped("mancala", 1) == 0) 0xFF6B4320.toInt() else wood[1], 4f * u)
+    val storeH = br.height() * 0.12f
+    val rowH = (br.height() - storeH * 2f - 16f * u) / m
+    val colW = br.width() * 0.34f
+    fun seeds(x: Float, y: Float, rad: Float, count: Int) {
+        val shown = min(count, 14)
+        for (s in 0 until shown) {
+            val a = s * 2.39996f
+            val d = rad * 0.7f * kotlin.math.sqrt((s + 0.5f) / 14f)
+            val col = if (tbEquipped("mancala", 0) == 0) (if (s % 2 == 0) 0xFFFFE0A3.toInt() else 0xFFE76F51.toInt()) else seedCol[s % 2]
+            circle(c, x + kotlin.math.cos(a) * d, y + kotlin.math.sin(a) * d, rad * 0.17f, col)
+        }
+    }
+    fun pit(index: Int, x: Float, y: Float, rad: Float) {
+        circle(c, x, y, rad, Color.argb(120, 40, 20, 5))
+        if (index == hot) circle(c, x, y, rad, al(hi, 0.55f))
+        val count = pits.getOrElse(index) { 0 }
+        seeds(x, y, rad, count)
+        textC(c, "$count", x, y, rad * 0.62f, Color.WHITE, true)
+    }
+    val rad = min(rowH * 0.44f, colW * 0.42f)
+    val mine = tbMyTurn() && !animating
+    for (k in 0 until m) {
+        // my pit k (bottom to top) and the opponent's pit facing it
+        val y = br.bottom - storeH - 8f * u - rowH * (k + 0.5f)
+        val own = me * (m + 1) + k
+        val xr = br.centerX() + colW * 0.6f
+        pit(own, xr, y, rad)
+        val across = (1 - me) * (m + 1) + (m - 1 - k)
+        pit(across, br.centerX() - colW * 0.6f, y, rad)
+        if (mine && pits.getOrElse(own) { 0 } > 0) {
+            strokeP.color = al(hi, 0.6f + 0.4f * sin(t / 200f))
+            strokeP.strokeWidth = 2.5f * u
+            c.drawCircle(xr, y, rad, strokeP)
+            addHit(RectF(xr - rad, y - rowH / 2f, xr + rad, y + rowH / 2f)) { tbAct(gJo("t" to "sow", "pit" to k)) }
+        }
+    }
+    for ((seat, top) in listOf(me to br.top + 6f * u, (1 - me) to br.bottom - storeH - 2f * u)) {
+        val index = m + seat * (m + 1)
+        val r = RectF(br.left + br.width() * 0.2f, top, br.right - br.width() * 0.2f, top + storeH - 4f * u)
+        fillRR(c, r, r.height() / 2f, if (index == hot) al(hi, 0.7f) else Color.argb(130, 40, 20, 5))
+        textC(c, "${tbName(seat)}: ${pits.getOrElse(index) { 0 }}", r.centerX(), r.centerY(), 14f * u, Color.WHITE, true)
+    }
 }
 
 /** Turn timer bar, undo / swap buttons and a status line. */

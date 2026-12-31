@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -33,7 +33,8 @@ val TABLE_MODES = mapOf(
     "gomoku" to tbGridModes("gomoku"),
     "dots" to tbGridModes("dots"),
     "memory" to tbGridModes("memory"),
-    "checkers" to tbGridModes("checkers")
+    "checkers" to tbGridModes("checkers"),
+    "mancala" to tbGridModes("mancala")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -738,7 +739,7 @@ fun GameView.drawRoom(c: Canvas) {
         "host" -> {
             rHeader(c, tr("🏠  Create a room", "🏠  રૂમ બનાવો"))
             val hvp = RectF(0f, 66f * u, w, h)
-            val estH = if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f
+            val estH = (if (r.game == "aero") 1540f else if (r.game == "combat") 1460f else 1220f) + (ROOM_GAMES.size - 13) * 46f
             beginScroll(c, "roomhost", hvp, hvp.top + estH * u)
             var y = 84f * u
             textL(c, tr("GAME", "ગેમ"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u

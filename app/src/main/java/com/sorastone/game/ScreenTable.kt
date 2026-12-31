@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -26,7 +26,8 @@ val TB_DESC = mapOf(
     "gomoku" to "Gomoku · line up five stones",
     "dots" to "Draw lines, claim the most boxes",
     "memory" to "Find the pairs · solo or with friends",
-    "checkers" to "Draughts · jump and crown kings"
+    "checkers" to "Draughts · jump and crown kings",
+    "mancala" to "Kalah and Pallanguzhi seed sowing"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -41,6 +42,7 @@ class TCfg(game: String) {
     var peek = 3
     var forced = true
     var flying = false
+    var seeds = 4
     var level = 2
     var pass = false
     var finish = "exact"
@@ -134,6 +136,9 @@ class TableUi {
     var lastT = 0L
     var turnAt = 0L
     var turnSeat = -1
+    var sowStart: List<Int>? = null
+    var sowOps: JSONArray? = null
+    var sowAt = 0L
     var dt = 16L
     var rollAt = 0L
     var shieldMode = false
@@ -393,6 +398,8 @@ fun GameView.tbReset() {
     tb.pickIdx = -1
     tb.pickStage = 0
     tb.turnSeat = -1
+    tb.sowStart = null
+    tb.sowOps = null
 }
 
 fun GameView.tbStart() {
@@ -705,6 +712,14 @@ fun GameView.tbEvents(ev: JSONArray?) {
                 "play", "draw", "uno", "catch", "challenge", "accept", "swap", "rotate", "reshuffle", "skip", "reverse" -> sfx.play("tb_card", 0, 0)
                 "home" -> sfx.play("tb_move", 8, 0)
                 "place" -> sfx.play("tb_move", 3, 0)
+                "sow" -> {
+                    tb.sowStart = tbInts(e.optJSONArray("start"))
+                    tb.sowOps = e.optJSONArray("ops")
+                    tb.sowAt = t
+                    if (reduced) tb.sowOps = null
+                    tb.lastEnd = max(tb.lastEnd, t + (tb.sowOps?.length() ?: 0) * SOW_STEP_MS)
+                    sfx.play("tb_move", 5, 0)
+                }
                 "undo" -> sfx.play("tb_card", 0, 0)
                 "shield_block" -> sfx.play("tb_capture", 0, 0)
             }
@@ -988,6 +1003,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "mancala" -> listOf("Seeds", "Boards", "Highlights")
     "checkers" -> listOf("Pieces", "Boards", "Highlights")
     "memory" -> listOf("Card backs", "Tables", "Highlights")
     "dots" -> listOf("Markers", "Boards", "Highlights")

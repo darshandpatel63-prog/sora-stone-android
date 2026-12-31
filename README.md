@@ -222,3 +222,22 @@ Plan અને કેટલું બન્યું છે તે: `docs/COMBAT
 
 - લાલ FIRE બટન (પકડો = auto-aim, ખેંચો = જાતે નિશાન), respawn countdown, લાલ/વાદળી/સફેદ બોર્ડર
 - 10 map (lift અને ચાલતા platform સાથે), Battle Royale માં Solo/Duo/Squad અને revive
+
+## 🎲 Board games (Tier 1)
+
+બધી games એક જ table engine પર છે: નિયમો Rust માં, host ફોન રેફરી.
+
+| Game | Rust (`core/src/games/table/`) | ખેલાડી | Modes અને limits |
+|---|---|---|---|
+| ⭕ Five in a Row | `gomoku.rs` | 2 | Free, Renju-lite, Swap · 9/13/15 · undo |
+| 🔲 Dots & Boxes | `dots.rs` | 2–4 | 4×4 થી 7×7 dots · handicap |
+| 🧠 Memory Match | `memory.rs` | 1–4 | Emoji, Shapes, Numbers · 4/6/8 · study time |
+| ⚫ Checkers | `checkers.rs` | 2 | American 8×8, International 10×10 · forced capture, flying kings, undo |
+| 🟤 Mancala | `mancala.rs` | 2 | Kalah, Pallanguzhi (એક round) · 3–6 બીજ |
+
+- UI: `ScreenTableGrid.kt`; ગ્રહ: `SpaceBoardPlanets.kt`.
+- Turn timer (10/20/30 સે.) local match માં છે, rooms માં નથી.
+- Undo વાપરેલી જીતને ફક્ત 1 સિક્કો મળે. Solo Memory માં સિક્કા નથી.
+- Room માં match draw થાય તો દરેકની stake પાછી મળે.
+- બાકી: Sudoku, Word-search, Tier 2–4. Memory નો "Race" room mode પણ બાકી છે.
+- ફોન પર test થયું નથી.

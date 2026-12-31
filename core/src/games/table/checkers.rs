@@ -434,6 +434,8 @@ impl Engine for Checkers {
         let depth = match level {
             1 => 1,
             2 => 3,
+            // the big board is searched one ply less so a phone answers quickly
+            _ if self.rules.international => 4,
             _ => 5,
         };
         let mut pick = self.rng.below(self.st.legal.len());
