@@ -273,8 +273,7 @@ fun GameView.tbDrawCarrom(c: Canvas, top: Float, v: JSONObject) {
     }
     y += 40f * u
     if (!tb.room && ca.live) {
-        val costs = !tb.pass && !tb.hinted && seats > 1
-        val label = if (costs) "💡 Hint (win 1🎲)" else "💡 Hint"
+        val label = tbHintLabel(!tb.pass && !tb.hinted && seats > 1)
         val r = RectF(w / 2f - 90f * u, y, w / 2f + 90f * u, y + 38f * u)
         button(c, r, label, th.surfaceBg, th.text, true, 13f * u) { tbHint() }
         strokeRR(c, r, 10f * u, th.surfaceBorder, 1.2f * u)

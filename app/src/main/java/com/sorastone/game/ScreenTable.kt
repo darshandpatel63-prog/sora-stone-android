@@ -48,7 +48,6 @@ class TCfg(game: String) {
     var seeds = 4
     var limit = 3
     var check = true
-    var hints = 3
     var daily = false
     var minutes = 0
     var theme = 0
@@ -560,8 +559,16 @@ fun GameView.tbAct(a: JSONObject) {
 fun GameView.tableTick() {
     val tb = tbl
     tb.dt = if (tb.lastT == 0L) 16L else (t - tb.lastT).coerceIn(1L, 64L)
+    // an ad on screen or the app in the background must not eat the turn or puzzle time
+    val gap = if (tb.lastT == 0L) 0L else t - tb.lastT
     tb.lastT = t
     if (tb.screen != "play" || tb.over || tb.room) return
+    if (adPurpose != null || gap > 1500L) {
+        tb.startAt = min(t, tb.startAt + gap)
+        tb.turnAt = min(t, tb.turnAt + gap)
+        tb.aiAt += gap
+    }
+    if (adPurpose != null) return
     if (tb.turn != tb.turnSeat || tb.confirm) { tb.turnSeat = tb.turn; tb.turnAt = t }
     if (tb.confirm) return
     val limit = tbTimerLimit()

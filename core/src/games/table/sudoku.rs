@@ -384,6 +384,9 @@ impl Engine for Sudoku {
         let placed = self.players.get(seat).map_or(0, |p| p.placed);
         json!({"won": u8::from(won), "numbers": placed})
     }
+    fn add_hints(&mut self, n: u32) {
+        self.hints = self.hints.saturating_add(n);
+    }
     fn assisted(&self) -> bool {
         self.players.iter().any(|p| p.hints_used > 0)
     }

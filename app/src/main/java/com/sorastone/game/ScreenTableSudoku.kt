@@ -30,8 +30,6 @@ fun GameView.tbSudokuMenu(c: Canvas, y0: Float, cf: TCfg): Float {
     y = tbSection(c, y, "Time limit")
     val mins = listOf(0, 5, 10, 20)
     y = tbChips(c, y, listOf("Off", "5 min", "10 min", "20 min"), max(0, mins.indexOf(cf.minutes))) { cf.minutes = mins[it] }
-    y = tbSection(c, y, "Hints per puzzle")
-    y = tbChips(c, y, listOf("None", "3", "No limit"), listOf(0, 3, 99).indexOf(cf.hints).coerceAtLeast(0)) { cf.hints = listOf(0, 3, 99)[it] }
     y = tbToggle(c, y, "Show wrong numbers in red", cf.check) { cf.check = !cf.check }
     y = tbToggle(c, y, "Daily puzzle (same for everybody today)", cf.daily) { cf.daily = !cf.daily }
     return y
@@ -121,7 +119,7 @@ fun GameView.tbDrawSudoku(c: Canvas, top: Float, v: JSONObject) {
         strokeRR(c, r, 10f * u, th.surfaceBorder, 1.2f * u)
     }
     y += 54f * u
-    val hints = v.optInt("hints")
+    val hints = tbHintsLeft()
     val tools = ArrayList<Triple<String, Boolean, () -> Unit>>()
     tools.add(Triple(if (tb.noteMode) "✏ Notes ON" else "✏ Notes", live) { tb.noteMode = !tb.noteMode })
     tools.add(Triple("⌫ Erase", editable && (cells[sel] != 0 || notes.getOrElse(sel) { 0 } != 0)) {
@@ -131,8 +129,9 @@ fun GameView.tbDrawSudoku(c: Canvas, top: Float, v: JSONObject) {
     })
     tools.add(Triple("↶ Undo", live) { tbAct(sJo("t" to "undo")) })
     tools.add(Triple("⚡ Auto", live) { tbAct(sJo("t" to "auto")) })
-    if (!tb.room && tbCfg("sudoku").hints > 0) tools.add(Triple(if (hints > 9) "💡 Hint" else "💡 Hint $hints", live && hints > 0) {
-        tbAct(sJo("t" to "hint", "i" to tb.pickIdx.coerceAtLeast(0)))
+    if (!tb.room) tools.add(Triple(if (hints > 0) "💡 Hint $hints" else "💡 ▶ ad", live) {
+        if (tbHintsLeft() == 0) cmd("request_ad", args("purpose" to "tb_hint"))
+        else tbAct(sJo("t" to "hint", "i" to tb.pickIdx.coerceAtLeast(0)))
     })
     val tw = (w - 16f * u - gap * (tools.size - 1)) / tools.size
     for ((k, tool) in tools.withIndex()) {

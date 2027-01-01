@@ -93,14 +93,12 @@ fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
         op.put("size", cf.size)
         op.put("limit", cf.limit)
         op.put("check", cf.check)
-        op.put("hints", cf.hints)
         op.put("daily", cf.daily)
     }
     if (g == "wordsearch") {
         op.put("size", cf.size)
         op.put("theme", cf.theme)
         op.put("lang", cf.lang)
-        op.put("hints", cf.hints)
     }
     if (g == "checkers") {
         op.put("forced", cf.forced)
@@ -543,8 +541,7 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
         buttons.add("▶  Start now" to gJo("t" to "hide"))
     }
     if (!tb.room && !tb.spectator && !tb.over && tbMyTurn() && !v.optBoolean("study")) {
-        val costs = !tb.pass && !tb.hinted && v.optInt("seats") > 1
-        buttons.add((if (costs) "💡 Hint (win 1🎲)" else "💡 Hint") to gJo("t" to "hint"))
+        buttons.add(tbHintLabel(!tb.pass && !tb.hinted && v.optInt("seats") > 1) to gJo("t" to "hint"))
     }
     if (v.optBoolean("can_swap") && tbMyTurn()) buttons.add("⇄ Take black" to gJo("t" to "swap"))
     if (v.optBoolean("can_undo") && tbMyTurn()) buttons.add("↶ Undo" to gJo("t" to "undo"))
@@ -571,7 +568,11 @@ private fun GameView.tbDrawGridPanel(c: Canvas, y0: Float, v: JSONObject) {
 /** Offline matches only. Asks Rust for the expert move and marks it; the Rust side lowers the reward. */
 fun GameView.tbHint() {
     val tb = tbl
-    if (tb.room || tb.over || !tbMyTurn()) return
+    if (tb.room || tb.over || !tbMyTurn() || tb.hint != null) return
+    if (tbHintsLeft() == 0) {
+        cmd("request_ad", args("purpose" to "tb_hint"))
+        return
+    }
     val seat = tbViewSeat()
     val a = tbCall("tb_hint", "slot" to tb.slot, "seat" to seat, "vseat" to seat).optJSONObject("a")
     if (a == null) {
@@ -581,6 +582,18 @@ fun GameView.tbHint() {
     tb.hint = a
     tb.hinted = true
     if (a.optString("t") == "swap") tbToast("Hint: take black")
+}
+
+/** Hints still free in this match; at zero the button offers a rewarded ad. */
+fun GameView.tbHintsLeft(): Int = game.state.optInt("tbHints")
+
+fun GameView.tbHintLabel(costsReward: Boolean): String {
+    val n = tbHintsLeft()
+    return when {
+        n == 0 -> "💡 Hint ▶ ad"
+        costsReward -> "💡 Hint $n (win 1🎲)"
+        else -> "💡 Hint $n"
+    }
 }
 
 /** Seconds per turn of the running local match (0 = no limit). */

@@ -337,6 +337,9 @@ impl Engine for WordSearch {
         };
         json!({"won": u8::from(won), "words": found})
     }
+    fn add_hints(&mut self, n: u32) {
+        self.hints = self.hints.saturating_add(n);
+    }
     fn assisted(&self) -> bool {
         self.players.iter().any(|p| p.hints_used > 0)
     }

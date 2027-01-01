@@ -943,6 +943,7 @@ impl Session {
                 }
             }
             p if p.starts_with("double_task:") => {}
+            "tb_hint" if !self.tb_can_hint() => return,
             p if p == "watch_coins" || coin_ad_wallet(p).is_some() => {
                 let ready = self.profile.coin_ad_at_ms + COIN_AD_COOLDOWN_MS;
                 if self.now < ready {
@@ -1027,6 +1028,16 @@ impl Session {
             self.profile.last_rewarded_at_ms = self.now;
             self.profile.rewarded_ads_watched += 1;
             self.grant_runner(what);
+            return;
+        }
+        if purpose == "tb_hint" {
+            if self.pending_ad.as_deref() != Some(purpose) {
+                return;
+            }
+            self.pending_ad = None;
+            self.profile.last_rewarded_at_ms = self.now;
+            self.profile.rewarded_ads_watched += 1;
+            self.grant_tb_hint();
             return;
         }
         if let Some(what) = purpose.strip_prefix("gf_") {
@@ -2182,6 +2193,7 @@ impl Session {
             "nm": self.nm.view(),
             "g2048": g2048_view,
             "profile": profile,
+            "tbHints": self.ext.hint_left.get("local").copied().unwrap_or(0),
             "walletRates": crate::wallet::RATES.iter().map(|(k, r)| (k.to_string(), json!(r))).collect::<serde_json::Map<_, _>>(),
             "roomEscrow": [self.escrow.0, self.escrow.1],
             "x": self.ext_view(),

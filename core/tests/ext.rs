@@ -315,3 +315,83 @@ fn sudoku_daily_is_fixed_by_date_and_has_no_free_hint() {
     let h = call(&mut s, "tb_hint", json!({"slot": "local", "seat": 0}));
     assert_eq!(h["tb"]["ok"], false);
 }
+
+fn events(o: &Value, kind: &str) -> usize {
+    o["events"]
+        .as_array()
+        .map_or(0, |l| l.iter().filter(|e| e["t"] == kind).count())
+}
+
+#[test]
+fn a_rewarded_ad_adds_a_table_hint_only_once_per_request() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    // no match running: nothing to reward, so no ad is offered
+    let o = call(&mut s, "request_ad", json!({"purpose": "tb_hint"}));
+    assert_eq!(events(&o, "ad_request"), 0);
+    for (game, free) in [("gomoku", 1), ("sudoku", 3), ("wordsearch", 3)] {
+        let cfg = json!({"seats": 1 + u64::from(game == "gomoku"), "seed": 3});
+        call(
+            &mut s,
+            "tb_new",
+            json!({"slot": "local", "game": game, "cfg": cfg}),
+        );
+        let hint = |s: &mut Session| {
+            if game == "gomoku" {
+                call(s, "tb_hint", json!({"slot": "local", "seat": 0}))
+            } else {
+                call(
+                    s,
+                    "tb_act",
+                    json!({"slot": "local", "seat": 0, "a": {"t": "hint", "i": 0}}),
+                )
+            }
+        };
+        let mut used = 0;
+        while hint(&mut s)["tb"]["ok"] == true {
+            used += 1;
+            assert!(used <= free, "{game}");
+        }
+        assert_eq!(used, free, "{game}");
+        // without a request the reward is ignored
+        let o = call(&mut s, "reward_complete", json!({"purpose": "tb_hint"}));
+        assert_eq!(o["tbHints"], 0);
+        let o = call(&mut s, "request_ad", json!({"purpose": "tb_hint"}));
+        assert_eq!(events(&o, "ad_request"), 1);
+        let o = call(&mut s, "reward_complete", json!({"purpose": "tb_hint"}));
+        assert_eq!(o["tbHints"], free, "{game}");
+        let o = call(&mut s, "reward_complete", json!({"purpose": "tb_hint"}));
+        assert_eq!(o["tbHints"], free, "{game}");
+        assert_eq!(hint(&mut s)["tb"]["ok"], true, "{game}");
+    }
+}
+
+#[test]
+fn an_interstitial_shows_only_after_a_finished_table_match() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    let new = |s: &mut Session| {
+        call(
+            s,
+            "tb_new",
+            json!({"slot": "local", "game": "gomoku", "cfg": {"seats": 2, "seed": 1}}),
+        )
+    };
+    new(&mut s);
+    // leaving a running match shows nothing
+    assert_eq!(events(&new(&mut s), "interstitial"), 0);
+    for _ in 0..400 {
+        let o = call(&mut s, "tb_ai", json!({"slot": "local", "level": 1}));
+        if o["tb"]["turn"].is_null() {
+            break;
+        }
+    }
+    assert_eq!(events(&new(&mut s), "interstitial"), 1);
+    for _ in 0..400 {
+        let o = call(&mut s, "tb_ai", json!({"slot": "local", "level": 1}));
+        if o["tb"]["turn"].is_null() {
+            break;
+        }
+    }
+    // not again inside 15 minutes
+    let o = call(&mut s, "tb_drop", json!({"slot": "local"}));
+    assert_eq!(events(&o, "interstitial"), 0);
+}

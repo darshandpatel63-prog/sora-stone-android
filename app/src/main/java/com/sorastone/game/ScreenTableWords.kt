@@ -28,8 +28,6 @@ fun GameView.tbWordsMenu(c: Canvas, y0: Float, cf: TCfg): Float {
     y = tbSection(c, y, "Time limit")
     val mins = listOf(0, 5, 10, 20)
     y = tbChips(c, y, listOf("Off", "5 min", "10 min", "20 min"), max(0, mins.indexOf(cf.minutes))) { cf.minutes = mins[it] }
-    y = tbSection(c, y, "Hints per puzzle")
-    y = tbChips(c, y, listOf("None", "3", "No limit"), listOf(0, 3, 99).indexOf(cf.hints).coerceAtLeast(0)) { cf.hints = listOf(0, 3, 99)[it] }
     return y
 }
 
@@ -107,10 +105,13 @@ fun GameView.tbDrawWords(c: Canvas, top: Float, v: JSONObject) {
         textC(c, if (found) "✔ $word" else word, x, yy, size, if (found) FOUND_COLORS[k % FOUND_COLORS.size] else th.text, true)
     }
     y += rows * 20f * u + 6f * u
-    val hints = v.optInt("hints")
-    if (!tb.room && !tb.over && tbCfg("wordsearch").hints > 0) {
+    val hints = tbHintsLeft()
+    if (!tb.room && !tb.over) {
         val r = RectF(w / 2f - 80f * u, y, w / 2f + 80f * u, y + 36f * u)
-        button(c, r, if (hints > 9) "💡 Hint" else "💡 Hint ($hints)", th.surfaceBg, if (hints > 0) th.text else al(th.text, 0.35f), live && hints > 0, 13f * u) { tbAct(wJo("t" to "hint")) }
+        button(c, r, if (hints > 0) "💡 Hint ($hints)" else "💡 Hint ▶ ad", th.surfaceBg, th.text, live, 13f * u) {
+            if (tbHintsLeft() == 0) cmd("request_ad", args("purpose" to "tb_hint"))
+            else tbAct(wJo("t" to "hint"))
+        }
         strokeRR(c, r, 10f * u, th.surfaceBorder, 1.2f * u)
         y += 42f * u
     }

@@ -11,6 +11,7 @@ fun adCopy(p: String, g: Boolean = false): Pair<String, String> = when {
     p == "prism" -> (if (g) "+1 પ્રિઝમ 🌈" else "+1 Rainbow Prism 🌈") to (if (g) "9 ખાનાનો તારો ફોડો" else "Detonate a 9-cell star")
     p == "hammer" -> (if (g) "+1 હથોડો 🔨" else "+1 Stone Hammer 🔨") to (if (g) "એક પથ્થર તોડો" else "Shatter a single stone")
     p == "undo" -> (if (g) "વધારાનું Undo ↶" else "Extra Undo ↶") to (if (g) "છેલ્લી ચાલ પાછી લો" else "Take back your last move")
+    p == "tb_hint" -> (if (g) "વધારાનો સંકેત 💡" else "Extra Hint 💡") to (if (g) "આ મેચ માટે નવો સંકેત" else "One more hint pack for this match")
     p == "hint" -> (if (g) "વધારાનો સંકેત 💡" else "Extra Hint 💡") to (if (g) "સૌથી સારી ચાલ બતાવે છે" else "Highlights the best move")
     p == "refresh" -> (if (g) "નવા ટુકડા 🔄" else "Fresh tray 🔄") to (if (g) "ત્રણ નવા ટુકડા મેળવો" else "Deal a new set of three pieces")
     p == "watch_diamonds" -> (if (g) "ડાયમંડ ઈનામ 💎" else "Diamond ladder 💎") to (if (g) "ડાયમંડ કમાઓ (10 → 30 → 50)" else "Earn diamonds (10 → 30 → 50)")

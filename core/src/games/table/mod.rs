@@ -46,6 +46,22 @@ pub trait Engine: Send {
     fn assisted(&self) -> bool {
         false
     }
+    /// Gives a puzzle more hints (board games count theirs in the session).
+    fn add_hints(&mut self, _n: u32) {}
+}
+
+/// Puzzles write hints into the grid; the other games only point at a move.
+pub fn is_puzzle(game: &str) -> bool {
+    game == "sudoku" || game == "wordsearch"
+}
+
+/// Free hints per match; each rewarded ad adds the same number again.
+pub fn hint_pack(game: &str) -> u32 {
+    if is_puzzle(game) {
+        3
+    } else {
+        1
+    }
 }
 
 // ------------------------------------------------------------------ shared helpers of the board games

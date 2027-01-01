@@ -29,6 +29,8 @@ pub struct Ext {
     pub tdone: std::collections::BTreeSet<String>,
     /// table slots in which a hint was taken
     pub thint: std::collections::BTreeSet<String>,
+    /// hints still available in each table slot
+    pub hint_left: std::collections::BTreeMap<String, u32>,
     pub tsave: TableSave,
     pub bsave: BottleSave,
     pub brun: Option<BRun>,
@@ -316,6 +318,40 @@ impl Session {
                       "turn": e.current(), "winner": e.winner()}})
     }
 
+    /// One interstitial when a FINISHED match is left for a new one or the menu (never mid-game),
+    /// on the same 15-minute cadence as everywhere else. Rooms have their own `room_break`.
+    fn tb_break(&mut self, slot: &str) {
+        let finished = slot == "local"
+            && self
+                .ext
+                .tables
+                .get(slot)
+                .is_some_and(|e| e.current().is_none());
+        if finished && self.now - self.profile.last_interstitial_at_ms >= INTERSTITIAL_INTERVAL_MS {
+            self.profile.last_interstitial_at_ms = self.now;
+            self.ev(json!({"t":"interstitial","reason":"Board games · between matches"}));
+        }
+    }
+
+    /// True while a hint ad makes sense: a local match that is still being played.
+    pub(super) fn tb_can_hint(&self) -> bool {
+        self.ext
+            .tables
+            .get("local")
+            .is_some_and(|e| e.current().is_some())
+    }
+
+    /// Reward of the "tb_hint" ad.
+    pub(super) fn grant_tb_hint(&mut self) {
+        if let Some(e) = self.ext.tables.get_mut("local") {
+            let n = table::hint_pack(e.id());
+            e.add_hints(n);
+            let left = self.ext.hint_left.entry("local".into()).or_insert(0);
+            *left = left.saturating_add(n);
+            self.notice(&format!("+{n} hint 💡"));
+        }
+    }
+
     fn cmd_tb(&mut self, cmd: &str, args: &Value) -> Value {
         let slot = s(args, "slot").to_string();
         let vseat = args
@@ -331,10 +367,21 @@ impl Session {
                 if game == "sudoku" && cfg["opts"]["daily"] == true {
                     cfg["seed"] = json!(crate::rng::date_seed(&self.date));
                 }
+                // the session counts the hints, so the puzzle itself never runs out first
+                if table::is_puzzle(game) {
+                    if !cfg.is_object() {
+                        cfg = json!({});
+                    }
+                    cfg["opts"]["hints"] = json!(if slot == "room" { 0 } else { 99 });
+                }
+                self.tb_break(&slot);
                 match table::create(game, &cfg) {
                     Ok(e) => {
                         self.ext.tdone.remove(&slot);
                         self.ext.thint.remove(&slot);
+                        self.ext
+                            .hint_left
+                            .insert(slot.clone(), table::hint_pack(e.id()));
                         let mut out = Self::tb_pack(e.as_ref(), vseat, vec![], true, "");
                         out["tb"]["rules"] = json!(e.rules());
                         self.ext.tables.insert(slot, e);
@@ -358,8 +405,19 @@ impl Session {
                     if seat < 0 {
                         return Self::tb_pack(e.as_ref(), vseat, vec![], false, "bad seat");
                     }
+                    // a puzzle hint is an action: it needs one of the counted hints
+                    let hinting = a["t"] == "hint";
+                    let left = self.ext.hint_left.get(&slot).copied().unwrap_or(0);
+                    if hinting && (slot == "room" || left == 0) {
+                        return Self::tb_pack(e.as_ref(), vseat, vec![], false, "No hints left");
+                    }
                     match e.act(seat as usize, &a) {
-                        Ok(ev) => Self::tb_pack(e.as_ref(), vseat, ev, true, ""),
+                        Ok(ev) => {
+                            if hinting {
+                                self.ext.hint_left.insert(slot.clone(), left - 1);
+                            }
+                            Self::tb_pack(e.as_ref(), vseat, ev, true, "")
+                        }
                         Err(m) => Self::tb_pack(e.as_ref(), vseat, vec![], false, &m),
                     }
                 }
@@ -395,9 +453,10 @@ impl Session {
                         .and_then(|x| x.as_u64())
                         .map(|x| x as usize);
                     // the puzzles count their own hints, so they have no free one here
+                    let left = self.ext.hint_left.get(&slot).copied().unwrap_or(0);
                     let found = if slot == "room"
-                        || e.id() == "sudoku"
-                        || e.id() == "wordsearch"
+                        || left == 0
+                        || table::is_puzzle(e.id())
                         || e.current() != seat
                         || seat.is_none()
                     {
@@ -408,6 +467,7 @@ impl Session {
                     match found {
                         Some(a) => {
                             self.ext.thint.insert(slot.clone());
+                            self.ext.hint_left.insert(slot.clone(), left - 1);
                             json!({"tb": {"ok": true, "a": a}})
                         }
                         None => json!({"tb": {"ok": false, "err": "no hint"}}),
@@ -416,6 +476,8 @@ impl Session {
                 None => json!({"tb": {"ok": false, "err": "no table"}}),
             },
             "drop" => {
+                self.tb_break(&slot);
+                self.ext.hint_left.remove(&slot);
                 self.ext.thint.remove(&slot);
                 self.ext.tables.remove(&slot);
                 json!({"tb": {"ok": true}})
