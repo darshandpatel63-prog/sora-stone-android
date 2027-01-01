@@ -56,7 +56,7 @@ class GamePlanet(
     /** Heavier games are bigger planets on farther orbits. */
     val weight: Float get() = storageMb * 10f + ramMb
     val isStation: Boolean get() = category == STATION
-    val radius: Float get() = if (isStation) 2.3f else (1.2f + 0.22f * sqrt(weight)).coerceIn(1.7f, 4.8f)
+    val radius: Float get() = if (isStation) 2.3f else (1.2f + 0.22f * sqrt(weight.coerceAtLeast(0f))).coerceIn(1.7f, 4.8f)
 
     // set once by SpaceCatalog's layout
     var orbitRadius = 0f

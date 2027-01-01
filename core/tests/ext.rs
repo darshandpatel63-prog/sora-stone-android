@@ -412,3 +412,28 @@ fn an_interstitial_shows_only_after_a_finished_table_match() {
     let o = call(&mut s, "tb_drop", json!({"slot": "local"}));
     assert_eq!(events(&o, "interstitial"), 0);
 }
+
+/// One bad number in a planet entry once turned every later orbit into NaN and the whole
+/// solar system vanished from the home screen. Orbit and size come from `ramMb`.
+#[test]
+fn every_board_planet_has_a_positive_weight() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../app/src/main/java/com/sorastone/game/SpaceBoardPlanets.kt"
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut planets = 0;
+    // the line after the names: icon, colour, accent, inclination, node, ramMb, sky…
+    for line in text.lines().filter(|l| l.trim_start().starts_with('"')) {
+        let parts: Vec<&str> = line.split(',').map(str::trim).collect();
+        if parts.len() < 6 || !parts[1].starts_with("0x") {
+            continue;
+        }
+        let ram: f32 = parts[5].trim_end_matches('f').parse().unwrap();
+        assert!(ram > 0.0 && ram < 500.0, "{line}");
+        planets += 1;
+    }
+    let boards = text.matches("\n        board(").count();
+    assert_eq!(planets, boards);
+    assert!(planets >= 9);
+}

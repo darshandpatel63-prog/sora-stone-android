@@ -163,7 +163,7 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
         ),
         board(
             "hockey", "Air Hockey", "એર હોકી", "Smash the puck into the goal", "પક ગોલમાં નાખો",
-            "🏒", 0x3B82F6, 0xBFE3FF, 10f, 292f, -26f, 0x081426, 0x1E3A8A, 0x142A5C,
+            "🏒", 0x3B82F6, 0xBFE3FF, 10f, 292f, 31f, 0x081426, 0x1E3A8A, 0x142A5C,
             listOf(
                 "Drag your mallet and hit the puck into the other goal.",
                 "First to 5, 7 or 11 goals wins.",
