@@ -7,9 +7,9 @@ use crate::sim::{Body, World};
 use serde_json::{json, Value};
 
 const SIZE: f64 = 1000.0;
-const COIN_R: f64 = 22.0;
-const STRIKER_R: f64 = 28.0;
-const POCKET_R: f64 = 40.0;
+const COIN_R: f64 = 25.0;
+const STRIKER_R: f64 = 33.0;
+const POCKET_R: f64 = 46.0;
 const BASE_Y: f64 = 855.0;
 const S_MIN: f64 = 220.0;
 const S_MAX: f64 = 780.0;
@@ -140,7 +140,7 @@ impl Carrom {
             friction: 700.0,
             e_body: 0.92,
             e_wall: 0.72,
-            pockets: [(36.0, 36.0), (964.0, 36.0), (36.0, 964.0), (964.0, 964.0)]
+            pockets: [(44.0, 44.0), (956.0, 44.0), (44.0, 956.0), (956.0, 956.0)]
                 .iter()
                 .map(|&(x, y)| (x, y, POCKET_R))
                 .collect(),
