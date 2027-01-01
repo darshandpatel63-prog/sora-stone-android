@@ -251,9 +251,12 @@ Gujarati or English, four themes, 8×8 to 14×14; easy (across, down), medium (+
 ## 🎯 Physics games (Tier 2)
 - **Engine** (`core/src/sim/`): discs with friction, walls, pockets and a fixed 240 Hz step.
 - **Carrom** (`core/src/games/table/carrom.rs`, `ScreenTableCarrom.kt`): classic singles and doubles, freestyle, solo practice; queen cover, striker foul, 1/3/5 boards or 25 points; 3 bot levels. The referee phone computes each flick and sends its positions, so all phones show the same shot. Doubles rooms return stakes.
-- Next: Air Hockey on the same engine.
+- Carrom on screen: bigger pieces and pockets, a line showing where the hit coin will go, pocket animation and sounds.
+- **Air Hockey** (`core/src/games/table/hockey.rs`, `ScreenTableHockey.kt`): real time; first to 5/7/11; classic or speed; 3 bot levels, two players on one phone, or a Friends room (the host phone runs the puck, about 30 updates a second). 7-second possession limit.
 
 ### Effects, hint and room options
 - **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.
+- **Hint ads**: 1 free hint per board match, 3 per Sudoku or Word Search; after that a rewarded ad adds the same number again.
+- **Interstitial**: only when a finished match is left (rematch, new match or menu), at most once in 15 minutes.
 - **Hint**: offline matches only (never in a Friends room; `tb_hint` also refuses the room slot). It marks the expert move; a hinted win pays 1 like an undo.
 - **Friends room**: the host picks board size (mancala: seeds) and a 10/20/30 s turn timer. The host phone enforces it; on timeout the easy bot makes that move. Every move restarts the timer.

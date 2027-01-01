@@ -150,6 +150,15 @@ impl Session {
                 }
                 None => "{}".into(),
             },
+            "hockey" => {
+                let v = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
+                let slot = if v["slot"] == "room" { "room" } else { "local" };
+                self.ext
+                    .tables
+                    .get_mut(slot)
+                    .and_then(|e| e.tick(dt, &v))
+                    .map_or_else(|| "{}".into(), |view| view.to_string())
+            }
             "combat" => match self.ext.crun.as_mut() {
                 Some(r) => {
                     let v = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
@@ -303,7 +312,14 @@ impl Session {
                 }
                 json!({"gm": {"claimed": n, "coins": c, "dia": d}})
             }
-            c if c.starts_with("tb_") => self.cmd_tb(&c[3..], args),
+            c if c.starts_with("tb_") => {
+                let mut out = self.cmd_tb(&c[3..], args);
+                let left = self.ext.hint_left.get(s(args, "slot")).copied();
+                if let (Some(n), Some(tb)) = (left, out["tb"].as_object_mut()) {
+                    tb.insert("hints".into(), json!(n));
+                }
+                out
+            }
             c if c.starts_with("bf_") => self.cmd_bf(&c[3..], args),
             c if c.starts_with("gf_") => self.cmd_gf(&c[3..], args),
             c if c.starts_with("rn_") => self.cmd_rn(&c[3..], args),

@@ -51,6 +51,7 @@ fun GameView.claimReward() {
     adPurpose = null
     adStage = 0
     cmd("reward_complete", args("purpose" to p))
+    if (p == "tb_hint") tbl.hints = game.state.optInt("tbHints")
 }
 
 private fun GameView.dim(c: Canvas, a: Float) {

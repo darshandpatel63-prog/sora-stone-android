@@ -13,11 +13,25 @@ fn table_games_play_through_the_command_api() {
             &mut s,
             "tb_new",
             json!({"slot":"local","game":game,"vseat":0,
-            "cfg":{"seats":if game == "carrom" { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
+            "cfg":{"seats":if game == "carrom" || game == "hockey" { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
         );
         assert_eq!(o["tb"]["ok"], true, "{game}: {o}");
         assert!(o["tb"]["rules"].as_array().unwrap().len() > 2);
         let mut steps = 0;
+        // Air Hockey runs in real time: two bots play it frame by frame
+        if game == "hockey" {
+            for _ in 0..60 * 900 {
+                let v: Value = serde_json::from_str(&s.sim_step(
+                    "hockey",
+                    0.016,
+                    r#"{"slot":"local","gone":[0,1]}"#,
+                ))
+                .unwrap();
+                if v["over"] == true {
+                    break;
+                }
+            }
+        }
         loop {
             let o = call(&mut s, "tb_ai", json!({"slot":"local","level":2,"vseat":0}));
             steps += 1;
@@ -352,6 +366,9 @@ fn a_rewarded_ad_adds_a_table_hint_only_once_per_request() {
             assert!(used <= free, "{game}");
         }
         assert_eq!(used, free, "{game}");
+        // every table answer carries the count the button shows
+        let v = call(&mut s, "tb_view", json!({"slot": "local"}));
+        assert_eq!(v["tb"]["hints"], 0, "{game}");
         // without a request the reward is ignored
         let o = call(&mut s, "reward_complete", json!({"purpose": "tb_hint"}));
         assert_eq!(o["tbHints"], 0);

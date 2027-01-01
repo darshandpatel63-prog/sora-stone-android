@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom", "hockey" to "🏒 Air Hockey")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -37,7 +37,8 @@ val TABLE_MODES = mapOf(
     "mancala" to tbGridModes("mancala"),
     "sudoku" to tbGridModes("sudoku"),
     "wordsearch" to tbGridModes("wordsearch"),
-    "carrom" to tbGridModes("carrom").filter { it.first != "practice" }
+    "carrom" to tbGridModes("carrom").filter { it.first != "practice" },
+    "hockey" to tbGridModes("hockey")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -377,7 +378,14 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         }
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
             val from = m.optInt("from"); val seat = r.seatIds.indexOf(from)
-            if (seat < 0 || !tableHostApply(seat, m.optJSONObject("a") ?: JSONObject())) roomTableSendTo(from, null)
+            val a = m.optJSONObject("a")
+            if (r.game == "hockey") {
+                // a finger position: kept for the next frame, no reply needed
+                if (seat == 1 && a != null) {
+                    tbl.hockey.aim[2] = a.optDouble("x").toFloat()
+                    tbl.hockey.aim[3] = a.optDouble("y").toFloat()
+                }
+            } else if (seat < 0 || !tableHostApply(seat, m.optJSONObject("a") ?: JSONObject())) roomTableSendTo(from, null)
         }
         "need_view" -> if (r.hub != null && r.tableUp) roomTableSendTo(m.optInt("id"), null)
         "tview" -> if (isTableGame(r.game) && r.hub == null) {
@@ -780,9 +788,10 @@ fun GameView.drawRoom(c: Canvas) {
                         "sudoku" -> listOf(4, 6, 9).map { it to "${it}×$it" }
                         "wordsearch" -> listOf(8, 10, 12, 14).map { it to "${it}×$it" }
                         "carrom" -> listOf(1, 3, 5).map { it to "$it" }
+                        "hockey" -> listOf(5, 7, 11).map { it to "$it" }
                         else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
                     }
-                    if (sizes.isNotEmpty()) row(if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
+                    if (sizes.isNotEmpty()) row(if (g == "hockey") tr("GOALS TO WIN", "કેટલા ગોલ") else if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
                     if (g == "wordsearch") {
                         row(tr("LANGUAGE", "ભાષા"), listOf(0 to "ગુજરાતી", 1 to "English"), if (r.wordLang == "en") 1 else 0) { r.wordLang = if (it == 1) "en" else "gu" }
                         row(tr("WORDS ABOUT", "શબ્દોનો વિષય"), WORD_THEMES.mapIndexed { i, s -> i to s }, r.wordTheme) { r.wordTheme = it }
@@ -1450,6 +1459,7 @@ private fun GameView.roomStartTable() {
         val opts = JSONObject()
         if (r.game == "mancala") opts.put("seeds", roomTableSize(r.game, r.aeroMode))
         else if (r.game == "carrom") opts.put("boards", roomTableSize(r.game, r.aeroMode))
+        else if (r.game == "hockey") opts.put("points", roomTableSize(r.game, r.aeroMode))
         else if (r.game != "checkers") opts.put("size", roomTableSize(r.game, r.aeroMode))
         if (r.game == "checkers") opts.put("forced", true)
         if (r.game == "sudoku") { opts.put("limit", 3); opts.put("check", true); opts.put("hints", 0) }
@@ -1487,6 +1497,22 @@ fun GameView.roomTableSendTo(id: Int, ev: org.json.JSONArray?) {
     val hub = room.hub ?: return
     val v = tableRoomView(room.seatIds.indexOf(id)) ?: return
     hub.sendToId(id, JSONObject().put("t", "tview").put("view", v).put("ev", ev ?: org.json.JSONArray()))
+}
+
+/** Host: the live Air Hockey table to every other phone (no private information in it). */
+fun GameView.roomHockeySend(view: JSONObject, ev: org.json.JSONArray) {
+    val hub = room.hub ?: return
+    val msg = JSONObject().put("t", "tview").put("view", view).put("ev", ev)
+    for (id in room.seatIds) if (id != 0 && hub.isConnected(id)) hub.sendToId(id, msg)
+    for (id in hub.spectatorIds()) hub.sendToId(id, msg)
+}
+
+/** Host: Air Hockey seats whose phone has dropped, so the bot can stand in. */
+fun GameView.hockeyGone(): org.json.JSONArray {
+    val a = org.json.JSONArray()
+    val hub = room.hub ?: return a
+    room.seatIds.forEachIndexed { seat, id -> if (id != 0 && !hub.isConnected(id)) a.put(seat) }
+    return a
 }
 
 fun GameView.roomTableChanged(ev: org.json.JSONArray?) {

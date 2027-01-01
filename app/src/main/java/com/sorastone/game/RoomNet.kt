@@ -157,9 +157,9 @@ class Bracket(order: List<Int>, private val seed: Long) {
 /** Payout "winner" of a drawn match: every stake goes back. */
 const val STAKE_DRAW = -2
 
-val TABLE_IDS = listOf("ludo", "isto", "snl", "uno", "gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom")
+val TABLE_IDS = listOf("ludo", "isto", "snl", "uno", "gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom", "hockey")
 fun isTableGame(g: String): Boolean = g in TABLE_IDS
-fun tableSeatMax(g: String): Int = when (g) { "uno" -> 6; "gomoku" -> 2; "checkers" -> 2; "mancala" -> 2; else -> 4 }
+fun tableSeatMax(g: String): Int = when (g) { "uno" -> 6; "gomoku" -> 2; "checkers" -> 2; "mancala" -> 2; "hockey" -> 2; else -> 4 }
 
 class RoomSettings(
     var game: String,

@@ -675,6 +675,17 @@ object SpaceScene {
                 }
                 d.add("disc", trs(0f, 0.6f, 0f, 0f, 0f, 0f, 1.5f, 1f, 1.5f), 0xD32F2F, emis = 0.4f)
             }
+            "hockey" -> {
+                d.add("box", trs(0f, 0.2f, 0f, 0f, 0f, 0f, 18f, 0.4f, 28f), 0xE9F4FF)
+                for (sx in -1..1 step 2) {
+                    d.add("box", trs(sx * 9.6f, 0.8f, 0f, 0f, 0f, 0f, 1.2f, 1.6f, 29.6f), 0x1E3A8A)
+                    for (sz in -1..1 step 2) d.add("box", trs(sx * 6.4f, 0.8f, sz * 14.4f, 0f, 0f, 0f, 5.2f, 1.6f, 1.2f), 0x1E3A8A)
+                }
+                d.add("box", trs(0f, 0.45f, 0f, 0f, 0f, 0f, 18f, 0.12f, 0.35f), 0xE53935, emis = 0.5f)
+                d.add("disc", trs(0f, 0.6f, 8f, 0f, 0f, 0f, 2.2f, 2f, 2.2f), 0xE53935, emis = 0.2f)
+                d.add("disc", trs(0f, 0.6f, -8f, 0f, 0f, 0f, 2.2f, 2f, 2.2f), 0x1E88E5, emis = 0.2f)
+                d.add("disc", trs(sin(timeSec * 1.7f) * 6f, 0.7f, cos(timeSec * 1.1f) * 10f, 0f, 0f, 0f, 1.4f, 1f, 1.4f), 0x151515, emis = 0.4f)
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

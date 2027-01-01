@@ -694,6 +694,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) ignoreGesture = e.y > h
         if (ignoreGesture) return true // taps/swipes on the banner never reach the game
+        if (hockeyTouch(e)) return true // two mallets need every finger
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastY = e.y; moved = false; dragMode = 0

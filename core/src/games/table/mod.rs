@@ -12,6 +12,7 @@ pub mod carrom;
 pub mod checkers;
 pub mod dots;
 pub mod gomoku;
+pub mod hockey;
 pub mod isto;
 pub mod ludo;
 pub mod mancala;
@@ -45,6 +46,10 @@ pub trait Engine: Send {
     /// True once a player took back a move; such a match pays only the loss reward.
     fn assisted(&self) -> bool {
         false
+    }
+    /// One frame of a game where everybody moves at once; None for the turn games.
+    fn tick(&mut self, _dt: f64, _input: &Value) -> Option<Value> {
+        None
     }
     /// Gives a puzzle more hints (board games count theirs in the session).
     fn add_hints(&mut self, _n: u32) {}
@@ -115,6 +120,7 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "sudoku" => Ok(Box::new(sudoku::Sudoku::new(cfg)?)),
         "wordsearch" => Ok(Box::new(wordsearch::WordSearch::new(cfg)?)),
         "carrom" => Ok(Box::new(carrom::Carrom::new(cfg)?)),
+        "hockey" => Ok(Box::new(hockey::Hockey::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
@@ -134,11 +140,12 @@ pub const GAMES: &[&str] = &[
     "sudoku",
     "wordsearch",
     "carrom",
+    "hockey",
 ];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 12] = [
+const CAT_NAMES: [[&str; 3]; 13] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
@@ -151,6 +158,7 @@ const CAT_NAMES: [[&str; 3]; 12] = [
     ["Digits", "Boards", "Highlights"],
     ["Letters", "Boards", "Highlights"],
     ["Strikers", "Boards", "Coins"],
+    ["Mallets", "Tables", "Pucks"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

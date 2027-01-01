@@ -161,5 +161,23 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Slide the striker along the line.", "Pull back anywhere on the board to aim, then let go."),
             listOf("સ્ટ્રાઇકરને લીટી પર સરકાવો.", "બોર્ડ પર પાછળ ખેંચીને નિશાન લો, પછી છોડો."),
         ),
+        board(
+            "hockey", "Air Hockey", "એર હોકી", "Smash the puck into the goal", "પક ગોલમાં નાખો",
+            "🏒", 0x3B82F6, 0xBFE3FF, 10f, 292f, -26f, 0x081426, 0x1E3A8A, 0x142A5C,
+            listOf(
+                "Drag your mallet and hit the puck into the other goal.",
+                "First to 5, 7 or 11 goals wins.",
+                "Play the bot at three levels, or two on one phone.",
+                "Friends can play from two phones in a room.",
+            ),
+            listOf(
+                "તમારું mallet ખેંચો અને પક સામેના ગોલમાં નાખો.",
+                "પહેલા 5, 7 કે 11 ગોલ કરે તે જીતે.",
+                "ત્રણ level ના bot સામે, કે એક ફોન પર બે જણ.",
+                "Room માં બે ફોનથી મિત્ર સાથે રમો.",
+            ),
+            listOf("Keep your finger in your own half.", "Hit off the side rails to get past the defence."),
+            listOf("આંગળી તમારા અડધા ભાગમાં રાખો.", "બચાવ ભેદવા બાજુની ધાર પર અથડાવીને મારો."),
+        ),
     )
 }

@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom", "hockey" to "Air Hockey")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯", "hockey" to "🏒")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -30,7 +30,8 @@ val TB_DESC = mapOf(
     "mancala" to "Kalah and Pallanguzhi seed sowing",
     "sudoku" to "Number puzzle · solo, daily or race",
     "wordsearch" to "Gujarati or English · solo or race",
-    "carrom" to "Flick and pot · singles, doubles, practice"
+    "carrom" to "Flick and pot · singles, doubles, practice",
+    "hockey" to "Drag and smash · bot or two players"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -156,6 +157,9 @@ class TableUi {
     var noteMode = false
     val fx = ArrayList<TFx>()
     val carrom = CarromUi()
+    val hockey = HockeyUi()
+    /** free hints left in the local match (the engine counts them) */
+    var hints = 0
     var hint: JSONObject? = null
     var hinted = false
     var dt = 16L
@@ -202,7 +206,9 @@ fun GameView.tbCall(cmd: String, vararg p: Pair<String, Any?>): JSONObject {
     val a = JSONObject()
     for ((k, v) in p) a.put(k, v)
     return try {
-        xcmd(cmd, a).optJSONObject("tb") ?: JSONObject().put("ok", false)
+        val out = xcmd(cmd, a).optJSONObject("tb") ?: JSONObject().put("ok", false)
+        if (a.optString("slot") == "local" && out.has("hints")) tbl.hints = out.optInt("hints")
+        out
     } catch (e: Exception) {
         JSONObject().put("ok", false)
     }
@@ -425,6 +431,7 @@ fun GameView.tbReset() {
     tb.startAt = t
     tb.noteMode = false
     tb.carrom.reset()
+    tb.hockey.reset()
 }
 
 fun GameView.tbStart() {
@@ -674,6 +681,14 @@ fun GameView.tbEvents(ev: JSONArray?) {
         val seat = e.optInt("seat", -1)
         try {
             when (name) {
+                "hk_hit" -> sfx.play("hk_hit", 0, 0)
+                "hk_wall" -> sfx.play("hk_wall", 0, 0)
+                "hk_goal" -> {
+                    tb.hockey.goalAt = t
+                    tb.hockey.goalSeat = seat.coerceIn(0, 1)
+                    sfx.play("hk_goal", 0, 0)
+                }
+                "hk_foul" -> tbToast("7 seconds — puck goes over")
                 "roll", "throw" -> {
                     tb.rollAt = t
                     sfx.play("tb_dice", 0, 0)
@@ -1032,7 +1047,7 @@ fun GameView.drawTableMenu(c: Canvas) {
         val hint = if (g == "memory" && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
         textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
         y += 20f * u
-        y = tbToggle(c, y, "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
+        y = tbToggle(c, y, if (g == "hockey") "2 players on this phone (no reward)" else "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
     }
 
     // rules
@@ -1072,6 +1087,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "hockey" -> listOf("Mallets", "Tables", "Pucks")
     "carrom" -> listOf("Strikers", "Boards", "Coins")
     "wordsearch" -> listOf("Letters", "Boards", "Highlights")
     "sudoku" -> listOf("Digits", "Boards", "Highlights")

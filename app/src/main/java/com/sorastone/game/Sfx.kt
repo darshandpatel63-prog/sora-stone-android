@@ -106,6 +106,9 @@ class Sfx {
             "cm_flick" -> { add(buf, 0f, 0, 45, 0.4f, 1, 14f); add(buf, 210f, 0, 90, 0.35f, 0, 11f) }
             "cm_clack" -> { add(buf, 0f, 0, 18, 0.35f, 1, 18f); add(buf, 1350f, 0, 55, 0.25f, 2, 14f) }
             "cm_pocket" -> { add(buf, 150f, 0, 150, 0.55f, 0, 7f); add(buf, 0f, 0, 60, 0.25f, 1, 12f); add(buf, 620f, 110, 170, 0.2f, 2, 8f) }
+            "hk_hit" -> { add(buf, 0f, 0, 16, 0.4f, 1, 18f); add(buf, 760f, 0, 60, 0.35f, 2, 13f) }
+            "hk_wall" -> { add(buf, 0f, 0, 14, 0.2f, 1, 18f); add(buf, 430f, 0, 50, 0.25f, 0, 12f) }
+            "hk_goal" -> { add(buf, 392f, 0, 120, 0.3f, 2, 5f); add(buf, 523f, 90, 120, 0.3f, 2, 5f); add(buf, 784f, 180, 220, 0.3f, 2, 5f) }
             "tb_card" -> add(buf, 0f, 0, 70, 0.25f, 1, 14f)
             "bf_flip" -> { add(buf, 400f, 0, 120, 0.2f, 0, 8f); add(buf, 600f, 60, 120, 0.2f, 0, 8f) }
             "bf_land" -> { add(buf, 140f, 0, 120, 0.5f, 0, 8f); add(buf, 0f, 0, 30, 0.2f, 1, 12f) }
