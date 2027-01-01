@@ -33,6 +33,15 @@ class UiPrefs(ctx: Context) {
         get() = prefs.getBoolean(KEY_GU, false)
         set(v) = prefs.edit().putBoolean(KEY_GU, v).apply()
 
+    /** Background music: kept here, outside the game save. */
+    var musicOn: Boolean
+        get() = prefs.getBoolean("music_on", true)
+        set(v) = prefs.edit().putBoolean("music_on", v).apply()
+
+    var musicVolume: Float
+        get() = prefs.getFloat("music_volume", 0.5f).coerceIn(0.1f, 1f)
+        set(v) = prefs.edit().putFloat("music_volume", v.coerceIn(0.1f, 1f)).apply()
+
     /** 3D Space Hub quality: 0 = Low, 1 = Balanced, 2 = High. */
     var spaceQuality: Int
         get() = prefs.getInt(KEY_QUALITY, 1).coerceIn(0, 2)

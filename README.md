@@ -253,6 +253,11 @@ Gujarati or English, four themes, 8×8 to 14×14; easy (across, down), medium (+
 - **Carrom** (`core/src/games/table/carrom.rs`, `ScreenTableCarrom.kt`): classic singles and doubles, freestyle, solo practice; queen cover, striker foul, 1/3/5 boards or 25 points; 3 bot levels. The referee phone computes each flick and sends its positions, so all phones show the same shot. Doubles rooms return stakes.
 - Carrom on screen: bigger pieces and pockets, a line showing where the hit coin will go, pocket animation and sounds.
 - **Air Hockey** (`core/src/games/table/hockey.rs`, `ScreenTableHockey.kt`): real time; first to 5/7/11; classic or speed; 3 bot levels, two players on one phone, or a Friends room (the host phone runs the puck, about 30 updates a second). 7-second possession limit.
+- **Pool & Snooker** (`core/src/games/table/pool.rs`, `ScreenTablePool.kt`): 8-Ball (called 8, ball in hand), 9-Ball (lowest ball first, push out, three fouls), Snooker (15 reds) and Six-red; top/back/side spin; best of 1/3/5; 3 bot levels; 2 or 4 players. Not yet: miss and free-ball rules, straight pool.
+
+## 🎵 Music
+- `MusicScore.kt` composes five original loops (home, space, tables, arcade, puzzles) and synthesizes them on the phone: no audio files and no copyrighted songs. `Music.kt` plays one at a time.
+- It pauses with the app and during full-screen ads, and stays silent if the player's own music is already playing. Settings has a Music switch and volume (stored outside the game save).
 
 ### Effects, hint and room options
 - **Effects** (`ScreenTableFx.kt`, looks only): piece drop, checkers slide, line/box growth, card flip, capture bursts, and confetti with fireworks for the winner. All skipped when reduced motion is on.

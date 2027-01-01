@@ -686,6 +686,20 @@ object SpaceScene {
                 d.add("disc", trs(0f, 0.6f, -8f, 0f, 0f, 0f, 2.2f, 2f, 2.2f), 0x1E88E5, emis = 0.2f)
                 d.add("disc", trs(sin(timeSec * 1.7f) * 6f, 0.7f, cos(timeSec * 1.1f) * 10f, 0f, 0f, 0f, 1.4f, 1f, 1.4f), 0x151515, emis = 0.4f)
             }
+            "pool" -> {
+                d.add("box", trs(0f, 0.2f, 0f, 0f, 0f, 0f, 16f, 0.4f, 30f), 0x0F6E8C)
+                for (sx in -1..1 step 2) {
+                    d.add("box", trs(sx * 8.6f, 0.8f, 0f, 0f, 0f, 0f, 1.4f, 1.6f, 32.8f), 0x4E2F1B)
+                    d.add("box", trs(0f, 0.8f, sx * 15.7f, 0f, 0f, 0f, 15.8f, 1.6f, 1.4f), 0x4E2F1B)
+                    for (sz in -1..1) d.add("disc", trs(sx * 7.2f, 0.45f, sz * 13.8f, 0f, 0f, 0f, 1.2f, 1f, 1.2f), 0x07070A)
+                }
+                for (row in 0 until 5) for (k in 0..row) {
+                    d.add("disc", trs((k - row / 2f) * 1.5f, 0.9f, -5f - row * 1.3f, 0f, 0f, 0f, 0.7f, 2f, 0.7f), intArrayOf(0xF9C613, 0x1E58C8, 0xD6332B, 0x6A2FA0, 0x141414)[(row + k) % 5], emis = 0.25f)
+                }
+                val slide = 3f + 2.5f * sin(timeSec * 1.6f)
+                d.add("disc", trs(0f, 0.9f, 5f, 0f, 0f, 0f, 0.7f, 2f, 0.7f), 0xFDFBF3, emis = 0.35f)
+                d.add("box", trs(0f, 1.2f, 11f + slide, 0f, 0f, 0f, 0.5f, 0.5f, 10f), 0xD7A86E, emis = 0.2f)
+            }
             "bottle" -> {
                 // Tabletop stadium pads & giant spinning bottles
                 for (i in 0 until 8) {

@@ -591,7 +591,24 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
         u = min(w / 360f, h / 700f).coerceAtLeast(0.6f)
     }
 
+    val music = Music(ctx)
+
+    /** Picks the loop that suits the screen; games play it softer under their sound effects. */
+    private fun syncMusic() {
+        val name = when (ui) {
+            "space" -> "space"
+            "table" -> if (tbl.game == "hockey") "action" else "lounge"
+            "aero", "runner", "combat", "bottle", "gravity" -> "action"
+            "play", "g2048", "nm", "chess" -> "calm"
+            else -> "home"
+        }
+        val inGame = name == "calm" || name == "action" || (ui == "table" && tbl.screen == "play")
+        val volume = if (uiPrefs.musicOn) uiPrefs.musicVolume * (if (inGame) 0.55f else 1f) else 0f
+        music.want(name, volume)
+    }
+
     override fun onDraw(c: Canvas) {
+        syncMusic()
         val now = SystemClock.uptimeMillis()
         val dt = if (lastFrame == 0L) 16L else (now - lastFrame).coerceAtMost(50L)
         lastFrame = now
@@ -727,6 +744,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (dragMode == 0 && ui == "chess" && !overlayBlocking() && chessDown(e.x, e.y)) dragMode = 7
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && carromDown(e.x, e.y)) dragMode = 12
+                if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && poolDown(e.x, e.y)) dragMode = 13
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -742,6 +760,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     10 -> gravMove(e.x, e.y)
                     11 -> runnerMove(e.x, e.y)
                     12 -> carromMove(e.x, e.y)
+                    13 -> poolMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
                         if (d >= 0) { g2048.swipeFired = true; cmd("2048_move", args("dir" to d)) } // one move per gesture
@@ -775,6 +794,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     10 -> gravUp(e.x, e.y)
                     11 -> runnerUp()
                     12 -> carromUp(e.x, e.y)
+                    13 -> poolUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
                         activeScroll?.vel = vt?.yVelocity ?: 0f
@@ -785,7 +805,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel(); carromCancel()
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel(); carromCancel(); poolCancel()
                 invalidate()
             }
         }

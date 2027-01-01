@@ -13,7 +13,7 @@ fn table_games_play_through_the_command_api() {
             &mut s,
             "tb_new",
             json!({"slot":"local","game":game,"vseat":0,
-            "cfg":{"seats":if game == "carrom" || game == "hockey" { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
+            "cfg":{"seats":if ["carrom", "hockey", "pool"].contains(&game) { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
         );
         assert_eq!(o["tb"]["ok"], true, "{game}: {o}");
         assert!(o["tb"]["rules"].as_array().unwrap().len() > 2);
@@ -436,4 +436,36 @@ fn every_board_planet_has_a_positive_weight() {
     let boards = text.matches("\n        board(").count();
     assert_eq!(planets, boards);
     assert!(planets >= 9);
+}
+
+/// The pool screen's own path through the session: every mode starts, gives a hint and replays.
+#[test]
+fn pool_modes_start_hint_and_replay() {
+    let mut s = Session::new("", 1_000_000, "2026-12-21");
+    for mode in ["eight", "nine", "snooker", "sixred"] {
+        let o = call(
+            &mut s,
+            "tb_new",
+            json!({"slot": "local", "game": "pool", "level": 1, "human": 0,
+                   "cfg": {"seats": 2, "mode": mode, "seed": 5, "opts": {"boards": 3, "guide": true}}}),
+        );
+        assert_eq!(o["tb"]["view"]["mode"], mode, "{o}");
+        let h = call(
+            &mut s,
+            "tb_hint",
+            json!({"slot": "local", "seat": 0, "vseat": 0}),
+        );
+        assert_eq!(h["tb"]["a"]["t"], "shoot", "{h}");
+        let mut a = h["tb"]["a"].clone();
+        if a["p"].as_f64().unwrap() < 0.02 {
+            a["p"] = json!(0.5);
+        }
+        let o = call(
+            &mut s,
+            "tb_act",
+            json!({"slot": "local", "seat": 0, "vseat": 0, "a": a}),
+        );
+        assert_eq!(o["tb"]["ev"][0]["e"], "shot", "{mode}");
+        call(&mut s, "tb_drop", json!({"slot": "local"}));
+    }
 }

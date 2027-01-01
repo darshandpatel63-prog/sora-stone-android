@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom", "hockey")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom", "hockey", "pool")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -30,12 +30,13 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "wordsearch" -> listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard")
     "carrom" -> listOf("classic" to "Classic", "freestyle" to "Freestyle", "practice" to "Practice")
     "hockey" -> listOf("classic" to "Classic", "speed" to "Speed")
+    "pool" -> listOf("eight" to "8-Ball", "nine" to "9-Ball", "snooker" to "Snooker", "sixred" to "Six-red")
     else -> emptyList()
 }
 
 fun tbDefaultMode(g: String): String = if (g == "isto") "ashta" else tbGridModes(g).firstOrNull()?.first ?: "classic"
 
-fun tbDefaultSize(g: String): Int = when (g) { "carrom" -> 1; "hockey" -> 7; "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
+fun tbDefaultSize(g: String): Int = when (g) { "carrom" -> 1; "pool" -> 1; "hockey" -> 7; "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
 
 /** Size / option chips of the menu; returns the y below them. */
 fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
@@ -68,6 +69,12 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         y = tbSection(c, y, "Seeds in each pit")
         y = tbChips(c, y, listOf("3", "4", "5", "6"), (cf.seeds - 3).coerceIn(0, 3)) { cf.seeds = it + 3 }
     }
+    if (g == "pool") {
+        y = tbSection(c, y, "Match")
+        val best = listOf(1, 3, 5)
+        y = tbChips(c, y, listOf("1 frame", "Best of 3", "Best of 5"), max(0, best.indexOf(cf.boards))) { cf.boards = best[it] }
+        y = tbToggle(c, y, "Long aim guide", cf.guide) { cf.guide = !cf.guide }
+    }
     if (g == "carrom" && cf.mode == "classic") {
         y = tbSection(c, y, "Match")
         val goals = listOf(1 to 0, 3 to 0, 5 to 0, 1 to 25)
@@ -94,6 +101,10 @@ fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
         op.put("boards", cf.boards)
         op.put("points", cf.points)
         op.put("queen", cf.queen)
+        op.put("guide", cf.guide)
+    }
+    if (g == "pool") {
+        op.put("boards", cf.boards)
         op.put("guide", cf.guide)
     }
     if (g == "hockey") {
@@ -148,6 +159,15 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
         val side = seat % 2
         (if (side == 0) "⚪" else "⚫") + " ${tbAi(v.optJSONArray("left"), side, 0)} left" + (if (v.optInt("need") > 1 && v.optInt("target") == 0) " · 🏆${tbAi(v.optJSONArray("boards"), side, 0)}" else "")
     } else "${tbAi(v.optJSONArray("points"), seat, 0)} pts"
+    "pool" -> {
+        val side = seat % 2
+        val frames = if (v.optInt("best") > 1) " · 🏆${tbAi(v.optJSONArray("frames"), side, 0)}" else ""
+        when (v.optString("mode")) {
+            "snooker", "sixred" -> "${tbAi(v.optJSONArray("score"), side, 0)} pts$frames"
+            "eight" -> (if (v.isNull("solids")) "open" else if (v.optInt("solids") == side) "solids" else "stripes") + frames
+            else -> "9-Ball$frames"
+        }
+    }
     "hockey" -> "🥅 ${tbAi(v.optJSONArray("score"), seat, 0)}"
     "mancala" -> "🌰 ${tbAi(v.optJSONArray("pits"), v.optInt("m") + seat * (v.optInt("m") + 1), 0)}"
     else -> ""
@@ -185,6 +205,10 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     }
     if (tbl.game == "carrom") {
         tbDrawCarrom(c, top, v)
+        return
+    }
+    if (tbl.game == "pool") {
+        tbDrawPool(c, top, v)
         return
     }
     if (tbl.game == "wordsearch") {
@@ -598,6 +622,7 @@ fun GameView.tbHint() {
     tb.hint = a
     tb.hinted = true
     if (a.optString("t") == "swap") tbToast("Hint: take black")
+    if (a.optString("t") == "pass") tbToast("Hint: hand the turn back")
 }
 
 /** Hints still free in this match; at zero the button offers a rewarded ad. */

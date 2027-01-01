@@ -1243,7 +1243,7 @@ private fun GameView.drawPlanetToolsPanel(c: Canvas, p: GamePlanet) {
 
     textC(c, tr("⚙ Tools & Time · ${p.name(false)}", "⚙ ટૂલ્સ અને સમય · ${p.name(true)}"), card.centerX(), card.top + 28f * u, fit(tr("⚙ Tools & Time · ${p.name(false)}", "⚙ ટૂલ્સ અને સમય · ${p.name(true)}"), 16.5f * u, card.width() - 32f * u, true), SpaceColors.TEXT, true)
     val vp = RectF(card.left + 12f * u, card.top + 52f * u, card.right - 12f * u, card.bottom - 62f * u)
-    val contentH = 440f * u
+    val contentH = 494f * u
     beginScroll(c, "spTools_${p.id}", vp, contentH)
     var y = vp.top + 6f * u
 
@@ -1325,6 +1325,9 @@ private fun GameView.drawPlanetToolsPanel(c: Canvas, p: GamePlanet) {
     val s = prof.getJSONObject("settings")
     sToggle(tr("Sound Effects", "અવાજ ઇફેક્ટ્સ"), prof.optBoolean("soundEnabled", true)) {
         patch("soundEnabled", !prof.optBoolean("soundEnabled", true))
+    }
+    sToggle(tr("Music", "સંગીત"), uiPrefs.musicOn) {
+        uiPrefs.musicOn = !uiPrefs.musicOn
     }
     sToggle(tr("Haptic Feedback", "વાઇબ્રેશન"), s.optBoolean("hapticsEnabled", true)) {
         patch("hapticsEnabled", !s.optBoolean("hapticsEnabled", true))

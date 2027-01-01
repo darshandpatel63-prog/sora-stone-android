@@ -97,6 +97,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         // a full-screen ad also pauses the activity; that must not count as leaving the game
         if (!ads.showingFullScreen) view.onHostPause()
+        view.music.pause()
         ads.onPause()
         gl?.onPause()
         game.save()
@@ -107,10 +108,12 @@ class MainActivity : Activity() {
         super.onResume()
         gl?.onResume()
         ads.onResume()
+        view.music.resume()
         view.invalidate()
     }
 
     override fun onDestroy() {
+        view.music.release()
         ads.onDestroy()
         game.destroy()
         super.onDestroy()

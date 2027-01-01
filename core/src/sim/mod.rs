@@ -31,6 +31,14 @@ impl Body {
     }
 }
 
+/// Something a body ran into during one tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    Balls(usize, usize),
+    /// body and the inward normal of the wall
+    Wall(usize, f64, f64),
+}
+
 #[derive(Clone, Debug)]
 pub struct World {
     pub bodies: Vec<Body>,
@@ -55,6 +63,11 @@ impl World {
 
     /// One tick. Appends to `gone` the bodies that dropped into a pocket.
     pub fn step(&mut self, gone: &mut Vec<usize>) {
+        self.step_with(gone, &mut |_| {});
+    }
+
+    /// `step`, also telling the caller what hit what.
+    pub fn step_with(&mut self, gone: &mut Vec<usize>, on_hit: &mut dyn FnMut(Hit)) {
         for (i, b) in self.bodies.iter_mut().enumerate() {
             if !b.on || (b.vx == 0.0 && b.vy == 0.0) {
                 continue;
@@ -84,36 +97,43 @@ impl World {
             if b.x < b.r {
                 b.x = b.r;
                 b.vx = b.vx.abs() * self.e_wall;
+                on_hit(Hit::Wall(i, 1.0, 0.0));
             } else if b.x > self.w - b.r {
                 b.x = self.w - b.r;
                 b.vx = -b.vx.abs() * self.e_wall;
+                on_hit(Hit::Wall(i, -1.0, 0.0));
             }
             if b.y < b.r {
                 b.y = b.r;
                 b.vy = b.vy.abs() * self.e_wall;
+                on_hit(Hit::Wall(i, 0.0, 1.0));
             } else if b.y > self.h - b.r {
                 b.y = self.h - b.r;
                 b.vy = -b.vy.abs() * self.e_wall;
+                on_hit(Hit::Wall(i, 0.0, -1.0));
             }
         }
         for i in 0..self.bodies.len() {
             for j in i + 1..self.bodies.len() {
-                self.collide(i, j);
+                if self.collide(i, j) {
+                    on_hit(Hit::Balls(i, j));
+                }
             }
         }
     }
 
-    fn collide(&mut self, i: usize, j: usize) {
+    /// True when the two knocked into each other.
+    fn collide(&mut self, i: usize, j: usize) -> bool {
         let (head, tail) = self.bodies.split_at_mut(j);
         let (a, b) = (&mut head[i], &mut tail[0]);
         if !a.on || !b.on {
-            return;
+            return false;
         }
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let min = a.r + b.r;
         let d2 = dx * dx + dy * dy;
         if d2 >= min * min || d2 == 0.0 {
-            return;
+            return false;
         }
         let d = d2.sqrt();
         let (nx, ny) = (dx / d, dy / d);
@@ -126,13 +146,14 @@ impl World {
         b.y += ny * over * (1.0 - share);
         let closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
         if closing <= 0.0 {
-            return;
+            return false;
         }
         let impulse = (1.0 + self.e_body) * closing / (1.0 / a.m + 1.0 / b.m);
         a.vx -= impulse / a.m * nx;
         a.vy -= impulse / a.m * ny;
         b.vx += impulse / b.m * nx;
         b.vy += impulse / b.m * ny;
+        true
     }
 
     /// Runs until everything rests (or `max_ticks`). With `every` > 0 the positions are recorded

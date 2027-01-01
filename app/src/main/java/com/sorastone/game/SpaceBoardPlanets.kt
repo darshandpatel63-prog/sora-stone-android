@@ -179,5 +179,12 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Keep your finger in your own half.", "Hit off the side rails to get past the defence."),
             listOf("આંગળી તમારા અડધા ભાગમાં રાખો.", "બચાવ ભેદવા બાજુની ધાર પર અથડાવીને મારો."),
         ),
+        board("pool", "Pool & Snooker", "પૂલ અને સ્નૂકર", "8-Ball, 9-Ball, Snooker", "8-Ball, 9-Ball, સ્નૂકર",
+            "🎱", 0xFF0F6E8C.toInt(), 0xFF7CF3C0.toInt(), 0.41f, 2.35f, 32f,
+            0xFF052A36.toInt(), 0xFF12624F.toInt(), 0x3A2415,
+            listOf("Pot balls with the cue ball; fouls give ball in hand", "8-Ball, 9-Ball, Snooker and Six-red"),
+            listOf("Cue ball થી ball pocket કરો; foul થાય તો સામેવાળાને ball in hand", "8-Ball, 9-Ball, Snooker અને Six-red"),
+            listOf("Aim on the table, set spin", "Pull the power bar down and let go"),
+            listOf("Table પર નિશાન લો, spin સેટ કરો", "Power bar નીચે ખેંચીને છોડો")),
     )
 }

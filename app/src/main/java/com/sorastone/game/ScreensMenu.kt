@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import org.json.JSONObject
+import kotlin.math.roundToInt
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -197,7 +198,7 @@ fun GameView.drawSettings(c: Canvas) {
     val top = drawHeader(c, tr("Settings", "સેટિંગ્સ"))
     val s = prof.getJSONObject("settings")
     val vp = RectF(0f, top, w, h)
-    beginScroll(c, "settings", vp, 760f * u)
+    beginScroll(c, "settings", vp, 876f * u)
     var y = top + 6f * u
 
     // Language selector (Default: English; switchable to Gujarati here!)
@@ -217,6 +218,15 @@ fun GameView.drawSettings(c: Canvas) {
     y += 62f * u
 
     toggleRow(c, y, tr("Sound effects", "અવાજ ઇફેક્ટ્સ"), prof.optBoolean("soundEnabled", true)) { patch("soundEnabled", !prof.optBoolean("soundEnabled", true)) }
+    y += 58f * u
+    toggleRow(c, y, tr("Music", "સંગીત"), uiPrefs.musicOn) { uiPrefs.musicOn = !uiPrefs.musicOn }
+    y += 58f * u
+    val mr = RectF(16f * u, y, w - 16f * u, y + 50f * u)
+    fillRR(c, mr, 14f * u, SpaceColors.CARD); strokeRR(c, mr, 14f * u, SpaceColors.BORDER, 1.2f * u)
+    val mv = (uiPrefs.musicVolume * 100).roundToInt()
+    textL(c, tr("Music volume  $mv%", "સંગીતનો અવાજ  $mv%"), mr.left + 16f * u, mr.centerY(), 14f * u, SpaceColors.TEXT, true)
+    button(c, RectF(mr.right - 104f * u, mr.top + 7f * u, mr.right - 58f * u, mr.bottom - 7f * u), "–", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 20f * u) { uiPrefs.musicVolume -= 0.1f }
+    button(c, RectF(mr.right - 52f * u, mr.top + 7f * u, mr.right - 8f * u, mr.bottom - 7f * u), "+", SpaceColors.CYAN, SpaceColors.GOLD_DARK, true, 20f * u) { uiPrefs.musicVolume += 0.1f }
     y += 58f * u
     toggleRow(c, y, tr("Haptic feedback", "વાઇબ્રેશન"), s.optBoolean("hapticsEnabled", true)) { patch("hapticsEnabled", !s.optBoolean("hapticsEnabled", true)) }
     y += 58f * u
