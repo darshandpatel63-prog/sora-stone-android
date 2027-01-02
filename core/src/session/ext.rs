@@ -379,8 +379,8 @@ impl Session {
             "new" => {
                 let game = s(args, "game");
                 let mut cfg = args.get("cfg").cloned().unwrap_or(Value::Null);
-                // the daily puzzle comes from the date, so it is the same on every phone
-                if game == "sudoku" && cfg["opts"]["daily"] == true {
+                // the daily puzzle or course comes from the date, so it is the same on every phone
+                if (game == "sudoku" || game == "golf") && cfg["opts"]["daily"] == true {
                     cfg["seed"] = json!(crate::rng::date_seed(&self.date));
                 }
                 // the session counts the hints, so the puzzle itself never runs out first

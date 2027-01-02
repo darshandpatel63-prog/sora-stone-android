@@ -603,6 +603,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 "chess", "checkers", "gomoku", "mancala", "dots" -> "mind"
                 "sudoku", "wordsearch", "memory" -> "puzzle"
                 "carrom", "sumocarrom" -> "carrom"
+                "golf" -> "space"
                 "pool" -> "pool"
                 "hockey" -> "hockey"
                 "sumo" -> "sumo"
@@ -763,6 +764,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 if (dragMode == 0 && ui == "nm" && !overlayBlocking() && nmDown(e.x, e.y)) dragMode = 6
                 if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && carromDown(e.x, e.y)) dragMode = 12
                 if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && sumoCDown(e.x, e.y)) dragMode = 14
+                if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && golfDown(e.x, e.y)) dragMode = 15
                 if (dragMode == 0 && ui == "table" && !overlayBlocking() && !exchangeOpen && celeb == null && poolDown(e.x, e.y)) dragMode = 13
                 if (dragMode == 0) activeScroll = scrollAreas.lastOrNull { it.viewport.contains(e.x, e.y) }
             }
@@ -780,6 +782,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     11 -> runnerMove(e.x, e.y)
                     12 -> carromMove(e.x, e.y)
                     14 -> sumoCMove(e.x, e.y)
+                    15 -> golfMove(e.x, e.y)
                     13 -> poolMove(e.x, e.y)
                     4 -> if (!g2048.swipeFired) {
                         val d = swipeDir(e.x - downX, e.y - downY, 24f * u)
@@ -815,6 +818,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                     11 -> runnerUp()
                     12 -> carromUp(e.x, e.y)
                     14 -> sumoCUp(e.x, e.y)
+                    15 -> golfUp(e.x, e.y)
                     13 -> poolUp(e.x, e.y)
                     3 -> {
                         vt?.computeCurrentVelocity(1000)
@@ -826,7 +830,7 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel(); carromCancel(); poolCancel(); sumoCCancel()
+                dragIdx = -1; hoverCells = emptyList(); hoverRow = -99; dragMode = 0; nmCancel(); chessCancel(); bottleCancel(); gravCancel(); carromCancel(); poolCancel(); sumoCCancel(); golfCancel()
                 invalidate()
             }
         }

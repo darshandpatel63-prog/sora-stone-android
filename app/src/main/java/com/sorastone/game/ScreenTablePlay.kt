@@ -295,7 +295,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         val pop = if (party && !reduced && age < 600L) sin(age / 600f * 3.1416f) * 0.6f + age / 600f else 1f
         textC(c, if (mine) "🏆" else "🎯", card.centerX(), card.top + 46f * u, 44f * u * pop.coerceAtLeast(0.1f), th.text)
         val sudoku = tb.game == "sudoku" || tb.game == "wordsearch" // solve puzzles, not turn games
-        val title = if (teams && wn >= 0) (if (wn == 0) "White team wins!" else "Black team wins!") else if (sudoku && wn < 0) "Not solved this time" else if (sudoku && v.optInt("seats") == 1) "Solved!" else if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
+        val title = if (teams && wn >= 0) (if (wn == 0) "White team wins!" else "Black team wins!") else if (sudoku && wn < 0) "Not solved this time" else if (sudoku && v.optInt("seats") == 1) "Solved!" else if (tb.game == "golf" && v.optInt("seats") == 1) (if (wn >= 0) "Course complete!" else "Round over") else if (v.optInt("seats") == 1) "All pairs found!" else if (v.optBoolean("draw")) "Draw!" else if (wn < 0) "Game over" else if (tb.pass) "${tbName(wn)} wins!" else if (mine) "You won!" else "${tbName(wn)} won"
         textC(c, ellipsize(title, 24f * u, card.width() - 24f * u), card.centerX(), card.top + 94f * u, 24f * u, th.text, true)
         var yy = card.top + 128f * u
         if (tb.game == "uno" && v.optInt("points", 0) > 0) {
@@ -307,7 +307,7 @@ fun GameView.tbDrawOverlays(c: Canvas, v: JSONObject) {
         yy += 26f * u
         val dr = tb.doneRes
         val rew = dr?.optInt("reward", 0) ?: 0
-        val msg = if (sudoku && v.optInt("seats") == 1) (if (wn >= 0) "Time ${tbClock(tb.overAt - tb.startAt)}" else "Try again") else if (v.optInt("seats") == 1) "Finished in ${v.optInt("moves")} tries" else if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
+        val msg = if (sudoku && v.optInt("seats") == 1) (if (wn >= 0) "Time ${tbClock(tb.overAt - tb.startAt)}" else "Try again") else if (tb.game == "golf" && v.optInt("seats") == 1) "${v.optJSONArray("total")?.optInt(0)} strokes · ${v.optJSONArray("sunk")?.optInt(0)} holes sunk" else if (v.optInt("seats") == 1) "Finished in ${v.optInt("moves")} tries" else if (tb.room) "Room match — no coins" else if (tb.pass) "Pass & play — no coins" else if (rew > 0) "+$rew 🎲" else "Daily 🎲 limit reached"
         textC(c, msg, card.centerX(), yy, 17f * u, if (rew > 0) th.accent else th.muted, true)
         val by = card.bottom - 74f * u
         if (tb.room) {

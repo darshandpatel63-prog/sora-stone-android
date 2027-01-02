@@ -13,7 +13,7 @@ fn table_games_play_through_the_command_api() {
             &mut s,
             "tb_new",
             json!({"slot":"local","game":game,"vseat":0,
-            "cfg":{"seats":if ["carrom", "hockey", "pool", "sumo", "sumocarrom"].contains(&game) { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
+            "cfg":{"seats":if ["carrom", "golf", "hockey", "pool", "sumo", "sumocarrom"].contains(&game) { 2 } else { 3 },"mode":if game == "isto" { "ashta" } else { "classic" },"seed":7}}),
         );
         assert_eq!(o["tb"]["ok"], true, "{game}: {o}");
         assert!(o["tb"]["rules"].as_array().unwrap().len() > 2);

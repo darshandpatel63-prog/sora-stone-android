@@ -200,5 +200,12 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Pocket વગરનું carrom: બીજાની ગોટી ધાર પરથી પાડો", "દરેક round પછી board નાનું થાય"),
             listOf("Slide the striker", "Pull back and let go to flick"),
             listOf("Striker ને સરકાવો", "પાછળ ખેંચીને છોડો")),
+        board("golf", "Orbit Golf", "ઓર્બિટ ગોલ્ફ", "Bend your shot round the planets", "ગ્રહોની ફરતે ball વાળો",
+            "⛳", 0xFF283593.toInt(), 0xFF80DEEA.toInt(), 0.42f, 2.0f, 32f,
+            0xFF070B1C.toInt(), 0xFF1B2660.toInt(), 0x0A1030,
+            listOf("Golf between planets that pull the ball", "Fewest strokes wins; friends race the same course"),
+            listOf("Ball ને ખેંચતા ગ્રહો વચ્ચે golf", "ઓછા stroke વાળો જીતે; મિત્રો સાથે સરખા course પર race"),
+            listOf("Pull back to aim", "Let go to hit"),
+            listOf("નિશાન માટે પાછળ ખેંચો", "મારવા માટે છોડો")),
     )
 }

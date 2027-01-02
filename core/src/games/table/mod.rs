@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod carrom;
 pub mod checkers;
 pub mod dots;
+pub mod golf;
 pub mod gomoku;
 pub mod hockey;
 pub mod isto;
@@ -127,6 +128,7 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "pool" => Ok(Box::new(pool::Pool::new(cfg)?)),
         "sumo" => Ok(Box::new(sumo::Sumo::new(cfg)?)),
         "sumocarrom" => Ok(Box::new(sumocarrom::SumoCarrom::new(cfg)?)),
+        "golf" => Ok(Box::new(golf::Golf::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
@@ -150,11 +152,12 @@ pub const GAMES: &[&str] = &[
     "pool",
     "sumo",
     "sumocarrom",
+    "golf",
 ];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 16] = [
+const CAT_NAMES: [[&str; 3]; 17] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
@@ -171,6 +174,7 @@ const CAT_NAMES: [[&str; 3]; 16] = [
     ["Cues", "Tables", "Cue balls"],
     ["Wrestlers", "Rings", "Dash glow"],
     ["Strikers", "Boards", "Coins"],
+    ["Balls", "Courses", "Trails"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

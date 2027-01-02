@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom", "hockey" to "Air Hockey", "pool" to "Pool & Snooker", "sumo" to "Sumo Arena", "sumocarrom" to "Sumo Carrom")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯", "hockey" to "🏒", "pool" to "🎱", "sumo" to "🤼", "sumocarrom" to "🔴")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom", "hockey" to "Air Hockey", "pool" to "Pool & Snooker", "sumo" to "Sumo Arena", "sumocarrom" to "Sumo Carrom", "golf" to "Orbit Golf")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯", "hockey" to "🏒", "pool" to "🎱", "sumo" to "🤼", "sumocarrom" to "🔴", "golf" to "⛳")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -34,14 +34,15 @@ val TB_DESC = mapOf(
     "hockey" to "Drag and smash · bot or two players",
     "pool" to "8-Ball · 9-Ball · Snooker · spin and frames",
     "sumo" to "Push them off the ring · 2 to 8 wrestlers",
-    "sumocarrom" to "Flick rivals off a shrinking board"
+    "sumocarrom" to "Flick rivals off a shrinking board",
+    "golf" to "Gravity golf · daily course and friend race"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
 
 class TCfg(game: String) {
     var mode = tbDefaultMode(game)
-    var seats = tableSeatMax(game).coerceAtMost(4)
+    var seats = if (game == "golf") 1 else tableSeatMax(game).coerceAtMost(4)
     var size = tbDefaultSize(game)
     var timer = 0
     var undo = false
@@ -53,6 +54,9 @@ class TCfg(game: String) {
     var perSeat = 6
     var shrinkStep = 2
     var chain = 2
+    var holes = 9
+    var strokeLimit = 8
+    var pull = 2
     var limit = 3
     var check = true
     var daily = false
@@ -166,6 +170,7 @@ class TableUi {
     var noteMode = false
     val fx = ArrayList<TFx>()
     val carrom = CarromUi()
+    val golf = GolfUi()
     val sumoC = CarromUi()
     /** half side of the Sumo Carrom board as drawn: eases to the new size after a shrink */
     var scHalf = 0f
@@ -448,6 +453,7 @@ fun GameView.tbReset() {
     tb.startAt = t
     tb.noteMode = false
     tb.carrom.reset()
+    tb.golf.reset()
     tb.sumoC.reset()
     tb.scHalf = 0f
     tb.pool.reset()
@@ -723,6 +729,15 @@ fun GameView.tbEvents(ev: JSONArray?) {
                     tb.rollAt = t
                     sfx.play("tb_dice", 0, 0)
                     tb.lastEnd = max(tb.lastEnd, t + 600L)
+                }
+                "putt" -> {
+                    // in a race only my own ball is shown flying
+                    if (tb.view?.optBoolean("race") != true || seat == tbViewSeat()) {
+                        val dur = golfPutt(e)
+                        tb.lastEnd = max(tb.lastEnd, t + dur + 250L)
+                        tb.turnAt = t + dur
+                        tb.turnSeat = tb.turn
+                    }
                 }
                 "shot" -> {
                     val frames = e.optJSONArray("frames") ?: JSONArray()
@@ -1049,8 +1064,8 @@ fun GameView.drawTableMenu(c: Canvas) {
     if (g in TB_GRID) y = tbGridMenu(c, y, g, cf)
 
     // seats
-    val ms = tbMaxSeats(g)
-    val low = if (g == "memory") 1 else 2
+    val ms = if (g == "golf") 4 else tbMaxSeats(g)
+    val low = if (g == "memory" || g == "golf") 1 else 2
     cf.seats = cf.seats.coerceIn(low, ms)
     if (g == "carrom" && cf.mode == "practice") {
         cf.seats = 1
@@ -1075,7 +1090,7 @@ fun GameView.drawTableMenu(c: Canvas) {
         y = tbSection(c, y, "Opponents")
         y = tbChips(c, y, listOf("Easy", "Normal", "Expert"), cf.level - 1, !cf.pass) { cf.level = it + 1 }
         val left = try { game.state.getJSONObject("x").optInt("tPaidLeft", 0) } catch (e: Exception) { 0 }
-        val hint = if (g == "memory" && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
+        val hint = if ((g == "memory" || g == "golf") && cf.seats == 1) "Solo pays no coins (missions count)" else if (cf.pass) "Pass & play pays no coins" else "Win pays ${cf.level * 4} 🎲 · loss 1 🎲 · $left 🎲 left today"
         textL(c, ellipsize(hint, 12f * u, w - 36f * u), 18f * u, y + 2f * u, 12f * u, th.muted)
         y += 20f * u
         y = tbToggle(c, y, if (g == "hockey" || g == "sumo") "2 players on this phone (no reward)" else "Pass & play (one phone, no reward)", cf.pass) { cf.pass = !cf.pass }
@@ -1118,6 +1133,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "golf" -> listOf("Balls", "Courses", "Trails")
     "sumocarrom" -> listOf("Strikers", "Boards", "Coins")
     "sumo" -> listOf("Wrestlers", "Rings", "Dash glow")
     "pool" -> listOf("Cues", "Tables", "Cue balls")
