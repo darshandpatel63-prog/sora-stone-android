@@ -16,8 +16,8 @@ import kotlin.math.min
 //        ScreenTableUno.kt (UNO table)
 // =====================================================================================================
 
-val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom", "hockey" to "Air Hockey", "pool" to "Pool & Snooker", "sumo" to "Sumo Arena")
-val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯", "hockey" to "🏒", "pool" to "🎱", "sumo" to "🤼")
+val TB_NAMES = mapOf("ludo" to "Ludo", "isto" to "ISTO", "snl" to "Snakes & Ladders", "uno" to "Color Cards", "gomoku" to "Five in a Row", "dots" to "Dots & Boxes", "memory" to "Memory Match", "checkers" to "Checkers", "mancala" to "Mancala", "sudoku" to "Sudoku", "wordsearch" to "Word Search", "carrom" to "Carrom", "hockey" to "Air Hockey", "pool" to "Pool & Snooker", "sumo" to "Sumo Arena", "sumocarrom" to "Sumo Carrom")
+val TB_ICONS = mapOf("ludo" to "🎲", "isto" to "🐚", "snl" to "🐍", "uno" to "🃏", "gomoku" to "⭕", "dots" to "🔲", "memory" to "🧠", "checkers" to "⚫", "mancala" to "🟤", "sudoku" to "🔢", "wordsearch" to "🔤", "carrom" to "🎯", "hockey" to "🏒", "pool" to "🎱", "sumo" to "🤼", "sumocarrom" to "🔴")
 val TB_DESC = mapOf(
     "ludo" to "Race your tokens home · classic, quick or power",
     "isto" to "Cowrie race on a 5×5 board (local rules vary)",
@@ -33,7 +33,8 @@ val TB_DESC = mapOf(
     "carrom" to "Flick and pot · singles, doubles, practice",
     "hockey" to "Drag and smash · bot or two players",
     "pool" to "8-Ball · 9-Ball · Snooker · spin and frames",
-    "sumo" to "Push them off the ring · 2 to 8 wrestlers"
+    "sumo" to "Push them off the ring · 2 to 8 wrestlers",
+    "sumocarrom" to "Flick rivals off a shrinking board"
 )
 val TB_CORNER = intArrayOf(0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFFFBC02D.toInt(), 0xFF1E88E5.toInt())
 val TB_SEAT6 = intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt())
@@ -49,6 +50,9 @@ class TCfg(game: String) {
     var forced = true
     var flying = false
     var seeds = 4
+    var perSeat = 6
+    var shrinkStep = 2
+    var chain = 2
     var limit = 3
     var check = true
     var daily = false
@@ -162,6 +166,9 @@ class TableUi {
     var noteMode = false
     val fx = ArrayList<TFx>()
     val carrom = CarromUi()
+    val sumoC = CarromUi()
+    /** half side of the Sumo Carrom board as drawn: eases to the new size after a shrink */
+    var scHalf = 0f
     val pool = PoolUi()
     val sumo = SumoUi()
     val hockey = HockeyUi()
@@ -441,6 +448,8 @@ fun GameView.tbReset() {
     tb.startAt = t
     tb.noteMode = false
     tb.carrom.reset()
+    tb.sumoC.reset()
+    tb.scHalf = 0f
     tb.pool.reset()
     tb.sumo.reset()
     tb.hockey.reset()
@@ -717,7 +726,7 @@ fun GameView.tbEvents(ev: JSONArray?) {
                 }
                 "shot" -> {
                     val frames = e.optJSONArray("frames") ?: JSONArray()
-                    val dur = if (g == "pool") poolShot(frames) else carromShot(frames)
+                    val dur = if (g == "pool") poolShot(frames) else if (g == "sumocarrom") sumoCShot(frames, e.optDouble("half").toFloat()) else carromShot(frames)
                     sfx.play("tb_move", 3, 0)
                     // bots, the turn timer and the result card wait for the coins to rest
                     tb.lastEnd = max(tb.lastEnd, t + dur + 250L)
@@ -1109,6 +1118,7 @@ fun GameView.tbCatNames(g: String): String = when (g) {
 }
 
 fun GameView.tbCatList(g: String): List<String> = when (g) {
+    "sumocarrom" -> listOf("Strikers", "Boards", "Coins")
     "sumo" -> listOf("Wrestlers", "Rings", "Dash glow")
     "pool" -> listOf("Cues", "Tables", "Cue balls")
     "hockey" -> listOf("Mallets", "Tables", "Pucks")

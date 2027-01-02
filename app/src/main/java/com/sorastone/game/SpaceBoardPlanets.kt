@@ -193,5 +193,12 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("બીજાને ધક્કો મારી ring ની બહાર કાઢો", "2 થી 8 પહેલવાન, lives અને power-up"),
             listOf("Drag to move", "Tap DASH for a hard shove"),
             listOf("આંગળી ખેંચીને ચાલો", "જોરદાર ધક્કા માટે DASH દબાવો")),
+        board("sumocarrom", "Sumo Carrom", "સુમો કેરમ", "Flick them off the board", "ગોટી બોર્ડની બહાર ઉડાડો",
+            "🔴", 0xFFB3261E.toInt(), 0xFFE9C893.toInt(), 0.4f, 1.9f, 31f,
+            0xFF1A0A08.toInt(), 0xFF5A2418.toInt(), 0x2A100A,
+            listOf("Carrom with no pockets: push rivals off the edge", "The board shrinks every round"),
+            listOf("Pocket વગરનું carrom: બીજાની ગોટી ધાર પરથી પાડો", "દરેક round પછી board નાનું થાય"),
+            listOf("Slide the striker", "Pull back and let go to flick"),
+            listOf("Striker ને સરકાવો", "પાછળ ખેંચીને છોડો")),
     )
 }

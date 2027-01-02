@@ -255,6 +255,7 @@ Gujarati or English, four themes, 8×8 to 14×14; easy (across, down), medium (+
 - **Air Hockey** (`core/src/games/table/hockey.rs`, `ScreenTableHockey.kt`): real time; first to 5/7/11; classic or speed; 3 bot levels, two players on one phone, or a Friends room (the host phone runs the puck, about 30 updates a second). 7-second possession limit.
 - **Pool & Snooker** (`core/src/games/table/pool.rs`, `ScreenTablePool.kt`): 8-Ball (called 8, ball in hand), 9-Ball (lowest ball first, push out, three fouls), Snooker (15 reds) and Six-red; top/back/side spin; best of 1/3/5; 3 bot levels; 2 or 4 players. Not yet: miss and free-ball rules, straight pool.
 - **Sumo Arena** (`core/src/games/table/sumo.rs`, `ScreenTableSumo.kt`): real time push-them-off-the-ring for 2 to 8 wrestlers; circle or square ring, dash with cooldown, 1/3/5 lives, 60/120/180 s clock, shrinking ring, Big/Speed/Quick power-ups; 3 bot levels, two players on one phone, or a Friends room with bots filling empty places (the host phone computes the match).
+- **Sumo Carrom** (`core/src/games/table/sumocarrom.rs`, `ScreenTableSumoCarrom.kt`): carrom without pockets; push rival coins over the edge; the board shrinks after every round; 4/6/9 coins, slow/normal/fast shrink, up to 3 shots a turn; 2 to 4 players, 3 bot levels, pass & play or a Friends room.
 
 ## 🎵 Music
 - `MusicScore.kt` composes an original theme for the home screen, space and each game, and synthesizes it on the phone: no audio files and no copyrighted songs. `Music.kt` plays the Music (beat) and Song (tune) layers in step.

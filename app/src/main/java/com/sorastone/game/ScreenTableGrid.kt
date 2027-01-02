@@ -12,7 +12,7 @@ import kotlin.math.sin
 // Board games added on the shared table engine (Rust: core/src/games/table/).
 // This file only draws the Rust view and forwards taps; every rule is checked in Rust.
 
-val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom", "hockey", "pool", "sumo")
+val TB_GRID = setOf("gomoku", "dots", "memory", "checkers", "mancala", "sudoku", "wordsearch", "carrom", "hockey", "pool", "sumo", "sumocarrom")
 
 private fun gJo(vararg p: Pair<String, Any?>): JSONObject {
     val o = JSONObject()
@@ -32,12 +32,13 @@ fun tbGridModes(g: String): List<Pair<String, String>> = when (g) {
     "hockey" -> listOf("classic" to "Classic", "speed" to "Speed")
     "pool" -> listOf("eight" to "8-Ball", "nine" to "9-Ball", "snooker" to "Snooker", "sixred" to "Six-red")
     "sumo" -> listOf("circle" to "Ring", "square" to "Square")
+    "sumocarrom" -> listOf("classic" to "Classic")
     else -> emptyList()
 }
 
 fun tbDefaultMode(g: String): String = if (g == "isto") "ashta" else tbGridModes(g).firstOrNull()?.first ?: "classic"
 
-fun tbDefaultSize(g: String): Int = when (g) { "carrom" -> 1; "pool" -> 1; "sumo" -> 4; "hockey" -> 7; "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
+fun tbDefaultSize(g: String): Int = when (g) { "sumocarrom" -> 6; "carrom" -> 1; "pool" -> 1; "sumo" -> 4; "hockey" -> 7; "sudoku" -> 9; "wordsearch" -> 10; "gomoku" -> 15; "dots" -> 5; else -> 4 }
 
 /** Size / option chips of the menu; returns the y below them. */
 fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
@@ -83,6 +84,16 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
         y = tbToggle(c, y, "Queen needs a cover", cf.queen) { cf.queen = !cf.queen }
     }
     if (g == "carrom") y = tbToggle(c, y, "Long aim guide", cf.guide) { cf.guide = !cf.guide }
+    if (g == "sumocarrom") {
+        y = tbSection(c, y, "Coins each")
+        val each = listOf(4, 6, 9)
+        y = tbChips(c, y, listOf("4", "6", "9"), max(0, each.indexOf(cf.perSeat))) { cf.perSeat = each[it] }
+        y = tbSection(c, y, "Board shrinks")
+        y = tbChips(c, y, listOf("Slow", "Normal", "Fast"), cf.shrinkStep - 1) { cf.shrinkStep = it + 1 }
+        y = tbSection(c, y, "Shots in one turn (knock-off = go again)")
+        y = tbChips(c, y, listOf("1", "2", "3"), cf.chain - 1) { cf.chain = it + 1 }
+        y = tbToggle(c, y, "Long aim guide", cf.guide) { cf.guide = !cf.guide }
+    }
     // Air Hockey is real time: a goal target instead of a turn timer
     if (g == "hockey") {
         y = tbSection(c, y, "Goals to win")
@@ -109,6 +120,12 @@ fun GameView.tbGridMenu(c: Canvas, y0: Float, g: String, cf: TCfg): Float {
 
 fun tbGridOptions(g: String, cf: TCfg, op: JSONObject) {
     if (g == "mancala") op.put("seeds", cf.seeds)
+    if (g == "sumocarrom") {
+        op.put("coins", cf.perSeat)
+        op.put("shrink", cf.shrinkStep)
+        op.put("shots", cf.chain)
+        op.put("guide", cf.guide)
+    }
     if (g == "carrom") {
         op.put("boards", cf.boards)
         op.put("points", cf.points)
@@ -189,6 +206,7 @@ fun GameView.tbGridInfo(v: JSONObject, seat: Int): String = when (tbl.game) {
             else -> "9-Ball$frames"
         }
     }
+    "sumocarrom" -> "🔴 ${tbAi(v.optJSONArray("left"), seat, 0)} · 💥${tbAi(v.optJSONArray("knocked"), seat, 0)}"
     "sumo" -> {
         val f = v.optJSONArray("f")?.optJSONArray(seat)
         if (f == null) "" else "♥${f.optInt(2)} 💥${f.optInt(5)}"
@@ -234,6 +252,10 @@ fun GameView.tbDrawGridGame(c: Canvas, top: Float) {
     }
     if (tbl.game == "carrom") {
         tbDrawCarrom(c, top, v)
+        return
+    }
+    if (tbl.game == "sumocarrom") {
+        tbDrawSumoCarrom(c, top, v)
         return
     }
     if (tbl.game == "pool") {

@@ -31,6 +31,7 @@ pub const GAMES: &[(&str, &str)] = &[
     ("hockey", "Air Hockey"),
     ("pool", "Pool & Snooker"),
     ("sumo", "Sumo Arena"),
+    ("sumocarrom", "Sumo Carrom"),
 ];
 
 /// period: 0 daily, 1 weekly, 2 monthly
@@ -269,6 +270,12 @@ const DEFS: &[Def] = &[
     d!("sumo", 1, "Push out 40 wrestlers", "points", 40, 25, 0),
     d!("sumo", 1, "Win 5 matches", "wins", 5, 35, 0),
     d!("sumo", 2, "Win 20 matches", "wins", 20, 90, 1),
+    d!("sumocarrom", 0, "Play 1 match", "games", 1, 6, 0),
+    d!("sumocarrom", 0, "Knock off 3 coins", "points", 3, 8, 0),
+    d!("sumocarrom", 0, "Win 1 match", "wins", 1, 10, 0),
+    d!("sumocarrom", 1, "Knock off 40 coins", "points", 40, 25, 0),
+    d!("sumocarrom", 1, "Win 5 matches", "wins", 5, 35, 0),
+    d!("sumocarrom", 2, "Win 20 matches", "wins", 20, 90, 1),
 ];
 
 /// Daily challenge: (game, text, metric, base target, per-weekday step).
@@ -302,6 +309,7 @@ const DAILY: &[(&str, &str, &str, i64, i64)] = &[
     ("hockey", "Win {} match", "wins", 1, 0),
     ("pool", "Win {} match", "wins", 1, 0),
     ("sumo", "Win {} match", "wins", 1, 0),
+    ("sumocarrom", "Win {} match", "wins", 1, 0),
 ];
 pub const DAILY_COINS: i64 = 12;
 

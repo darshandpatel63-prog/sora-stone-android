@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom", "hockey" to "🏒 Air Hockey", "pool" to "🎱 Pool / Snooker", "sumo" to "🤼 Sumo Arena")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom", "hockey" to "🏒 Air Hockey", "pool" to "🎱 Pool / Snooker", "sumo" to "🤼 Sumo Arena", "sumocarrom" to "🔴 Sumo Carrom")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -40,7 +40,8 @@ val TABLE_MODES = mapOf(
     "carrom" to tbGridModes("carrom").filter { it.first != "practice" },
     "hockey" to tbGridModes("hockey"),
     "pool" to tbGridModes("pool"),
-    "sumo" to tbGridModes("sumo")
+    "sumo" to tbGridModes("sumo"),
+    "sumocarrom" to tbGridModes("sumocarrom")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -797,12 +798,13 @@ fun GameView.drawRoom(c: Canvas) {
                         "sudoku" -> listOf(4, 6, 9).map { it to "${it}×$it" }
                         "wordsearch" -> listOf(8, 10, 12, 14).map { it to "${it}×$it" }
                         "carrom" -> listOf(1, 3, 5).map { it to "$it" }
+                        "sumocarrom" -> listOf(4, 6, 9).map { it to "$it" }
                         "pool" -> listOf(1, 3, 5).map { it to "$it" }
                         "hockey" -> listOf(5, 7, 11).map { it to "$it" }
                         "sumo" -> listOf(2, 4, 6, 8).map { it to "$it" }
                         else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
                     }
-                    if (sizes.isNotEmpty()) row(if (g == "sumo") tr("WRESTLERS (bots fill empty places)", "કુલ પહેલવાન (ખાલી જગ્યાએ bot)") else if (g == "hockey") tr("GOALS TO WIN", "કેટલા ગોલ") else if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "pool") tr("BEST OF (FRAMES)", "કેટલી frame (best of)") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
+                    if (sizes.isNotEmpty()) row(if (g == "sumo") tr("WRESTLERS (bots fill empty places)", "કુલ પહેલવાન (ખાલી જગ્યાએ bot)") else if (g == "hockey") tr("GOALS TO WIN", "કેટલા ગોલ") else if (g == "sumocarrom") tr("COINS EACH", "દરેકની ગોટી") else if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "pool") tr("BEST OF (FRAMES)", "કેટલી frame (best of)") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
                     if (g == "wordsearch") {
                         row(tr("LANGUAGE", "ભાષા"), listOf(0 to "ગુજરાતી", 1 to "English"), if (r.wordLang == "en") 1 else 0) { r.wordLang = if (it == 1) "en" else "gu" }
                         row(tr("WORDS ABOUT", "શબ્દોનો વિષય"), WORD_THEMES.mapIndexed { i, s -> i to s }, r.wordTheme) { r.wordTheme = it }
@@ -1471,6 +1473,7 @@ private fun GameView.roomStartTable() {
         val opts = JSONObject()
         if (r.game == "mancala") opts.put("seeds", roomTableSize(r.game, r.aeroMode))
         else if (r.game == "carrom" || r.game == "pool") opts.put("boards", roomTableSize(r.game, r.aeroMode))
+        else if (r.game == "sumocarrom") opts.put("coins", roomTableSize(r.game, r.aeroMode))
         else if (r.game == "hockey") opts.put("points", roomTableSize(r.game, r.aeroMode))
         else if (r.game != "checkers") opts.put("size", roomTableSize(r.game, r.aeroMode))
         if (r.game == "checkers") opts.put("forced", true)
