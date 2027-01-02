@@ -23,7 +23,7 @@ private fun GameView.scoreText(score: Long): String = if (room.game == "runner")
 
 val ROOM_GAMES = listOf("block" to "🧱 Block puzzle", "2048" to "🔢 2048", "nm" to "🧩 Number Merge", "chess" to "♟ Chess bracket", "aero" to "🐦 AeroFlock race",
     "ludo" to "🎲 Ludo", "isto" to "🐚 ISTO", "snl" to "🐍 Snakes & Ladders", "uno" to "🃏 Color Cards", "bottle" to "🍼 Bottle Flip race", "gravity" to "🌀 Gravity Flip race",
-    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom", "hockey" to "🏒 Air Hockey", "pool" to "🎱 Pool / Snooker")
+    "runner" to "🏃 Runner 3D race", "combat" to "⚔ Combat Arena", "gomoku" to "⭕ Five in a Row", "dots" to "🔲 Dots & Boxes", "memory" to "🧠 Memory Match", "checkers" to "⚫ Checkers", "mancala" to "🟤 Mancala", "sudoku" to "🔢 Sudoku race", "wordsearch" to "🔤 Word Search race", "carrom" to "🎯 Carrom", "hockey" to "🏒 Air Hockey", "pool" to "🎱 Pool / Snooker", "sumo" to "🤼 Sumo Arena")
 /** Table-game modes offered in the room host screen (first = default). */
 val TABLE_MODES = mapOf(
     "ludo" to listOf("classic" to "Classic", "quick" to "Quick", "power" to "Power"),
@@ -39,7 +39,8 @@ val TABLE_MODES = mapOf(
     "wordsearch" to tbGridModes("wordsearch"),
     "carrom" to tbGridModes("carrom").filter { it.first != "practice" },
     "hockey" to tbGridModes("hockey"),
-    "pool" to tbGridModes("pool")
+    "pool" to tbGridModes("pool"),
+    "sumo" to tbGridModes("sumo")
 )
 val ROOM_STAKE_C = listOf(0, 50, 100, 250, 500)
 val ROOM_STAKE_D = listOf(0, 1, 2, 5, 10)
@@ -380,7 +381,14 @@ private fun GameView.roomOnMsg(m: JSONObject) {
         "tact" -> if (r.hub != null && isTableGame(r.game)) {
             val from = m.optInt("from"); val seat = r.seatIds.indexOf(from)
             val a = m.optJSONObject("a")
-            if (r.game == "hockey") {
+            if (r.game == "sumo") {
+                // a stick position, kept for the next frame
+                if (seat in 1..7 && a != null) {
+                    tbl.sumo.stick[seat * 2] = a.optDouble("x", 0.0).toFloat()
+                    tbl.sumo.stick[seat * 2 + 1] = a.optDouble("y", 0.0).toFloat()
+                    tbl.sumo.dashes[seat] = a.optInt("d")
+                }
+            } else if (r.game == "hockey") {
                 // a finger position: kept for the next frame, no reply needed
                 if (seat == 1 && a != null) {
                     tbl.hockey.aim[2] = a.optDouble("x").toFloat()
@@ -791,15 +799,16 @@ fun GameView.drawRoom(c: Canvas) {
                         "carrom" -> listOf(1, 3, 5).map { it to "$it" }
                         "pool" -> listOf(1, 3, 5).map { it to "$it" }
                         "hockey" -> listOf(5, 7, 11).map { it to "$it" }
+                        "sumo" -> listOf(2, 4, 6, 8).map { it to "$it" }
                         else -> emptyList() // checkers: the rules chips above already pick 8×8 or 10×10
                     }
-                    if (sizes.isNotEmpty()) row(if (g == "hockey") tr("GOALS TO WIN", "કેટલા ગોલ") else if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "pool") tr("BEST OF (FRAMES)", "કેટલી frame (best of)") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
+                    if (sizes.isNotEmpty()) row(if (g == "sumo") tr("WRESTLERS (bots fill empty places)", "કુલ પહેલવાન (ખાલી જગ્યાએ bot)") else if (g == "hockey") tr("GOALS TO WIN", "કેટલા ગોલ") else if (g == "carrom") tr("BOARDS TO WIN", "કેટલા board જીતવા") else if (g == "pool") tr("BEST OF (FRAMES)", "કેટલી frame (best of)") else if (g == "mancala") tr("SEEDS IN EACH PIT", "દરેક ખાડામાં દાણા") else tr("BOARD SIZE", "બોર્ડનું માપ"), sizes, roomTableSize(g, r.aeroMode)) { r.tbSize[g] = it }
                     if (g == "wordsearch") {
                         row(tr("LANGUAGE", "ભાષા"), listOf(0 to "ગુજરાતી", 1 to "English"), if (r.wordLang == "en") 1 else 0) { r.wordLang = if (it == 1) "en" else "gu" }
                         row(tr("WORDS ABOUT", "શબ્દોનો વિષય"), WORD_THEMES.mapIndexed { i, s -> i to s }, r.wordTheme) { r.wordTheme = it }
                     }
                     // the puzzle races have no turns
-                    if (g != "sudoku" && g != "wordsearch") row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
+                    if (g != "sudoku" && g != "wordsearch" && g != "sumo" && g != "hockey") row(tr("TURN TIMER", "ચાલ માટે સમય"), listOf(0 to "Off", 10 to "10 s", 20 to "20 s", 30 to "30 s"), r.tbTimer) { r.tbTimer = it }
                 }
             } else if (r.game == "combat") {
                 textL(c, tr("MODE  ·  2 to 8 players", "મોડ  ·  2 થી 8 ખેલાડી"), 24f * u, y, 11.5f * u, SpaceColors.CYAN, true); y += 14f * u
@@ -1458,7 +1467,7 @@ private fun GameView.roomStartTable() {
     if (r.game == "carrom" && ids.size == 3) { notice = tr("Carrom needs 2 or 4 players", "Carrom માં 2 અથવા 4 ખેલાડી જોઈએ"); noticeAt = t; return }
     val cfg = JSONObject().put("seats", ids.size).put("mode", r.aeroMode).put("seed", (System.nanoTime() and 0x7fffffffL).toInt())
     if (r.game in TB_GRID) {
-        cfg.put("timer", r.tbTimer)
+        cfg.put("timer", if (r.game == "sumo" || r.game == "hockey") 0 else r.tbTimer)
         val opts = JSONObject()
         if (r.game == "mancala") opts.put("seeds", roomTableSize(r.game, r.aeroMode))
         else if (r.game == "carrom" || r.game == "pool") opts.put("boards", roomTableSize(r.game, r.aeroMode))
@@ -1467,6 +1476,14 @@ private fun GameView.roomStartTable() {
         if (r.game == "checkers") opts.put("forced", true)
         if (r.game == "sudoku") { opts.put("limit", 3); opts.put("check", true); opts.put("hints", 0) }
         if (r.game == "wordsearch") { opts.put("theme", r.wordTheme); opts.put("lang", r.wordLang); opts.put("hints", 0) }
+        if (r.game == "sumo") {
+            // the chosen ring size, but never fewer places than people
+            val places = max(ids.size, roomTableSize(r.game, r.aeroMode))
+            cfg.put("seats", places)
+            opts.remove("size")
+            opts.put("humans", ids.size)
+            opts.put("bot", 2)
+        }
         cfg.put("opts", opts)
     }
     val arr = org.json.JSONArray(); for (i in ids) arr.put(i)
@@ -1526,7 +1543,7 @@ fun GameView.roomTableChanged(ev: org.json.JSONArray?) {
     if (tableRoomEnded() && hub.state == "playing") {
         val win = tableRoomView(0)?.let { if (it.isNull("winner")) -1 else it.optInt("winner", -1) } ?: -1
         // a doubles pot has two winners, so everybody gets their stake back instead
-        val draw = tableRoomView(0)?.let { it.optBoolean("draw") || it.optBoolean("teams") } == true
+        val draw = tableRoomView(0)?.let { it.optBoolean("draw") || it.optBoolean("teams") || it.optBoolean("botwin") } == true
         hub.finishTable(if (draw) STAKE_DRAW else if (win >= 0) r.seatIds.getOrElse(win) { -1 } else -1)
     }
 }

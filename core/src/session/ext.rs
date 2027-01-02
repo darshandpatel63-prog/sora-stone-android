@@ -150,7 +150,7 @@ impl Session {
                 }
                 None => "{}".into(),
             },
-            "hockey" => {
+            "hockey" | "sumo" => {
                 let v = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
                 let slot = if v["slot"] == "room" { "room" } else { "local" };
                 self.ext

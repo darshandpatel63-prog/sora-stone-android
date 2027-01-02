@@ -20,6 +20,7 @@ pub mod memory;
 pub mod pool;
 pub mod snl;
 pub mod sudoku;
+pub mod sumo;
 pub mod uno;
 pub mod wordsearch;
 
@@ -123,6 +124,7 @@ pub fn create(game: &str, cfg: &Value) -> Result<Box<dyn Engine>, String> {
         "carrom" => Ok(Box::new(carrom::Carrom::new(cfg)?)),
         "hockey" => Ok(Box::new(hockey::Hockey::new(cfg)?)),
         "pool" => Ok(Box::new(pool::Pool::new(cfg)?)),
+        "sumo" => Ok(Box::new(sumo::Sumo::new(cfg)?)),
         _ => Err("unknown game".into()),
     }
 }
@@ -144,11 +146,12 @@ pub const GAMES: &[&str] = &[
     "carrom",
     "hockey",
     "pool",
+    "sumo",
 ];
 /// Reward policy: tight. Win vs AI pays by level, a loss pays 1; capped per day. Rooms/pass-and-play pay nothing.
 pub const DAILY_COIN_CAP: i64 = 100;
 
-const CAT_NAMES: [[&str; 3]; 14] = [
+const CAT_NAMES: [[&str; 3]; 15] = [
     ["Tokens", "Boards", "Dice"],
     ["Tokens", "Boards", "Cowries"],
     ["Tokens", "Boards", "Dice"],
@@ -163,6 +166,7 @@ const CAT_NAMES: [[&str; 3]; 14] = [
     ["Strikers", "Boards", "Coins"],
     ["Mallets", "Tables", "Pucks"],
     ["Cues", "Tables", "Cue balls"],
+    ["Wrestlers", "Rings", "Dash glow"],
 ];
 const ITEM_NAMES: [[&str; 5]; 3] = [
     ["Classic", "Jungle", "Neon", "Royal", "Dragon"],

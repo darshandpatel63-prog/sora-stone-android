@@ -59,7 +59,7 @@ fun GameView.drawTablePlay(c: Canvas) {
         return
     }
     val seats = v.optInt("seats", 2)
-    val who = if (v.optBoolean("race") && !tb.over) (if (tb.game == "hockey") "Live" else if (seats > 1) "Race!" else "") else if (tb.over) "Game over" else if (tb.turn >= 0) (if (tbMyTurn() && !tb.pass) "Your turn" else tbName(tb.turn) + "'s turn") else ""
+    val who = if (v.optBoolean("race") && !tb.over) (if (tb.game == "hockey" || tb.game == "sumo") "Live" else if (seats > 1) "Race!" else "") else if (tb.over) "Game over" else if (tb.turn >= 0) (if (tbMyTurn() && !tb.pass) "Your turn" else tbName(tb.turn) + "'s turn") else ""
     textR(c, who, w - 12f * u, 28f * u, 14f * u, if (tbMyTurn()) th.accent else th.muted, true)
     tbPlayersRow(c, 54f * u, 46f * u, seats)
     if (tb.game in TB_GRID) {

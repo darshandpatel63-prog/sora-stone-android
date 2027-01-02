@@ -186,5 +186,12 @@ fun boardPlanets(moons: (Int, Int) -> List<PlanetMoon>): List<GamePlanet> {
             listOf("Cue ball થી ball pocket કરો; foul થાય તો સામેવાળાને ball in hand", "8-Ball, 9-Ball, Snooker અને Six-red"),
             listOf("Aim on the table, set spin", "Pull the power bar down and let go"),
             listOf("Table પર નિશાન લો, spin સેટ કરો", "Power bar નીચે ખેંચીને છોડો")),
+        board("sumo", "Sumo Arena", "સુમો અખાડો", "Push them off the ring", "ધક્કો મારી બહાર કાઢો",
+            "🤼", 0xFF8B4A1F.toInt(), 0xFFFFC27A.toInt(), 0.43f, 2.1f, 33f,
+            0xFF1C0F08.toInt(), 0xFF5A3418.toInt(), 0x2A160A,
+            listOf("Push the others off the ring", "2 to 8 wrestlers, lives, power-ups"),
+            listOf("બીજાને ધક્કો મારી ring ની બહાર કાઢો", "2 થી 8 પહેલવાન, lives અને power-up"),
+            listOf("Drag to move", "Tap DASH for a hard shove"),
+            listOf("આંગળી ખેંચીને ચાલો", "જોરદાર ધક્કા માટે DASH દબાવો")),
     )
 }
