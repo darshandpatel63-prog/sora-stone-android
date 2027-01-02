@@ -42,6 +42,14 @@ class UiPrefs(ctx: Context) {
         get() = prefs.getFloat("music_volume", 0.5f).coerceIn(0.1f, 1f)
         set(v) = prefs.edit().putFloat("music_volume", v.coerceIn(0.1f, 1f)).apply()
 
+    var songOn: Boolean
+        get() = prefs.getBoolean("song_on", true)
+        set(v) = prefs.edit().putBoolean("song_on", v).apply()
+
+    var songVolume: Float
+        get() = prefs.getFloat("song_volume", 0.6f).coerceIn(0.1f, 1f)
+        set(v) = prefs.edit().putFloat("song_volume", v.coerceIn(0.1f, 1f)).apply()
+
     /** 3D Space Hub quality: 0 = Low, 1 = Balanced, 2 = High. */
     var spaceQuality: Int
         get() = prefs.getInt(KEY_QUALITY, 1).coerceIn(0, 2)

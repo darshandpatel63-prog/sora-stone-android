@@ -593,18 +593,35 @@ class GameView(ctx: Context, val game: Game, val sfx: Sfx) : View(ctx) {
 
     val music = Music(ctx)
 
-    /** Picks the loop that suits the screen; games play it softer under their sound effects. */
+    /** The theme that suits the screen; games play it softer under their sound effects. */
     private fun syncMusic() {
         val name = when (ui) {
             "space" -> "space"
-            "table" -> if (tbl.game == "hockey") "action" else "lounge"
-            "aero", "runner", "combat", "bottle", "gravity" -> "action"
-            "play", "g2048", "nm", "chess" -> "calm"
+            "table" -> when (tbl.game) {
+                "ludo", "isto", "snl" -> "board"
+                "uno" -> "cards"
+                "chess", "checkers", "gomoku", "mancala", "dots" -> "mind"
+                "sudoku", "wordsearch", "memory" -> "puzzle"
+                "carrom" -> "carrom"
+                "pool" -> "pool"
+                "hockey" -> "hockey"
+                "sumo" -> "sumo"
+                else -> "board"
+            }
+            "chess" -> "mind"
+            "play", "g2048", "nm" -> "puzzle"
+            "runner" -> "runner"
+            "combat" -> "combat"
+            "aero", "gravity", "bottle" -> "sky"
             else -> "home"
         }
-        val inGame = name == "calm" || name == "action" || (ui == "table" && tbl.screen == "play")
-        val volume = if (uiPrefs.musicOn) uiPrefs.musicVolume * (if (inGame) 0.55f else 1f) else 0f
-        music.want(name, volume)
+        val inGame = name != "home" && name != "space" && (ui != "table" || tbl.screen == "play")
+        val duck = if (inGame) 0.6f else 1f
+        music.want(
+            name,
+            if (uiPrefs.musicOn) uiPrefs.musicVolume * duck else 0f,
+            if (uiPrefs.songOn) uiPrefs.songVolume * duck else 0f,
+        )
     }
 
     override fun onDraw(c: Canvas) {
